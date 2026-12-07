@@ -1,6 +1,7 @@
 #include "Engine/UI/EngineGUI.h"
 
 #include "Engine/Core/Debug.h"
+#include "Engine/Core/BootLog.h"
 #include "Engine/Core/FileSystem.h"
 #include "Engine/Core/GLHeaders.h"
 #include "Engine/Core/ProjectManager.h"
@@ -23,6 +24,7 @@
 #include <exception>
 #include <filesystem>
 #include <string>
+#include <vector>
 #include <utility>
 
 namespace
@@ -183,6 +185,23 @@ void EngineGUI::DrawBootImage() const
 		imageMax,
 		ImVec2(0.0f, 0.0f),
 		ImVec2(1.0f, 1.0f));
+	}
+	const std::vector<std::string> lines = BootLog::RecentLines();
+	if (!lines.empty())
+	{
+		const float panelWidth = std::min(displaySize.x - 48.0f, 760.0f);
+		const float panelHeight = 38.0f + static_cast<float>(lines.size()) * 20.0f;
+		const ImVec2 panelMin(24.0f, 24.0f);
+		const ImVec2 panelMax(panelMin.x + panelWidth, panelMin.y + panelHeight);
+		drawList->AddRectFilled(panelMin, panelMax, IM_COL32(12, 14, 18, 225), 8.0f);
+		drawList->AddText(ImVec2(panelMin.x + 16.0f, panelMin.y + 10.0f),
+			IM_COL32(110, 205, 255, 255), "STARTUP LOG");
+		for (std::size_t index = 0; index < lines.size(); ++index)
+		{
+			const float y = panelMin.y + 32.0f + static_cast<float>(index) * 20.0f;
+			drawList->AddText(ImVec2(panelMin.x + 16.0f, y),
+				IM_COL32(225, 230, 238, 255), lines[index].c_str());
+		}
 	}
 	Root::Current().Debugger().DrawProjectLoadOverlay();
 }

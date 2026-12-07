@@ -40,8 +40,8 @@ set(AQUANACT_VCPKG_TARGET_TRIPLET "${VCPKG_TARGET_TRIPLET}")
 
 set(AQUANACT_STARTER_PROJECT_ROOT "${CMAKE_SOURCE_DIR}/projects/NewProject")
 set(AQUANACT_DEFAULT_PROJECT_ROOT "${AQUANACT_STARTER_PROJECT_ROOT}")
-if (EXISTS "${CMAKE_SOURCE_DIR}/projects/semesterlong/generated/GameSources.cmake")
-    set(AQUANACT_DEFAULT_PROJECT_ROOT "${CMAKE_SOURCE_DIR}/projects/semesterlong")
+if (EXISTS "${CMAKE_SOURCE_DIR}/projects/prototype/generated/GameSources.cmake")
+    set(AQUANACT_DEFAULT_PROJECT_ROOT "${CMAKE_SOURCE_DIR}/projects/prototype")
 endif()
 
 # The editor records the project selected in Project Explorer here. Watching
@@ -67,7 +67,7 @@ if (NOT AQUANACT_PROJECT_ROOT
 		AND NOT AQUANACT_PROJECT_ROOT_FROM_EXPLORER)
 	OR (AQUANACT_PROJECT_ROOT STREQUAL "${AQUANACT_STARTER_PROJECT_ROOT}"
         AND NOT AQUANACT_PROJECT_ROOT_FROM_EXPLORER))
-    # Prefer the user's semesterlong project when it is present; otherwise use
+    # Prefer the user's prototype project when it is present; otherwise use
     # the checked-in starter project.
     set(AQUANACT_PROJECT_ROOT "${AQUANACT_DEFAULT_PROJECT_ROOT}" CACHE PATH
         "Project directory containing src, include, and generated/GameSources.cmake" FORCE)

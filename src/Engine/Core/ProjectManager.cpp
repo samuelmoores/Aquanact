@@ -1,5 +1,6 @@
 #include "Engine/Core/ProjectManager.h"
 
+#include "Engine/Core/BootLog.h"
 #include "Engine/Core/Root.h"
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/FrontEndManager.h"
@@ -476,6 +477,7 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 	}
 
 	Root::Current().Debugger().LogProjectLoadStatus("Reading project file");
+	BootLog::SetStage("project file read");
 	std::string fileContents = m_fileSystem->ReadTextFile(path);
 	if (fileContents.empty())
 	{
@@ -497,6 +499,7 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 		return false;
 	}
 	Root::Current().Debugger().LogProjectLoadStatus("Parsing project state");
+	BootLog::SetStage("project state parsing");
 	std::vector<ProjectStateData::PendingLevel> pendingLevels;
 	std::vector<ProjectStateData::PendingController> pendingControllers;
 	std::vector<ProjectStateData::PendingComponent> pendingComponents;
@@ -511,6 +514,7 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 	if (loaded) // broken boundary, no longer just I/O
 	{
 		Root::Current().Debugger().LogProjectLoadStatus("Project state parsed; preparing project assets");
+		BootLog::SetStage("project assets loading");
 		// Legacy projects stored one global light rig. Give every materialized scene
 		// its own initial copy so subsequent edits and scene switches are isolated.
 		if (renderState.hasLegacyLighting && !renderState.hasSceneLighting)
@@ -533,8 +537,10 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 		Root::Current().Debugger().LogProjectLoadStatus("Loading spawn data");
 		Root::Current().Spawns().LoadProjectState(path);
 		Root::Current().Debugger().LogProjectLoadStatus("Creating scenes and entities");
+		BootLog::SetStage("scene materialization");
 		MaterializePendingLevels(SceneManager, pendingLevels);
 		Root::Current().Debugger().LogProjectLoadStatus("Applying scene components");
+		BootLog::SetStage("scene components");
 		SceneManager.ApplyProjectState(pendingLevels, pendingControllers, pendingComponents);
 		EnsureMainMenuLevel(SceneManager);
 		ApplyStartupLevel(SceneManager, startupLevelName, pendingLevels);
@@ -563,6 +569,7 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 		// pose and radius afterward so loading cannot replace that saved radius.
 		Root::Current().Render().ApplyProjectState(renderState);
 		Root::Current().Debugger().LogProjectLoadStatus("Applying editor and GUI state");
+		BootLog::SetStage("project UI state");
 		Root::Current().FrontEnd().ApplyProjectState(renderState.editorShowAxis, renderState.editorShowGrid, pendingGameGUIAssets, pendingGameGUIActions, pendingActiveGameGUIAsset, pendingGameGUINavigationMode, renderState.imguiLayout);
 		// New project files store camera points per scene. The legacy render-state
 		// application above still restores old files, so replace the editor view

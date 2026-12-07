@@ -150,6 +150,17 @@ void Root::startUp(int argc, char** argv)
 	m_frontEndManager->EditorGUI().DrawBootImage();
 	m_frontEndManager->EndFrame();
 	m_renderManager->PresentFrame(*m_window);
+	BootLog::SetDisplayCallback([this]()
+	{
+		if (!m_renderManager || !m_frontEndManager || !m_window)
+			return;
+		m_window->PollEvents();
+		m_renderManager->BeginFrame();
+		m_frontEndManager->BeginFrame();
+		m_frontEndManager->EditorGUI().DrawBootImage();
+		m_frontEndManager->EndFrame();
+		m_renderManager->PresentFrame(*m_window);
+	});
 #endif
 
 	BootLog::SetStage("input startup");
@@ -164,6 +175,7 @@ void Root::startUp(int argc, char** argv)
 	BootLog::SetStage("component registration");
 	RegisterGameComponents();
 #ifdef AQUANACT_GAME
+	BootLog::SetStage("project loading");
 	const std::filesystem::path projectPath = DefaultProjectPath();
 	m_projectManager->LoadProject(projectPath, *m_sceneManager);
 #endif
@@ -186,6 +198,7 @@ void Root::startUp(int argc, char** argv)
 	}
 
 	m_started = true;
+	BootLog::SetDisplayCallback({});
 }
 
 void Root::run()

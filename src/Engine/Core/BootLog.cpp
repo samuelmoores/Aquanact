@@ -10,6 +10,8 @@
 #include <initializer_list>
 #include <iterator>
 #include <mutex>
+#include <functional>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -32,16 +34,41 @@ namespace
 	std::filesystem::path g_logPath;
 	std::mutex g_logMutex;
 	int g_logFd = -1;
-	constexpr std::array<const char*, 19> g_stages = {
+	constexpr std::array<const char*, 26> g_stages = {
 		"process entry", "Root construction", "owned systems initialized", "window startup",
 		"audio startup", "RenderManager startup", "FrontEndManager startup", "EngineGUI startup",
 		"GameGUICreator startup", "GameGUI startup", "input startup", "debug startup",
 		"file manager startup", "component registration", "scene startup", "gameplay startup",
-		"application running", "application shutdown", "shutdown complete"
+		"project loading", "project file read", "project state parsing", "project assets loading",
+		"scene materialization", "scene components", "project UI state", "application running",
+		"application shutdown", "shutdown complete"
 	};
 	volatile std::sig_atomic_t g_stageIndex = 0;
+	std::vector<std::string> g_recentLines;
+	std::function<void()> g_displayCallback;
+	std::mutex g_displayMutex;
+	constexpr std::size_t MaximumRecentLines = 12;
 
-	void AppendLine(const char* line) noexcept
+	void NotifyDisplay()
+	{
+		std::function<void()> callback;
+		{
+			std::lock_guard<std::mutex> lock(g_displayMutex);
+			callback = g_displayCallback;
+		}
+		if (callback)
+		{
+			try
+			{
+				callback();
+			}
+			catch (...)
+			{
+			}
+		}
+	}
+
+	void AppendLine(const char* line, bool notifyDisplay = true) noexcept
 	{
 		if (g_logPath.empty() || !line)
 		{
@@ -50,6 +77,9 @@ namespace
 		try
 		{
 			std::lock_guard<std::mutex> lock(g_logMutex);
+			g_recentLines.emplace_back(line);
+			if (g_recentLines.size() > MaximumRecentLines)
+				g_recentLines.erase(g_recentLines.begin());
 			std::FILE* file = std::fopen(g_logPath.string().c_str(), "ab");
 			if (file)
 			{
@@ -62,6 +92,8 @@ namespace
 		catch (...)
 		{
 		}
+		if (notifyDisplay)
+			NotifyDisplay();
 	}
 
 #ifdef _WIN32
@@ -72,7 +104,7 @@ namespace
 			? exceptionInfo->ExceptionRecord->ExceptionCode : 0;
 		std::snprintf(line, sizeof(line), "FATAL: unhandled Windows exception 0x%08lx at boot stage '%s'",
 			static_cast<unsigned long>(code), g_stages[static_cast<std::size_t>(g_stageIndex)]);
-		AppendLine(line);
+		AppendLine(line, false);
 
 		void* frames[64] = {};
 		const USHORT frameCount = CaptureStackBackTrace(0, 64, frames, nullptr);
@@ -210,6 +242,18 @@ void BootLog::SetStage(const char* stage)
 void BootLog::Write(const std::string& message)
 {
 	AppendLine(message.c_str());
+}
+
+std::vector<std::string> BootLog::RecentLines()
+{
+	std::lock_guard<std::mutex> lock(g_logMutex);
+	return g_recentLines;
+}
+
+void BootLog::SetDisplayCallback(std::function<void()> callback)
+{
+	std::lock_guard<std::mutex> lock(g_displayMutex);
+	g_displayCallback = std::move(callback);
 }
 
 void BootLog::WriteException(const char* context, const char* message)
