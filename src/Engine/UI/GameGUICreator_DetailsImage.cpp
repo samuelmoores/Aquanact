@@ -2,7 +2,6 @@
 #include "Engine/UI/GameGUICreatorHelpers.h"
 #include "Engine/Core/Root.h"
 #include "Engine/Core/Entity.h"
-#include "Engine/Core/Mesh.h"
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/SceneManager.h"
 
@@ -33,134 +32,63 @@ void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 	}
 	if (widget.worldAnchored)
 	{
+		if (ImGui::Checkbox("Follow Active UI Trigger", &widget.worldAnchorFollowTrigger))
+		{
+			SyncRuntimePreview();
+			SaveSelectedRoleGUI();
+		}
 		const char* anchorLabel = widget.worldAnchorEntity.empty()
 			? "<World Position>" : widget.worldAnchorEntity.c_str();
-		bool anchorChanged = false;
-		if (ImGui::BeginCombo("Match Object", anchorLabel))
+		if (ImGui::BeginCombo("World Object", anchorLabel))
 		{
 			if (ImGui::Selectable("<World Position>", widget.worldAnchorEntity.empty()))
 			{
-				if (!widget.worldAnchorEntity.empty())
-				{
-					if (Scene* scene = Root::Current().Scenes().ActiveLevel())
-					{
-						for (const std::unique_ptr<Entity>& object : scene->Objects())
-						{
-							if (object && object->Name() == widget.worldAnchorEntity)
-							{
-								glm::vec3 anchorPosition = object->WorldPosition();
-								if (widget.worldAnchorUseSubmesh)
-								{
-									Mesh* mesh = object->GetMesh();
-									if (mesh && widget.worldAnchorSubmeshIndex >= 0
-										&& widget.worldAnchorSubmeshIndex < mesh->NumBuffers())
-									{
-										const glm::vec3 localCenter =
-											(mesh->SubMeshMinBounds(widget.worldAnchorSubmeshIndex)
-												+ mesh->SubMeshMaxBounds(widget.worldAnchorSubmeshIndex)) * 0.5f;
-										anchorPosition = glm::vec3(object->BuildModelMatrix() * glm::vec4(localCenter, 1.0f));
-									}
-								}
-								const glm::vec3 position = anchorPosition
-									+ glm::vec3(widget.worldX, widget.worldY, widget.worldZ);
-								widget.worldX = position.x;
-								widget.worldY = position.y;
-								widget.worldZ = position.z;
-								widget.worldAnchorUseSubmesh = false;
-								break;
-							}
-						}
-					}
-				}
+				widget.SetWorldOffsetFor(widget.worldAnchorEntity,
+					glm::vec3(widget.worldX, widget.worldY, widget.worldZ));
 				widget.worldAnchorEntity.clear();
-				anchorChanged = true;
+				widget.worldAnchorUseSubmesh = false;
+				widget.worldX = widget.worldY = widget.worldZ = 0.0f;
+				SyncRuntimePreview();
+				SaveSelectedRoleGUI();
 			}
 			if (Scene* scene = Root::Current().Scenes().ActiveLevel())
 			{
 				for (const std::unique_ptr<Entity>& object : scene->Objects())
 				{
-					if (object && ImGui::Selectable(object->Name().c_str(),
-						widget.worldAnchorEntity == object->Name()))
+					if (!object)
+						continue;
+					const bool selected = widget.worldAnchorEntity == object->Name();
+					if (ImGui::Selectable(object->Name().c_str(), selected))
 					{
+						widget.SetWorldOffsetFor(widget.worldAnchorEntity,
+							glm::vec3(widget.worldX, widget.worldY, widget.worldZ));
 						widget.worldAnchorEntity = object->Name();
-						widget.worldX = widget.worldY = widget.worldZ = 0.0f;
 						widget.worldAnchorUseSubmesh = false;
-						anchorChanged = true;
+						const glm::vec3 objectOffset = widget.WorldOffsetFor(widget.worldAnchorEntity);
+						widget.worldX = objectOffset.x;
+						widget.worldY = objectOffset.y;
+						widget.worldZ = objectOffset.z;
+						SyncRuntimePreview();
+						SaveSelectedRoleGUI();
 					}
+					if (selected)
+						ImGui::SetItemDefaultFocus();
 				}
 			}
 			ImGui::EndCombo();
 		}
-		if (anchorChanged)
+		float worldOffset[3] = { widget.worldX, widget.worldY, widget.worldZ };
+		if (ImGui::DragFloat3("World Offset", worldOffset, 1.0f, -100000.0f, 100000.0f, "%.2f"))
 		{
+			widget.worldX = worldOffset[0];
+			widget.worldY = worldOffset[1];
+			widget.worldZ = worldOffset[2];
+			widget.SetWorldOffsetFor(widget.worldAnchorEntity, glm::vec3(worldOffset[0], worldOffset[1], worldOffset[2]));
 			SyncRuntimePreview();
 			SaveSelectedRoleGUI();
 		}
-
-		Entity* anchorObject = nullptr;
-		if (!widget.worldAnchorEntity.empty())
-		{
-			if (Scene* scene = Root::Current().Scenes().ActiveLevel())
-			{
-				for (const std::unique_ptr<Entity>& object : scene->Objects())
-				{
-					if (object && object->Name() == widget.worldAnchorEntity)
-					{
-						anchorObject = object.get();
-						break;
-					}
-				}
-			}
-		}
-		Mesh* anchorMesh = anchorObject ? anchorObject->GetMesh() : nullptr;
-		if (anchorMesh && anchorMesh->NumBuffers() > 0)
-		{
-			if (ImGui::Checkbox("Anchor To Submesh", &widget.worldAnchorUseSubmesh))
-			{
-				if (widget.worldAnchorUseSubmesh
-					&& widget.worldAnchorSubmeshIndex >= anchorMesh->NumBuffers())
-					widget.worldAnchorSubmeshIndex = 0;
-				SyncRuntimePreview();
-				SaveSelectedRoleGUI();
-			}
-			if (widget.worldAnchorUseSubmesh)
-			{
-				if (widget.worldAnchorSubmeshIndex >= anchorMesh->NumBuffers())
-					widget.worldAnchorSubmeshIndex = 0;
-				const std::string& submeshName = anchorMesh->SubMeshName(widget.worldAnchorSubmeshIndex);
-				const std::string selectedSubmeshLabel = submeshName.empty()
-					? "Submesh " + std::to_string(widget.worldAnchorSubmeshIndex)
-					: submeshName + " (Submesh " + std::to_string(widget.worldAnchorSubmeshIndex) + ")";
-				if (ImGui::BeginCombo("Submesh", selectedSubmeshLabel.c_str()))
-				{
-					for (int index = 0; index < anchorMesh->NumBuffers(); ++index)
-					{
-						const std::string& name = anchorMesh->SubMeshName(index);
-						const std::string label = name.empty()
-							? "Submesh " + std::to_string(index)
-							: name + " (Submesh " + std::to_string(index) + ")";
-						if (ImGui::Selectable((label + "##" + std::to_string(index)).c_str(),
-							widget.worldAnchorSubmeshIndex == index))
-						{
-							widget.worldAnchorSubmeshIndex = index;
-							SyncRuntimePreview();
-							SaveSelectedRoleGUI();
-						}
-					}
-					ImGui::EndCombo();
-				}
-			}
-		}
-		float worldPosition[3] = { widget.worldX, widget.worldY, widget.worldZ };
-		const char* worldPositionLabel = widget.worldAnchorEntity.empty() ? "World Position" : "World Offset";
-		if (ImGui::DragFloat3(worldPositionLabel, worldPosition, 1.0f, 0.0f, 0.0f, "%.2f"))
-		{
-			widget.worldX = worldPosition[0];
-			widget.worldY = worldPosition[1];
-			widget.worldZ = worldPosition[2];
-			SyncRuntimePreview();
-			SaveSelectedRoleGUI();
-		}
+		if (widget.worldAnchorFollowTrigger)
+			ImGui::TextDisabled("At runtime, the selected UI TriggerSphere supplies the active world object.");
 	}
 
 	if (ImGui::Checkbox("Solid White Box", &widget.solidWhiteBox))

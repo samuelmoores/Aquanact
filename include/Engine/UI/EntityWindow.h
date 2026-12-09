@@ -28,7 +28,7 @@ public:
 	EntityWindowResult Draw(const EngineGuiFrameContext& context, bool& open) const;
 	void DrawTransform(Entity& entity) const;
 	void DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex) const;
-	void DrawPhysics(Entity& entity) const;
+	void DrawPhysics(Entity& entity, Entity& selectedComponentOwner) const;
 	bool DrawStateMachineButton() const;
 	void DrawComponentControls(Component& component) const;
 	void DrawAddComponent(Entity& entity, bool cutscene, const EngineGuiFrameContext& context) const;

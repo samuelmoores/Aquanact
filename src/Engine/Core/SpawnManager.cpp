@@ -73,6 +73,7 @@ namespace
 	definition.physicsColliderShape = static_cast<int>(entity.GetPhysicsColliderShape());
 	definition.useBaseMeshCollider = entity.UseBaseMeshCollider();
 	definition.capsuleRadiusOverride = entity.CapsuleRadiusOverride();
+	definition.sphereRadiusOverride = entity.SphereRadiusOverride();
 	definition.submeshColliderSettings.clear();
 	for (std::size_t index = 0; index < entity.GetSubmeshColliderSettings().size(); ++index)
 	{
@@ -278,6 +279,7 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 				+ ";" + ProjectStateSerializer::EscapeField(setting.name);
 		contents += ";basecollider;" + std::to_string(definition.useBaseMeshCollider ? 1 : 0);
 		contents += ";capsuleradius;" + std::to_string(definition.capsuleRadiusOverride);
+		contents += ";sphereradius;" + std::to_string(definition.sphereRadiusOverride);
 		contents += "\n";
 	}
 }
@@ -458,6 +460,11 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 				++index;
 				definition.capsuleRadiusOverride = std::max(0.0f, std::stof(fields.at(index++)));
 			}
+			if (index + 1 < fields.size() && fields[index] == "sphereradius")
+			{
+				++index;
+				definition.sphereRadiusOverride = std::max(0.0f, std::stof(fields.at(index++)));
+			}
 			if (!definition.name.empty() && (!definition.modelPath.empty() || definition.triggerVolume))
 				m_definitions[definition.name] = std::move(definition);
 		}
@@ -505,6 +512,7 @@ Entity* SpawnManager::SpawnInstance(Scene& scene, const std::string& definitionN
 		std::clamp(definition->second.physicsColliderShape, 0, 3)));
 	instance->SetUseBaseMeshCollider(definition->second.useBaseMeshCollider);
 	instance->SetCapsuleRadiusOverride(definition->second.capsuleRadiusOverride);
+	instance->SetSphereRadiusOverride(definition->second.sphereRadiusOverride);
 	for (std::size_t savedIndex = 0; savedIndex < definition->second.submeshColliderSettings.size(); ++savedIndex)
 	{
 		const auto& saved = definition->second.submeshColliderSettings[savedIndex];

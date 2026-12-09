@@ -403,6 +403,54 @@ namespace GameGUICreatorHelpers {
 			const std::size_t valueEnd = contents.find_first_of(",\n}", valueStart);
 			return contents.substr(valueStart, valueEnd - valueStart);
 		}
+
+		std::vector<GameGUIWidgetDef::WorldAnchorOffset> DecodeWorldAnchorOffsets(const std::string& encoded)
+		{
+			auto hexValue = [](char value) -> int
+			{
+				if (value >= '0' && value <= '9') return value - '0';
+				if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+				if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+				return -1;
+			};
+			std::vector<GameGUIWidgetDef::WorldAnchorOffset> offsets;
+			std::size_t recordStart = 0;
+			while (recordStart < encoded.size())
+			{
+				const std::size_t recordEnd = encoded.find(';', recordStart);
+				const std::string record = encoded.substr(recordStart,
+					recordEnd == std::string::npos ? std::string::npos : recordEnd - recordStart);
+				recordStart = recordEnd == std::string::npos ? encoded.size() : recordEnd + 1;
+				const std::size_t comma1 = record.find(',');
+				const std::size_t comma2 = comma1 == std::string::npos ? comma1 : record.find(',', comma1 + 1);
+				const std::size_t comma3 = comma2 == std::string::npos ? comma2 : record.find(',', comma2 + 1);
+				if (comma1 == std::string::npos || comma2 == std::string::npos || comma3 == std::string::npos)
+					continue;
+				const std::string encodedName = record.substr(0, comma1);
+				if (encodedName.size() % 2 != 0)
+					continue;
+				std::string name;
+				bool valid = true;
+				for (std::size_t index = 0; index < encodedName.size(); index += 2)
+				{
+					const int high = hexValue(encodedName[index]);
+					const int low = hexValue(encodedName[index + 1]);
+					if (high < 0 || low < 0) { valid = false; break; }
+					name.push_back(static_cast<char>((high << 4) | low));
+				}
+				if (!valid || name.empty())
+					continue;
+				try
+				{
+					offsets.push_back({ name, glm::vec3(
+						std::stof(record.substr(comma1 + 1, comma2 - comma1 - 1)),
+						std::stof(record.substr(comma2 + 1, comma3 - comma2 - 1)),
+						std::stof(record.substr(comma3 + 1))) });
+				}
+				catch (...) {}
+			}
+			return offsets;
+		}
 	}
 
 	bool DrawTextureCombo(const char* label, std::string& texturePath, bool allowEmpty, const char* emptyLabel)
@@ -712,12 +760,15 @@ namespace GameGUICreatorHelpers {
 			widget.textureWidth = ReadIntField(readField("\"textureWidth\":", widgetPos), 0);
 			widget.textureHeight = ReadIntField(readField("\"textureHeight\":", widgetPos), 0);
 			widget.worldAnchored = ParseBoolField(readField("\"worldAnchored\":", widgetPos));
+			widget.worldAnchorFollowTrigger = ParseBoolField(readField("\"worldAnchorFollowTrigger\":", widgetPos));
 			widget.worldAnchorEntity = readField("\"worldAnchorEntity\":", widgetPos);
 			widget.worldAnchorUseSubmesh = ParseBoolField(readField("\"worldAnchorUseSubmesh\":", widgetPos));
 			widget.worldAnchorSubmeshIndex = std::max(0, ReadIntField(readField("\"worldAnchorSubmeshIndex\":", widgetPos), 0));
 			widget.worldX = ReadFloatField(readField("\"worldX\":", widgetPos), 0.0f);
 			widget.worldY = ReadFloatField(readField("\"worldY\":", widgetPos), 0.0f);
 			widget.worldZ = ReadFloatField(readField("\"worldZ\":", widgetPos), 0.0f);
+			widget.worldAnchorOffsets = DecodeWorldAnchorOffsets(
+				readField("\"worldAnchorOffsets\":", widgetPos));
 			widget.fontSize = ReadIntField(readField("\"fontSize\":", widgetPos), 0);
 			widget.fontName = readField("\"fontName\":", widgetPos);
 			widget.visible = ParseBoolField(readField("\"visible\":", widgetPos));

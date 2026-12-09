@@ -198,11 +198,11 @@ void Root::startUp(int argc, char** argv)
 	}
 
 	m_started = true;
-	BootLog::SetDisplayCallback({});
 }
 
 void Root::run()
 {
+	BootLog::SetStage("run loop entered");
 	#ifdef __EMSCRIPTEN__
 		emscripten_set_main_loop_arg([](void* userData)
 		{
@@ -218,6 +218,9 @@ void Root::run()
 
 void Root::RunFrame()
 {
+	const bool reportBootProgress = m_bootDiagnosticFramesRemaining > 0;
+	if (reportBootProgress)
+		BootLog::SetStage(m_firstFrame ? "first frame begin" : "startup frame begin");
 	if (m_window->ShouldClose())
 	{
 		#ifdef __EMSCRIPTEN__
@@ -228,6 +231,8 @@ void Root::RunFrame()
 
 		const auto frameStart = std::chrono::steady_clock::now();
 		m_profiler->BeginFrame();
+		if (reportBootProgress)
+			BootLog::SetStage(m_firstFrame ? "first frame input" : "startup frame input");
 
 		// input
 		{
@@ -289,6 +294,8 @@ void Root::RunFrame()
 		}
 
 		// gameplay
+		if (reportBootProgress)
+			BootLog::SetStage(m_firstFrame ? "first frame gameplay" : "startup frame gameplay");
 		if (m_engineState.IsGameMode())
 		{
 			FrameProfiler::Scope scope(*m_profiler, "Gameplay");
@@ -304,12 +311,16 @@ void Root::RunFrame()
 		}
 
 		// render
+		if (reportBootProgress)
+			BootLog::SetStage(m_firstFrame ? "first frame render" : "startup frame render");
 		{
 			FrameProfiler::Scope scope(*m_profiler, "Render");
 			m_renderManager->Loop(*m_frontEndManager, *m_fileManager, *m_sceneManager, *m_projectManager, *m_debug, *m_input, *m_window, m_engineState);
 		}
 
 		// Frame pacing is independent from optional profiler sampling.
+		if (reportBootProgress)
+			BootLog::SetStage(m_firstFrame ? "first frame pacing" : "startup frame pacing");
 		if (m_frameCapEnabled && m_targetFrameRate > 0.0)
 		{
 			const auto targetFrameDuration = std::chrono::duration<double>(1.0 / m_targetFrameRate);
@@ -322,6 +333,15 @@ void Root::RunFrame()
 			}
 		}
 		m_profiler->EndFrame();
+		if (reportBootProgress)
+		{
+			BootLog::SetStage(m_firstFrame ? "first frame complete" : "startup frame complete");
+			if (m_firstFrame)
+				m_firstFrame = false;
+			--m_bootDiagnosticFramesRemaining;
+			if (m_bootDiagnosticFramesRemaining == 0)
+				BootLog::SetDisplayCallback({});
+		}
 }
 
 void Root::shutDown()

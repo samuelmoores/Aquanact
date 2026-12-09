@@ -71,7 +71,11 @@ namespace ProjectStateData {
 		std::string componentClassName;
 		float triggerRadius = 90.0f;
 		bool triggerEnabled = true;
+		std::string triggerPromptWidgetName = "interact";
+		int triggerMode = 0;
 		glm::vec3 triggerPositionOffset{0.0f};
+		bool triggerActorFilterEnabled = false;
+		std::vector<std::string> triggerActorNames;
 		int hitboxShape = 3;
 		float hitboxRadius = 25.0f;
 		std::string hitboxBoneName;
@@ -219,6 +223,7 @@ namespace ProjectStateData {
 			int rollingPreset = 0;
 			int physicsColliderShape = 0;
 			float capsuleRadiusOverride = 0.0f;
+			float sphereRadiusOverride = 0.0f;
 			bool useBaseMeshCollider = false;
 			bool isSubmeshComponentEntity = false;
 			unsigned int submeshComponentParentId = 0;

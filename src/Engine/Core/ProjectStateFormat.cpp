@@ -233,6 +233,7 @@ namespace ProjectStateFormat {
 				contents += ";rollingpreset;" + std::to_string(static_cast<int>(object->GetRollingPreset()));
 				contents += ";basecollider;" + std::to_string(object->UseBaseMeshCollider() ? 1 : 0);
 				contents += ";capsuleradius;" + std::to_string(object->CapsuleRadiusOverride());
+				contents += ";sphereradius;" + std::to_string(object->SphereRadiusOverride());
 				const auto& submeshSettings = object->GetSubmeshColliderSettings();
 				contents += ";submeshcolliders;" + std::to_string(submeshSettings.size());
 				for (std::size_t submeshIndex = 0; submeshIndex < submeshSettings.size(); ++submeshIndex)

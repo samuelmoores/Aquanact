@@ -15,6 +15,7 @@ set(GAME_SOURCES
     "${AQUANACT_GAME_CODE_ROOT}/src/PlayerController.cpp"
     "${AQUANACT_GAME_CODE_ROOT}/src/PlayerHealth.cpp"
     "${AQUANACT_GAME_CODE_ROOT}/src/TestClass.cpp"
+    "${AQUANACT_GAME_CODE_ROOT}/src/TriggerSphereBallFbx.cpp"
     "${AQUANACT_GAME_CODE_ROOT}/src/TriggerSphereBedroomSecondwall.cpp"
     "${AQUANACT_GAME_CODE_ROOT}/src/TriggerSphereDresser.cpp"
     "${AQUANACT_GAME_CODE_ROOT}/src/ComponentRegistry.cpp"

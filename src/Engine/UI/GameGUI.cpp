@@ -1534,27 +1534,34 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 	const glm::mat4 viewProjection = camera.GetProjectionMatrix() * camera.GetViewMatrix();
 	for (const GameGUIWidgetDef& definition : m_loadedAsset.widgets)
 	{
-		if (!definition.worldAnchored)
-			continue;
-
 		const auto widgetIt = m_runtimeWidgetLookup.find(definition.name);
 		if (widgetIt == m_runtimeWidgetLookup.end())
 			continue;
 		MyGUI::Widget* anchoredWidget = widgetIt->second;
 		auto* image = dynamic_cast<MyGUI::ImageBox*>(anchoredWidget);
+		const auto runtimeAnchor = m_runtimeWorldAnchorOverrides.find(definition.name);
+		const bool useRuntimeAnchor = !creatorPreview
+			&& runtimeAnchor != m_runtimeWorldAnchorOverrides.end();
+		if (!definition.worldAnchored && !useRuntimeAnchor)
+			continue;
 
-		glm::vec3 worldPosition(definition.worldX, definition.worldY, definition.worldZ);
-		if (!definition.worldAnchorEntity.empty())
+		glm::vec3 worldPosition = !useRuntimeAnchor
+			? glm::vec3(definition.worldX, definition.worldY, definition.worldZ)
+			: runtimeAnchor->second.offset;
+		const std::string& anchorEntityName = !useRuntimeAnchor
+			? definition.worldAnchorEntity : runtimeAnchor->second.entityName;
+		if (!anchorEntityName.empty())
 		{
 			bool anchorFound = false;
 			if (Scene* scene = Root::Current().Scenes().ActiveLevel())
 			{
 				for (const std::unique_ptr<Entity>& object : scene->Objects())
 				{
-					if (object && object->Name() == definition.worldAnchorEntity)
+					if (object && object->Name() == anchorEntityName)
 					{
 						glm::vec3 anchorPosition = object->WorldPosition();
-						if (definition.worldAnchorUseSubmesh)
+						if (!useRuntimeAnchor
+							&& definition.worldAnchorUseSubmesh)
 						{
 							Mesh* mesh = object->GetMesh();
 							if (!mesh || definition.worldAnchorSubmeshIndex < 0
@@ -1578,7 +1585,7 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 				Root::Current().Debugger().LogOnce(
 					"GameGUI-world-anchor-missing-" + definition.name,
 					"GameGUI world-anchored widget '" + definition.name +
-					"' is hidden because anchor '" + definition.worldAnchorEntity +
+					"' is hidden because anchor '" + anchorEntityName +
 					"' or submesh " + std::to_string(definition.worldAnchorSubmeshIndex) + " was not found.");
 				anchoredWidget->setVisible(false);
 				continue;
@@ -1614,11 +1621,17 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 				std::to_string(ndc.x) + ", " + std::to_string(ndc.y) + ", " + std::to_string(ndc.z) + ").");
 		}
 		const auto visibilityOverride = m_runtimeVisibilityOverrides.find(definition.name);
+		const auto boundVisibilityOverride = m_boundVisibilityOverrides.find(definition.name);
+		const auto visibilitySources = m_runtimeVisibilitySources.find(definition.name);
+		const bool hasPreviewVisibilitySource = visibilitySources != m_runtimeVisibilitySources.end()
+			&& !visibilitySources->second.empty();
 		const bool visible = creatorPreview
-			? definition.editorVisible
-			: visibilityOverride == m_runtimeVisibilityOverrides.end()
-				? definition.visible
-				: visibilityOverride->second;
+			? definition.editorVisible || hasPreviewVisibilitySource
+			: boundVisibilityOverride != m_boundVisibilityOverrides.end()
+				? boundVisibilityOverride->second
+				: visibilityOverride == m_runtimeVisibilityOverrides.end()
+					? definition.visible
+					: visibilityOverride->second;
 		anchoredWidget->setVisible(visible && inView);
 		if (visible && inView)
 		{
@@ -1854,6 +1867,9 @@ void GameGUI::ClearUI()
 		m_controllerButtons.clear();
 		m_runtimeWidgetLookup.clear();
 		m_runtimeVisibilityOverrides.clear();
+		m_boundVisibilityOverrides.clear();
+		m_runtimeWorldAnchorSources.clear();
+		m_runtimeWorldAnchorOverrides.clear();
 		m_runtimeVisibilitySources.clear();
 		m_buttonDefaultTextColours.clear();
 		m_buttonLabels.clear();
@@ -1889,6 +1905,9 @@ void GameGUI::ClearUI()
 	m_controllerButtons.clear();
 	m_runtimeWidgetLookup.clear();
 	m_runtimeVisibilityOverrides.clear();
+	m_boundVisibilityOverrides.clear();
+	m_runtimeWorldAnchorSources.clear();
+	m_runtimeWorldAnchorOverrides.clear();
 	m_runtimeVisibilitySources.clear();
 	m_focusedControllerButton = -1;
 	m_lastFocusSoundButton = nullptr;
@@ -2271,6 +2290,46 @@ void GameGUI::SetRuntimeWidgetVisible(const std::string& name, bool visible, con
 	widget->setVisible(hasActiveSource || defaultVisible);
 }
 
+void GameGUI::SetRuntimeWidgetWorldAnchor(
+	const std::string& name, const std::string& entityName, const std::string& source)
+{
+	if (name.empty() || entityName.empty() || source.empty())
+		return;
+	const auto definition = std::find_if(m_loadedAsset.widgets.begin(), m_loadedAsset.widgets.end(),
+		[&name](const GameGUIWidgetDef& widget) { return widget.name == name; });
+	if (definition == m_loadedAsset.widgets.end()
+		|| !definition->worldAnchored || !definition->worldAnchorFollowTrigger)
+		return;
+	glm::vec3 offset(0.0f);
+	const auto objectOffset = std::find_if(definition->worldAnchorOffsets.begin(),
+		definition->worldAnchorOffsets.end(), [&entityName](const GameGUIWidgetDef::WorldAnchorOffset& entry)
+		{
+			return entry.entityName == entityName;
+		});
+	if (objectOffset != definition->worldAnchorOffsets.end())
+		offset = objectOffset->offset;
+	else if (definition->worldAnchorEntity == entityName)
+		offset = glm::vec3(definition->worldX, definition->worldY, definition->worldZ);
+	const RuntimeWorldAnchor anchor{ entityName, offset };
+	m_runtimeWorldAnchorSources[name][source] = anchor;
+	m_runtimeWorldAnchorOverrides[name] = anchor;
+}
+
+void GameGUI::ClearRuntimeWidgetWorldAnchor(const std::string& name, const std::string& source)
+{
+	auto sources = m_runtimeWorldAnchorSources.find(name);
+	if (sources == m_runtimeWorldAnchorSources.end())
+		return;
+	sources->second.erase(source);
+	if (sources->second.empty())
+	{
+		m_runtimeWorldAnchorSources.erase(sources);
+		m_runtimeWorldAnchorOverrides.erase(name);
+		return;
+	}
+	m_runtimeWorldAnchorOverrides[name] = sources->second.begin()->second;
+}
+
 void GameGUI::BindWidgetFromDef(const GameGUIWidgetDef& def, MyGUI::Widget* widget)
 {
 	// Check whether any binding data exists before we inspect the widget type.
@@ -2304,9 +2363,11 @@ void GameGUI::BindWidgetFromDef(const GameGUIWidgetDef& def, MyGUI::Widget* widg
 
 	// Non-text widgets use a boolean bindable to control visibility. This keeps
 	// static images and icons configurable without giving them button behavior.
-	BindValueWidgetRefresh(def, widget, [widget](float visible)
+	BindValueWidgetRefresh(def, widget, [this, widget, name = def.name](float visible)
 	{
-		widget->setVisible(visible >= 0.5f);
+		const bool isVisible = visible >= 0.5f;
+		m_boundVisibilityOverrides[name] = isVisible;
+		widget->setVisible(isVisible);
 	});
 }
 

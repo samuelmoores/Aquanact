@@ -36,6 +36,7 @@ struct InstanceDefinition
 	int rollingPreset = 0;
 	int physicsColliderShape = 0;
 	float capsuleRadiusOverride = 0.0f;
+	float sphereRadiusOverride = 0.0f;
 	bool useBaseMeshCollider = false;
 	std::vector<SubmeshColliderSetting> submeshColliderSettings;
 	bool hasEntityStateMachineConfiguration = false;

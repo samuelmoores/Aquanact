@@ -494,7 +494,7 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 	ImGui::TextUnformatted("Physics");
 	if (m_componentPreview)
 	{
-		m_entityWindow.DrawPhysics(*m_componentPreview);
+		m_entityWindow.DrawPhysics(*m_componentPreview, *m_componentPreview);
 		m_blocksCollision = m_componentPreview->BlocksCollision();
 		m_ignoreCameraCollision = m_componentPreview->IgnoreCameraCollision();
 		m_blocksCameraView = m_componentPreview->BlocksCameraView();

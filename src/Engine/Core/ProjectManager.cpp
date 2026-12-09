@@ -239,6 +239,7 @@ namespace {
 					std::clamp(pendingObject.physicsColliderShape, 0, 3)));
 				object->SetUseBaseMeshCollider(pendingObject.useBaseMeshCollider);
 				object->SetCapsuleRadiusOverride(pendingObject.capsuleRadiusOverride);
+				object->SetSphereRadiusOverride(pendingObject.sphereRadiusOverride);
 				if (pendingObject.isSubmeshComponentEntity)
 					object->SetSubmeshComponentOwner(pendingObject.submeshComponentParentId,
 						pendingObject.submeshComponentIndex);

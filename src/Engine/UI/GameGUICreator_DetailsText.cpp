@@ -32,11 +32,18 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 	}
 	if (widget.worldAnchored)
 	{
+		if (ImGui::Checkbox("Follow Active UI Trigger", &widget.worldAnchorFollowTrigger))
+		{
+			SyncRuntimePreview();
+			SaveSelectedRoleGUI();
+		}
 		const char* anchorLabel = widget.worldAnchorEntity.empty() ? "<World Position>" : widget.worldAnchorEntity.c_str();
 		if (ImGui::BeginCombo("Match Object", anchorLabel))
 		{
 			if (ImGui::Selectable("<World Position>", widget.worldAnchorEntity.empty()))
 			{
+				widget.SetWorldOffsetFor(widget.worldAnchorEntity,
+					glm::vec3(widget.worldX, widget.worldY, widget.worldZ));
 				if (!widget.worldAnchorEntity.empty())
 				{
 					if (Scene* scene = Root::Current().Scenes().ActiveLevel())
@@ -77,8 +84,13 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 				{
 					if (object && ImGui::Selectable(object->Name().c_str(), widget.worldAnchorEntity == object->Name()))
 					{
+						widget.SetWorldOffsetFor(widget.worldAnchorEntity,
+							glm::vec3(widget.worldX, widget.worldY, widget.worldZ));
 						widget.worldAnchorEntity = object->Name();
-						widget.worldX = widget.worldY = widget.worldZ = 0.0f;
+						const glm::vec3 objectOffset = widget.WorldOffsetFor(widget.worldAnchorEntity);
+						widget.worldX = objectOffset.x;
+						widget.worldY = objectOffset.y;
+						widget.worldZ = objectOffset.z;
 						widget.worldAnchorUseSubmesh = false;
 						SyncRuntimePreview();
 						SaveSelectedRoleGUI();
@@ -143,9 +155,12 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 			widget.worldX = worldPosition[0];
 			widget.worldY = worldPosition[1];
 			widget.worldZ = worldPosition[2];
+			widget.SetWorldOffsetFor(widget.worldAnchorEntity, glm::vec3(worldPosition[0], worldPosition[1], worldPosition[2]));
 			SyncRuntimePreview();
 			SaveSelectedRoleGUI();
 		}
+		if (widget.worldAnchorFollowTrigger)
+			ImGui::TextDisabled("At runtime, the selected UI TriggerSphere supplies the active world object.");
 	}
 
 	char textBuffer[256] = {};

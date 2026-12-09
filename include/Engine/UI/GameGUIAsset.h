@@ -2,7 +2,9 @@
 
 #include <filesystem>
 #include <string>
+#include <algorithm>
 #include <vector>
+#include <glm/vec3.hpp>
 
 enum class GameGUIActionType
 {
@@ -22,6 +24,11 @@ enum class GameGUIMenuNavigationMode
 
 struct GameGUIWidgetDef
 {
+	struct WorldAnchorOffset
+	{
+		std::string entityName;
+		glm::vec3 offset{ 0.0f };
+	};
 	// Identity and hierarchy
 	// These fields identify the widget and define how it is nested under other widgets.
 	std::string type;
@@ -52,7 +59,9 @@ struct GameGUIWidgetDef
 	int textureWidth = 0;
 	int textureHeight = 0;
 	bool worldAnchored = false;
+	bool worldAnchorFollowTrigger = false;
 	std::string worldAnchorEntity;
+	std::vector<WorldAnchorOffset> worldAnchorOffsets;
 	bool worldAnchorUseSubmesh = false;
 	int worldAnchorSubmeshIndex = 0;
 	float worldX = 0.0f;
@@ -98,6 +107,24 @@ struct GameGUIWidgetDef
 	std::string bindMember;
 	std::string bindEvent;
 	bool bindingEnabled = false;
+
+	glm::vec3 WorldOffsetFor(const std::string& entityName) const
+	{
+		const auto entry = std::find_if(worldAnchorOffsets.begin(), worldAnchorOffsets.end(),
+			[&entityName](const WorldAnchorOffset& item) { return item.entityName == entityName; });
+		return entry == worldAnchorOffsets.end() ? glm::vec3(0.0f) : entry->offset;
+	}
+	void SetWorldOffsetFor(const std::string& entityName, const glm::vec3& offset)
+	{
+		if (entityName.empty())
+			return;
+		auto entry = std::find_if(worldAnchorOffsets.begin(), worldAnchorOffsets.end(),
+			[&entityName](const WorldAnchorOffset& item) { return item.entityName == entityName; });
+		if (entry == worldAnchorOffsets.end())
+			worldAnchorOffsets.push_back({ entityName, offset });
+		else
+			entry->offset = offset;
+	}
 };
 
 struct GameGUIAsset

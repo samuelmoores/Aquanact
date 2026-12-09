@@ -549,6 +549,14 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 				if (glm::dot(interpolatedFacing, interpolatedFacing) > 1e-8f)
 					cameraFacing = glm::normalize(interpolatedFacing);
 			}
+			const std::string orientationKey = creator.m_selectedCameraPoseKey
+				+ (creator.m_sceneCameraPathMode ? "|path" : "|pose")
+				+ (creator.m_cameraPreviewLookAtPlayer ? "|look-at" : "|free");
+			if (creator.m_cameraPreviewOrientationKey != orientationKey)
+			{
+				creator.m_cameraPreviewOrientationKey = orientationKey;
+				creator.m_cameraPreviewFacing = cameraFacing;
+			}
 			if (creator.m_cameraPreviewLookAtPlayer && playerTarget)
 			{
 				const glm::vec3 toPlayer = playerTarget->WorldCenterPosition() - cameraPosition;
@@ -557,7 +565,7 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 			}
 			else if (!creator.m_cameraPreviewLookAtPlayer)
 			{
-				orientationCamera.SetPose(cameraPosition, cameraFacing);
+				orientationCamera.SetPose(cameraPosition, creator.m_cameraPreviewFacing);
 				const Input::InputFrame& inputFrame = Root::Current().InputRef().Frame();
 				if (inputFrame.lookActive && !inputFrame.lookBecameActive)
 				{
@@ -566,7 +574,8 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 						* (creator.m_cameraPreviewLookSensitivity / engineSensitivity);
 					orientationCamera.FlyControl(scaledMouseDelta, glm::vec3(0.0f), inputFrame.deltaTime);
 				}
-				cameraFacing = orientationCamera.GetFacing();
+				creator.m_cameraPreviewFacing = orientationCamera.GetFacing();
+				cameraFacing = creator.m_cameraPreviewFacing;
 			}
 			if (glm::dot(selectedUp, selectedUp) <= 1e-8f)
 				selectedUp = glm::vec3(0.0f, 1.0f, 0.0f);

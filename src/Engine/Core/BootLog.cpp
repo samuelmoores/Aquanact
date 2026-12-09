@@ -34,14 +34,18 @@ namespace
 	std::filesystem::path g_logPath;
 	std::mutex g_logMutex;
 	int g_logFd = -1;
-	constexpr std::array<const char*, 26> g_stages = {
+	constexpr std::array<const char*, 39> g_stages = {
 		"process entry", "Root construction", "owned systems initialized", "window startup",
 		"audio startup", "RenderManager startup", "FrontEndManager startup", "EngineGUI startup",
 		"GameGUICreator startup", "GameGUI startup", "input startup", "debug startup",
 		"file manager startup", "component registration", "scene startup", "gameplay startup",
 		"project loading", "project file read", "project state parsing", "project assets loading",
 		"scene materialization", "scene components", "project UI state", "application running",
-		"application shutdown", "shutdown complete"
+		"application shutdown", "shutdown complete", "run loop entered", "first frame begin",
+		"first frame input", "first frame gameplay", "first frame render",
+		"first frame pacing", "first frame complete", "startup frame begin",
+		"startup frame input", "startup frame gameplay", "startup frame render",
+		"startup frame pacing", "startup frame complete"
 	};
 	volatile std::sig_atomic_t g_stageIndex = 0;
 	std::vector<std::string> g_recentLines;
@@ -198,7 +202,16 @@ void BootLog::Initialize(const char* executablePath)
 		const auto logDirectory = executableDirectory / "logs";
 		std::filesystem::create_directories(logDirectory);
 		g_logPath = logDirectory / "aquanact-boot.txt";
+		{
+			std::lock_guard<std::mutex> lock(g_logMutex);
+			g_recentLines.clear();
+			std::FILE* file = std::fopen(g_logPath.string().c_str(), "wb");
+			if (file)
+				std::fclose(file);
+		}
 #ifndef _WIN32
+		if (g_logFd >= 0)
+			close(g_logFd);
 		g_logFd = open(g_logPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
 #endif
 		AppendLine("Aquanact boot log");

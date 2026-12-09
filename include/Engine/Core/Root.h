@@ -90,6 +90,8 @@ private:
 	bool m_editorLaunchedGameSession = false;
 	bool m_previousDebugWindowsToggle = false;
 	bool m_started = false;
+	bool m_firstFrame = true;
+	int m_bootDiagnosticFramesRemaining = 5;
 
 	static Root* s_current;
 };

@@ -35,7 +35,8 @@ namespace
 		const PhysicsCollider& collider, const Entity* ignoredEntity)
 	{
 		return IsCameraCollisionCandidate(collider) &&
-			(collider.levelOwner || collider.owner != ignoredEntity);
+			(collider.levelOwner || !ignoredEntity
+				|| collider.owner->TransformRoot() != ignoredEntity->TransformRoot());
 	}
 
 	bool OverlapsSweptBounds(const glm::vec3& sweptMin, const glm::vec3& sweptMax,
@@ -1044,6 +1045,11 @@ Physics::SweepCollision PhysicsWorld::Sweep(
 		{
 			continue;
 		}
+		if (candidate.owner && moving.owner
+			&& candidate.owner->TransformRoot() == moving.owner->TransformRoot())
+		{
+			continue;
+		}
 		// Level planes are one-sided floor surfaces. Do not let a rising player
 		// collide with the underside of the floor slab and cancel the jump.
 		if (candidate.levelOwner && candidate.levelOwner->Shape() == LevelColliderShape::Plane && movement.y > 0.0f)
@@ -1363,7 +1369,8 @@ std::vector<Entity*> PhysicsWorld::QuerySphere(const glm::vec3& center, float ra
 	{
 		// Disabled, ownerless, and explicitly ignored colliders cannot enter a
 		// trigger query.
-		if (!collider.enabled || collider.isHitbox || !collider.owner || collider.owner == ignoredEntity)
+		if (!collider.enabled || collider.isHitbox || !collider.owner
+			|| (ignoredEntity && collider.owner->TransformRoot() == ignoredEntity->TransformRoot()))
 			continue;
 		// Reject distant colliders before invoking shape-specific tests. This is
 		// especially important for convex meshes, whose exact test checks planes.
@@ -1428,7 +1435,9 @@ std::vector<Entity*> PhysicsWorld::QueryHitbox(ColliderHandle hitboxHandle, cons
 	for (const PhysicsCollider& candidate : m_colliders)
 	{
 		if (!candidate.enabled || candidate.isHitbox || !candidate.owner
-			|| candidate.owner == hitbox.owner || candidate.owner == ignoredEntity)
+			|| candidate.owner->TransformRoot() == hitbox.owner->TransformRoot()
+			|| (ignoredEntity
+				&& candidate.owner->TransformRoot() == ignoredEntity->TransformRoot()))
 			continue;
 
 		bool overlaps = false;
@@ -1506,6 +1515,8 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 	collider.isBaseMeshCollider = baseMeshCollider;
 	collider.enabled = settings.enabled;
 	collider.shape = settings.shape;
+	collider.capsuleRadiusOverride = entity.CapsuleRadiusOverride();
+	collider.sphereRadiusOverride = entity.SphereRadiusOverride();
 	collider.isStatic = mutableEntity.GetController() == nullptr && !entity.IsRigidBody();
 	if (!settings.enabled)
 		return collider;
@@ -1558,7 +1569,6 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 		collider.enabled = false;
 		return collider;
 	}
-
 	// Transform all eight corners so rotation, nonuniform scale, and parent
 	// transforms produce a conservative world-space AABB for this submesh.
 	const glm::mat4 model = mutableEntity.BuildModelMatrix();
@@ -1674,8 +1684,10 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 			glm::length(glm::vec3(model[2])));
 		const glm::vec3 localHalfExtents = (localMax - localMin) * 0.5f;
 		const glm::vec3 center = glm::vec3(model * glm::vec4((localMin + localMax) * 0.5f, 1.0f));
-		collider.sphereRadius = std::max(localHalfExtents.x * worldScale.x,
-			std::max(localHalfExtents.y * worldScale.y, localHalfExtents.z * worldScale.z));
+		collider.sphereRadius = entity.SphereRadiusOverride() > 0.0f
+			? entity.SphereRadiusOverride()
+			: std::max(localHalfExtents.x * worldScale.x,
+				std::max(localHalfExtents.y * worldScale.y, localHalfExtents.z * worldScale.z));
 		collider.minBounds = center - glm::vec3(collider.sphereRadius);
 		collider.maxBounds = center + glm::vec3(collider.sphereRadius);
 	}
@@ -1818,6 +1830,19 @@ void PhysicsWorld::Update(Entity& entity)
 			+ std::to_string(mesh ? mesh->Faces().size() : 0) + " elapsedMs="
 			+ std::to_string(updateMs));
 	};
+	auto updateAttachedColliders = [&]()
+	{
+		for (PhysicsCollider& collider : m_colliders)
+		{
+			Entity* attachedOwner = collider.owner;
+			if (!attachedOwner || attachedOwner == &entity || collider.isHitbox
+				|| !attachedOwner->IsTransformDescendantOf(entity))
+				continue;
+			const glm::mat4 attachedModel = attachedOwner->BuildModelMatrix();
+			if (!collider.hasCachedModelMatrix || !SameMatrix(collider.cachedModelMatrix, attachedModel))
+				collider = BuildSubmeshCollider(*attachedOwner, collider.submeshIndex);
+		}
+	};
 
 	for (ColliderHandle handle = 0; handle < m_colliders.size(); ++handle)
 	{
@@ -1836,7 +1861,11 @@ void PhysicsWorld::Update(Entity& entity)
 				const bool shouldBeEnabled = true;
 				if (!existing.isStatic || !existing.hasCachedModelMatrix
 					|| !SameMatrix(existing.cachedModelMatrix, model)
-					|| existing.shape != shape || existing.enabled != shouldBeEnabled)
+					|| existing.shape != shape || existing.enabled != shouldBeEnabled
+					|| (shape == PhysicsColliderShape::Capsule
+						&& existing.capsuleRadiusOverride != entity.CapsuleRadiusOverride())
+					|| (shape == PhysicsColliderShape::Sphere
+						&& existing.sphereRadiusOverride != entity.SphereRadiusOverride()))
 					existing = BuildSubmeshCollider(entity, -1);
 				updatedBaseMesh = true;
 			}
@@ -1860,7 +1889,11 @@ void PhysicsWorld::Update(Entity& entity)
 		const glm::mat4 model = entity.BuildModelMatrix();
 		if (!existing.isStatic || !existing.hasCachedModelMatrix
 			|| !SameMatrix(existing.cachedModelMatrix, model)
-			|| existing.shape != settings.shape || existing.enabled != settings.enabled)
+			|| existing.shape != settings.shape || existing.enabled != settings.enabled
+			|| (settings.shape == PhysicsColliderShape::Capsule
+				&& existing.capsuleRadiusOverride != entity.CapsuleRadiusOverride())
+			|| (settings.shape == PhysicsColliderShape::Sphere
+				&& existing.sphereRadiusOverride != entity.SphereRadiusOverride()))
 			existing = BuildSubmeshCollider(entity, static_cast<int>(submeshIndex));
 		updatedSubmeshes[submeshIndex] = true;
 	}
@@ -1874,6 +1907,7 @@ void PhysicsWorld::Update(Entity& entity)
 				m_colliders.push_back(std::move(collider));
 		}
 		logSlowUpdate();
+		updateAttachedColliders();
 		return;
 	}
 
@@ -1886,16 +1920,27 @@ void PhysicsWorld::Update(Entity& entity)
 			m_colliders.push_back(std::move(collider));
 	}
 	logSlowUpdate();
+	updateAttachedColliders();
 }
 
 void PhysicsWorld::SimulateRigidBody(Entity& entity, float dt)
 {
 	if (dt <= 0.0f || !entity.IsRigidBody() || entity.GetController())
 		return;
-
-	const ColliderHandle collider = Find(entity);
+	ColliderHandle collider = Find(entity);
 	if (collider == InvalidColliderHandle)
 		return;
+	// A transform-attached child follows its parent until it becomes an active
+	// rigid body. From that point it is a separate physical object, so release it
+	// while preserving its world pose before resolving motion.
+	if (entity.IsAttached())
+	{
+		entity.Detach(true);
+		Update(entity);
+		collider = Find(entity);
+		if (collider == InvalidColliderHandle)
+			return;
+	}
 
 	// Engine assets use centimeters as world units, matching Controller gravity.
 	constexpr float gravity = 981.0f;

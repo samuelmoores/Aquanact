@@ -659,6 +659,10 @@ void SceneManager::ApplyProjectState(
 							if (pendingComponent.triggerRadius >= 0.0f) trigger->SetRadius(pendingComponent.triggerRadius);
 							trigger->SetEnabled(pendingComponent.triggerEnabled);
 							trigger->SetPositionOffset(pendingComponent.triggerPositionOffset);
+							trigger->SetPromptWidgetName(*object, pendingComponent.triggerPromptWidgetName);
+							trigger->SetMode(*object, static_cast<TriggerSphereMode>(pendingComponent.triggerMode));
+							trigger->SetTriggeringActorFilterEnabled(pendingComponent.triggerActorFilterEnabled);
+							trigger->SetTriggeringActorNames(pendingComponent.triggerActorNames);
 						}
 						if (auto* hitbox = dynamic_cast<Hitbox*>(component.get()))
 						{

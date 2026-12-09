@@ -17,6 +17,7 @@
 #include "Engine/Core/LightingManager.h"
 #include "Engine/Core/ProjectManager.h"
 #include "Engine/Core/ParticleSystem.h"
+#include "Engine/Core/FrontEndManager.h"
 #include "Engine/UI/EngineGuiWidgets.h"
 #include "Engine/UI/GameCodeMaintenance.h"
 #include "AIController.h"
@@ -274,7 +275,7 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 				DrawSelectedSubmesh(object, context.selection->submeshIndex);
 				if (!cutscene)
 				{
-					DrawPhysics(object);
+					DrawPhysics(object, *componentOwner);
 				}
 				ImGui::SeparatorText("Components");
 				const std::vector<Component*> components = componentOwner->Components();
@@ -490,7 +491,7 @@ void EntityWindow::DrawTransform(Entity& entity) const
 		PhysicsWorld::Instance().Update(entity);
 }
 
-void EntityWindow::DrawPhysics(Entity& entity) const
+void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) const
 {
 	if (!entity.GetMesh())
 	{
@@ -501,6 +502,11 @@ void EntityWindow::DrawPhysics(Entity& entity) const
 		return;
 	}
 
+	// Submesh selections are component proxies, not independent physics bodies.
+	// Their mesh parent's body owns the submesh colliders and blocking behavior.
+	const bool submeshSelected = &selectedComponentOwner != &entity;
+	if (submeshSelected)
+		ImGui::TextDisabled("Physics is owned by the mesh object; submeshes use its rigid body.");
 	bool rigidBody = entity.IsRigidBody();
 	const bool hasController = entity.GetController() != nullptr;
 	if (hasController)
@@ -531,31 +537,58 @@ void EntityWindow::DrawPhysics(Entity& entity) const
 		ImGui::TextDisabled("Controller entities use controller movement and gravity.");
 	}
 
-	const char* colliderShapes[] = { "Box", "Capsule", "Convex", "Sphere" };
-	int colliderShape = static_cast<int>(entity.GetPhysicsColliderShape());
-	if (ImGui::Combo("Collision Shape", &colliderShape, colliderShapes, IM_ARRAYSIZE(colliderShapes)))
+	if (submeshSelected)
 	{
-		entity.SetPhysicsColliderShape(static_cast<PhysicsColliderShape>(colliderShape));
-		PhysicsWorld::Instance().Update(entity);
+		ImGui::TextDisabled("Set this submesh's shape in the Submesh Collider section.");
 	}
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("Choose Sphere for sphere-specific contact impulses and rolling inertia.");
-	bool useBaseMeshCollider = entity.UseBaseMeshCollider();
-	if (ImGui::Checkbox("Base Mesh Collision", &useBaseMeshCollider))
+	else
 	{
-		entity.SetUseBaseMeshCollider(useBaseMeshCollider);
-		PhysicsWorld::Instance().Update(entity);
+		const char* colliderShapes[] = { "Box", "Capsule", "Convex", "Sphere" };
+		int colliderShape = static_cast<int>(entity.GetPhysicsColliderShape());
+		if (ImGui::Combo("Default Collision Shape", &colliderShape, colliderShapes, IM_ARRAYSIZE(colliderShapes)))
+		{
+			entity.SetPhysicsColliderShape(static_cast<PhysicsColliderShape>(colliderShape));
+			PhysicsWorld::Instance().Update(entity);
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Default for submesh colliders that have not been assigned an individual shape.");
+		if (entity.GetPhysicsColliderShape() == PhysicsColliderShape::Capsule)
+		{
+			float capsuleRadius = entity.CapsuleRadiusOverride();
+			if (ImGui::DragFloat("Capsule Radius", &capsuleRadius, 0.5f, 0.0f, FLT_MAX, "%.2f"))
+			{
+				entity.SetCapsuleRadiusOverride(capsuleRadius);
+				PhysicsWorld::Instance().Update(entity);
+			}
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("Radius in world units. Set to 0 to derive it automatically from the mesh bounds.");
+		}
+		else if (entity.GetPhysicsColliderShape() == PhysicsColliderShape::Sphere)
+		{
+			float sphereRadius = entity.SphereRadiusOverride();
+			if (sphereRadius <= 0.0f)
+			{
+				if (Mesh* mesh = entity.GetMesh())
+				{
+					const glm::vec3 localHalfExtents = (mesh->maxBounds() - mesh->minBounds()) * 0.5f;
+					const glm::mat4 model = entity.BuildModelMatrix();
+					const glm::vec3 worldScale(
+						glm::length(glm::vec3(model[0])),
+						glm::length(glm::vec3(model[1])),
+						glm::length(glm::vec3(model[2])));
+					sphereRadius = std::max(localHalfExtents.x * worldScale.x,
+						std::max(localHalfExtents.y * worldScale.y, localHalfExtents.z * worldScale.z));
+				}
+			}
+			if (ImGui::DragFloat("Sphere Radius", &sphereRadius, 0.5f, 0.0f, FLT_MAX, "%.2f"))
+			{
+				entity.SetSphereRadiusOverride(sphereRadius);
+				PhysicsWorld::Instance().Update(entity);
+			}
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("Defaults to the mesh-derived sphere radius. Set to 0 to restore automatic sizing.");
+		}
 	}
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("Use one collider covering the combined bounds of every submesh. The entity Collision Shape setting applies.");
-	float capsuleRadius = entity.CapsuleRadiusOverride();
-	if (ImGui::DragFloat("Capsule Radius", &capsuleRadius, 0.5f, 0.0f, FLT_MAX, "%.2f"))
-	{
-		entity.SetCapsuleRadiusOverride(capsuleRadius);
-		PhysicsWorld::Instance().Update(entity);
-	}
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("Radius in world units. Set to 0 to derive it automatically from the mesh bounds.");
 
 	bool showBoundingBox = entity.ShowPhysicsBoundingBox();
 	if (ImGui::Checkbox("Draw Bounding Volume", &showBoundingBox))
@@ -566,13 +599,6 @@ void EntityWindow::DrawPhysics(Entity& entity) const
 		entity.SetBlocksCollision(blocksCollision);
 		PhysicsWorld::Instance().Update(entity);
 	}
-	bool ignoreCameraCollision = entity.IgnoreCameraCollision();
-	if (ImGui::Checkbox("Ignore Camera Collision", &ignoreCameraCollision))
-		entity.SetIgnoreCameraCollision(ignoreCameraCollision);
-	bool blocksCameraView = entity.BlocksCameraView();
-	if (ImGui::Checkbox("Blocks Camera View", &blocksCameraView))
-		entity.SetBlocksCameraView(blocksCameraView);
-
 }
 
 bool EntityWindow::DrawStateMachineButton() const
@@ -847,6 +873,70 @@ void EntityWindow::DrawComponentControls(Component& component) const
 	}
 	else if (TriggerSphere* trigger = dynamic_cast<TriggerSphere*>(&component))
 	{
+		const char* triggerTypes[] = { "UI", "Gameplay" };
+		int triggerType = static_cast<int>(trigger->Mode());
+		if (ImGui::Combo("Mode", &triggerType, triggerTypes, IM_ARRAYSIZE(triggerTypes)))
+			if (Entity* owner = component.Owner())
+				trigger->SetMode(*owner, static_cast<TriggerSphereMode>(triggerType));
+		if (trigger->Mode() == TriggerSphereMode::UI)
+		{
+			const std::vector<std::string> widgetNames = Root::Current().FrontEnd().Creator().HUDWidgetNames();
+			const std::string& selectedWidget = trigger->PromptWidgetName();
+			const char* preview = selectedWidget.empty() ? "Select HUD widget" : selectedWidget.c_str();
+			if (widgetNames.empty())
+				ImGui::TextDisabled("No widgets are defined in the HUD.");
+			else if (ImGui::BeginCombo("UI Element Name", preview))
+			{
+				for (const std::string& widgetName : widgetNames)
+				{
+					const bool isSelected = selectedWidget == widgetName;
+					if (ImGui::Selectable(widgetName.c_str(), isSelected))
+						if (Entity* owner = component.Owner())
+							trigger->SetPromptWidgetName(*owner, widgetName);
+					if (isSelected)
+						ImGui::SetItemDefaultFocus();
+				}
+				ImGui::EndCombo();
+			}
+		}
+		bool actorFilterEnabled = trigger->TriggeringActorFilterEnabled();
+		if (ImGui::Checkbox("Restrict Triggering Actors", &actorFilterEnabled))
+			trigger->SetTriggeringActorFilterEnabled(actorFilterEnabled);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("When enabled, only the listed entity names can activate this trigger.");
+		if (actorFilterEnabled)
+		{
+			std::vector<std::string> actorNames;
+			if (const Scene* scene = Root::Current().Scenes().ActiveLevel())
+			{
+				for (const std::unique_ptr<Entity>& actor : scene->Objects())
+					if (actor && actor.get() != component.Owner()
+						&& !actor->IsSubmeshComponentOwner()
+						&& !scene->IsGameManagerEntity(*actor) && !actor->Name().empty())
+						actorNames.push_back(actor->Name());
+			}
+			std::sort(actorNames.begin(), actorNames.end());
+			actorNames.erase(std::unique(actorNames.begin(), actorNames.end()), actorNames.end());
+
+			std::string actorPreview = trigger->TriggeringActorNames().empty()
+				? "No actors selected"
+				: std::to_string(trigger->TriggeringActorNames().size()) + " actor(s) selected";
+			if (ImGui::BeginCombo("Triggering Actors", actorPreview.c_str()))
+			{
+				for (const std::string& actorName : actorNames)
+				{
+					const auto& currentSelection = trigger->TriggeringActorNames();
+					bool selected = std::find(currentSelection.begin(), currentSelection.end(), actorName)
+						!= currentSelection.end();
+					if (ImGui::Selectable(actorName.c_str(), selected,
+						ImGuiSelectableFlags_DontClosePopups))
+						trigger->SetTriggeringActorAllowed(actorName, !selected);
+				}
+				ImGui::EndCombo();
+			}
+			if (actorNames.empty())
+				ImGui::TextDisabled("No scene actors are available to select.");
+		}
 		float radius = trigger->Radius();
 		ImGui::SetNextItemWidth(140.0f);
 		if (ImGui::DragFloat("Radius", &radius, 0.1f, 0.0f, 10000.0f, "%.2f")) trigger->SetRadius(radius);

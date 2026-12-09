@@ -158,6 +158,11 @@ void Entity::SetCapsuleRadiusOverride(float radius)
 	m_capsuleRadiusOverride = std::isfinite(radius) && radius > 0.0f ? radius : 0.0f;
 }
 
+void Entity::SetSphereRadiusOverride(float radius)
+{
+	m_sphereRadiusOverride = std::isfinite(radius) && radius > 0.0f ? radius : 0.0f;
+}
+
 void Entity::SyncSubmeshColliderSettings()
 {
 	const std::size_t submeshCount = m_mesh

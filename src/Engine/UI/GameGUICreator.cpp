@@ -221,6 +221,19 @@ const GameGUIAsset& GameGUICreator::CurrentRoleGUI() const
 	return m_assets[GUIIndex(m_selectedGUI)];
 }
 
+std::vector<std::string> GameGUICreator::HUDWidgetNames() const
+{
+	std::vector<std::string> names;
+	const std::size_t hudIndex = GUIIndex(GUIRole::HUD);
+	if (hudIndex >= m_assets.size())
+		return names;
+
+	for (const GameGUIWidgetDef& widget : m_assets[hudIndex].widgets)
+		if (!widget.name.empty())
+			names.push_back(widget.name);
+	return names;
+}
+
 GameGUIAsset& GameGUICreator::GUIFor(GUIRole role)
 {
 	return m_assets[GUIIndex(role)];

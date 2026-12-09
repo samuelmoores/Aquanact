@@ -15,6 +15,23 @@
 
 namespace
 {
+	std::string EncodeWorldAnchorOffsets(const std::vector<GameGUIWidgetDef::WorldAnchorOffset>& offsets)
+	{
+		static constexpr char hex[] = "0123456789ABCDEF";
+		std::string encoded;
+		for (const auto& entry : offsets)
+		{
+			for (unsigned char character : entry.entityName)
+			{
+				encoded.push_back(hex[character >> 4]);
+				encoded.push_back(hex[character & 0x0f]);
+			}
+			encoded += "," + std::to_string(entry.offset.x) + ","
+				+ std::to_string(entry.offset.y) + "," + std::to_string(entry.offset.z) + ";";
+		}
+		return encoded;
+	}
+
 	void LogAssetReferenceWarnings(const GameGUIAsset& asset)
 	{
 		std::unordered_set<std::string> names;
@@ -169,12 +186,14 @@ void GameGUICreator::SaveSelectedRoleGUI()
 		json << "      \"textureWidth\": " << widget.textureWidth << ",\n";
 		json << "      \"textureHeight\": " << widget.textureHeight << ",\n";
 		json << "      \"worldAnchored\": " << (widget.worldAnchored ? "true" : "false") << ",\n";
+		json << "      \"worldAnchorFollowTrigger\": " << (widget.worldAnchorFollowTrigger ? "true" : "false") << ",\n";
 		json << "      \"worldAnchorEntity\": \"" << widget.worldAnchorEntity << "\",\n";
 		json << "      \"worldAnchorUseSubmesh\": " << (widget.worldAnchorUseSubmesh ? "true" : "false") << ",\n";
 		json << "      \"worldAnchorSubmeshIndex\": " << widget.worldAnchorSubmeshIndex << ",\n";
 		json << "      \"worldX\": " << widget.worldX << ",\n";
 		json << "      \"worldY\": " << widget.worldY << ",\n";
 		json << "      \"worldZ\": " << widget.worldZ << ",\n";
+		json << "      \"worldAnchorOffsets\": \"" << EncodeWorldAnchorOffsets(widget.worldAnchorOffsets) << "\",\n";
 		json << "      \"fontSize\": " << widget.fontSize << ",\n";
 		json << "      \"fontName\": \"" << widget.fontName << "\",\n";
 		json << "      \"visible\": " << (widget.visible ? "true" : "false") << ",\n";

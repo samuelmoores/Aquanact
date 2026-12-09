@@ -136,6 +136,20 @@ public:
 	void Detach(bool preserveWorldTransform = true);
 	bool IsAttached() const { return m_parent != nullptr; }
 	Entity* Parent() const { return m_parent; }
+	const Entity* TransformRoot() const
+	{
+		const Entity* root = this;
+		while (root->m_parent)
+			root = root->m_parent;
+		return root;
+	}
+	bool IsTransformDescendantOf(const Entity& ancestor) const
+	{
+		for (const Entity* current = m_parent; current; current = current->m_parent)
+			if (current == &ancestor)
+				return true;
+		return false;
+	}
 	void SetSubmeshComponentOwner(unsigned int parentEntityId, int submeshIndex)
 	{
 		m_submeshComponentParentId = parentEntityId;
@@ -254,6 +268,8 @@ public:
 	PhysicsColliderShape GetPhysicsColliderShape() const { return m_physicsColliderShape; }
 	void SetCapsuleRadiusOverride(float radius);
 	float CapsuleRadiusOverride() const { return m_capsuleRadiusOverride; }
+	void SetSphereRadiusOverride(float radius);
+	float SphereRadiusOverride() const { return m_sphereRadiusOverride; }
 	void SetUseBaseMeshCollider(bool enabled) { m_useBaseMeshCollider = enabled; }
 	bool UseBaseMeshCollider() const { return m_useBaseMeshCollider; }
 	void SyncSubmeshColliderSettings();
@@ -285,6 +301,7 @@ protected:
 	bool m_showPhysicsBoundingBox = false;
 	PhysicsColliderShape m_physicsColliderShape = PhysicsColliderShape::Box;
 	float m_capsuleRadiusOverride = 0.0f;
+	float m_sphereRadiusOverride = 0.0f;
 	bool m_useBaseMeshCollider = false;
 	std::vector<SubmeshColliderSettings> m_submeshColliderSettings;
 	std::string m_name;

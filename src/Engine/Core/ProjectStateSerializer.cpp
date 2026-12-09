@@ -507,7 +507,13 @@ namespace ProjectStateSerializer {
 							+ ";" + std::to_string(trigger->Enabled() ? 1 : 0);
 					contents += ";offset;" + std::to_string(trigger->PositionOffset().x);
 					contents += ";" + std::to_string(trigger->PositionOffset().y);
-					contents += ";" + std::to_string(trigger->PositionOffset().z) + "\n";
+					contents += ";" + std::to_string(trigger->PositionOffset().z);
+					contents += ";promptwidget;" + ProjectStateFormat::EscapeField(trigger->PromptWidgetName());
+					contents += ";triggermode;" + std::to_string(static_cast<int>(trigger->Mode()));
+					contents += ";triggerfilter;" + std::to_string(trigger->TriggeringActorFilterEnabled() ? 1 : 0);
+					for (const std::string& actorName : trigger->TriggeringActorNames())
+						contents += ";triggeractor;" + ProjectStateFormat::EscapeField(actorName);
+					contents += "\n";
 				}
 				else if (const char* componentName = component->Name(); componentName && componentName[0] != '\0')
 				{
@@ -1293,6 +1299,27 @@ namespace ProjectStateSerializer {
 								component.triggerPositionOffset.y = std::stof(fields[triggerDataIndex + 4]);
 								component.triggerPositionOffset.z = std::stof(fields[triggerDataIndex + 5]);
 							}
+							for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
+								if (fields[marker] == "promptwidget")
+								{
+									component.triggerPromptWidgetName = ProjectStateFormat::UnescapeField(fields[marker + 1]);
+									break;
+								}
+							for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
+								if (fields[marker] == "triggermode")
+								{
+									try { component.triggerMode = std::clamp(std::stoi(fields[marker + 1]), 0, 1); }
+									catch (...) { component.triggerMode = 0; }
+									break;
+								}
+				for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
+				{
+					if (fields[marker] == "triggerfilter")
+						component.triggerActorFilterEnabled = fields[marker + 1] == "1";
+					else if (fields[marker] == "triggeractor")
+						component.triggerActorNames.push_back(
+							ProjectStateFormat::UnescapeField(fields[marker + 1]));
+				}
 						}
 						else if (component.componentClassName == "Hitbox")
 						{
@@ -1484,6 +1511,13 @@ namespace ProjectStateSerializer {
 					{
 						try { object.capsuleRadiusOverride = std::max(0.0f, std::stof(fields[marker + 1])); }
 						catch (...) { object.capsuleRadiusOverride = 0.0f; }
+						break;
+					}
+				for (std::size_t marker = 0; marker + 1 < fields.size(); ++marker)
+					if (fields[marker] == "sphereradius")
+					{
+						try { object.sphereRadiusOverride = std::max(0.0f, std::stof(fields[marker + 1])); }
+						catch (...) { object.sphereRadiusOverride = 0.0f; }
 						break;
 					}
 				object.position = glm::vec3(std::stof(fields[2]), std::stof(fields[3]), std::stof(fields[4]));

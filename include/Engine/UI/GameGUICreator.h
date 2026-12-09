@@ -24,6 +24,7 @@ public:
 	void CaptureEditorViewState(bool showAxis, bool showGrid);
 	bool IsMainMenuSelected() const;
 	std::string SelectedGUIAssetName() const;
+	std::vector<std::string> HUDWidgetNames() const;
 	bool SelectGUIAsset(const std::string& assetName);
 	void PreviewSelectedGUI();
 	void RestoreEditorViewState();
@@ -130,6 +131,8 @@ private:
 	bool m_cameraPreviewLookAtPlayer = true;
 	float m_cameraPreviewLookSensitivity = 0.08f;
 	bool m_cameraPreviewSensitivityInitialized = false;
+	glm::vec3 m_cameraPreviewFacing{ 0.0f, 0.0f, -1.0f };
+	std::string m_cameraPreviewOrientationKey;
 	std::string m_selectedCameraPoseKey = "scene-position";
 	bool m_sceneCameraPathMode = false;
 	bool m_sceneCameraPathPlaying = false;

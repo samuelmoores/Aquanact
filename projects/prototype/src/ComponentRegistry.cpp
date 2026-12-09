@@ -16,6 +16,7 @@
 #include "PlayerController.h"
 #include "PlayerHealth.h"
 #include "TestClass.h"
+#include "TriggerSphereBallFbx.h"
 #include "TriggerSphereBedroomSecondwall.h"
 #include "TriggerSphereDresser.h"
 
@@ -47,6 +48,10 @@ void RegisterGameComponents()
 	{
 		return std::make_unique<AttackSphere>();
 	});
+	ComponentFactory::Instance().Register("CharacterEditor", [](Entity&) -> std::unique_ptr<Component>
+	{
+		return std::make_unique<CharacterEditor>();
+	});
 	ComponentFactory::Instance().Register("GameManager", [](Entity&) -> std::unique_ptr<Component>
 	{
 		return std::make_unique<GameManager>();
@@ -67,10 +72,6 @@ void RegisterGameComponents()
 	{
 		return std::make_unique<PlayerController>();
 	});
-	ComponentFactory::Instance().Register("CharacterEditor", [](Entity&) -> std::unique_ptr<Component>
-	{
-		return std::make_unique<CharacterEditor>();
-	});
 	ComponentFactory::Instance().Register("PlayerHealth", [](Entity&) -> std::unique_ptr<Component>
 	{
 		return std::make_unique<PlayerHealth>();
@@ -78,6 +79,10 @@ void RegisterGameComponents()
 	ComponentFactory::Instance().Register("TestClass", [](Entity&) -> std::unique_ptr<Component>
 	{
 		return std::make_unique<TestClass>();
+	});
+	ComponentFactory::Instance().Register("TriggerSphereBallFbx", [](Entity&) -> std::unique_ptr<Component>
+	{
+		return std::make_unique<TriggerSphereBallFbx>();
 	});
 	ComponentFactory::Instance().Register("TriggerSphereBedroomSecondwall", [](Entity&) -> std::unique_ptr<Component>
 	{

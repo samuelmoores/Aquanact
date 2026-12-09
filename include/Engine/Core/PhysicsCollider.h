@@ -21,6 +21,8 @@ struct PhysicsCollider
 	bool isBaseMeshCollider = false;
 
 	PhysicsColliderShape shape = PhysicsColliderShape::Box;
+	float capsuleRadiusOverride = 0.0f;
+	float sphereRadiusOverride = 0.0f;
 
 	glm::vec3 minBounds{ 0.0f };
 	glm::vec3 maxBounds{ 0.0f };
