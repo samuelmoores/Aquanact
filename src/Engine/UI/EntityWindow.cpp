@@ -41,6 +41,17 @@
 
 namespace
 {
+	void DrawSectionDivider()
+	{
+		ImGui::Dummy(ImVec2(0.0f, 6.0f));
+		const ImVec2 dividerStart = ImGui::GetCursorScreenPos();
+		const float dividerWidth = ImGui::GetContentRegionAvail().x;
+		ImGui::GetWindowDrawList()->AddLine(dividerStart,
+			ImVec2(dividerStart.x + dividerWidth, dividerStart.y),
+			ImGui::GetColorU32(ImGuiCol_SeparatorHovered), 2.0f);
+		ImGui::Dummy(ImVec2(0.0f, 10.0f));
+	}
+
 	std::string TriggerSphereClassName(Entity& entity)
 	{
 		std::string entityName = entity.Name();
@@ -269,21 +280,30 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 			}
 			else
 			{
-				ImGui::Separator();
+				DrawSectionDivider();
 				if (!isGameManager)
 					DrawTransform(object);
+				const Mesh* selectedMesh = object.GetMesh();
+				const bool hasSingleMesh = selectedMesh && selectedMesh->NumBuffers() == 1;
+				if (context.selection->submeshIndex >= 0 || hasSingleMesh)
+					DrawSectionDivider();
 				DrawSelectedSubmesh(object, context.selection->submeshIndex);
 				if (!cutscene)
 				{
+					DrawSectionDivider();
 					DrawPhysics(object, *componentOwner);
 				}
+				DrawSectionDivider();
 				ImGui::SeparatorText("Components");
 				const std::vector<Component*> components = componentOwner->Components();
+				bool hasPreviousComponent = false;
 				for (std::size_t componentIndex = 0; componentIndex < components.size(); ++componentIndex)
 				{
 					Component* component = components[componentIndex];
 					if (!component || dynamic_cast<EntityStateMachine*>(component)) continue;
-					if (componentIndex > 0) ImGui::Separator();
+					if (hasPreviousComponent)
+						DrawSectionDivider();
+					hasPreviousComponent = true;
 					ImGui::PushID(component);
 					const std::string popupId = "Remove Component##Confirm_" + std::to_string(reinterpret_cast<std::uintptr_t>(component));
 					const EntityComponentHeaderResult header = DrawComponentHeader(*component);
@@ -298,7 +318,7 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 					ImGui::PopID();
 				}
 				DrawAddComponent(*componentOwner, cutscene, context);
-				ImGui::Separator();
+				DrawSectionDivider();
 				if (!isGameManager && ImGui::Button("Delete"))
 					ImGui::OpenPopup("Delete Entity##Confirm");
 			}
@@ -311,14 +331,16 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 void EntityWindow::DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex) const
 {
 	Mesh* mesh = entity.GetMesh();
-	if (!mesh || selectedSubmeshIndex < 0 || selectedSubmeshIndex >= mesh->NumBuffers())
+	if (!mesh || mesh->NumBuffers() <= 0)
+		return;
+	const bool singleMesh = mesh->NumBuffers() == 1;
+	if (!singleMesh && (selectedSubmeshIndex < 0 || selectedSubmeshIndex >= mesh->NumBuffers()))
 		return;
 	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
-	if (!ImGui::CollapsingHeader("Submesh Settings"))
+	if (!ImGui::CollapsingHeader("Mesh"))
 		return;
 
-	ImGui::Text("Model: %s", entity.SourcePath().empty() ? "Generated mesh" : entity.SourcePath().c_str());
-	const int selectedIndex = selectedSubmeshIndex;
+	const int selectedIndex = singleMesh ? 0 : selectedSubmeshIndex;
 	const SubMeshMaterial& material = mesh->GetMaterial(selectedIndex);
 	if (m_materialPathMesh != mesh || m_materialPathSubmesh != selectedIndex)
 	{
@@ -332,42 +354,44 @@ void EntityWindow::DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex)
 		std::memcpy(m_baseColorPathInput.data(), basePath.data(), std::min(basePath.size(), m_baseColorPathInput.size() - 1));
 		std::memcpy(m_roughnessPathInput.data(), roughnessPath.data(), std::min(roughnessPath.size(), m_roughnessPathInput.size() - 1));
 	}
-	const std::string& sourceName = mesh->SubMeshName(selectedIndex);
-	const std::string submeshLabel = sourceName.empty()
-		? "Submesh " + std::to_string(selectedIndex) : sourceName;
-	ImGui::Text("Submesh: %s", submeshLabel.c_str());
-	ImGui::SeparatorText("Material");
-
-	const auto drawTextureToggle = [&](const char* label, bool enabled, auto setEnabled)
+	ImGui::Indent();
+	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
+	if (ImGui::CollapsingHeader("Material"))
 	{
-		bool value = enabled;
-		if (ImGui::Checkbox(label, &value))
-			setEnabled(value);
-	};
-	drawTextureToggle("Base Color", mesh->ColorTextureEnabled(selectedIndex),
-		[mesh, selectedIndex](bool value) { mesh->SetColorTextureEnabled(selectedIndex, value); });
-	ImGui::SameLine();
-	drawTextureToggle("Roughness", mesh->RoughnessTextureEnabled(selectedIndex),
-		[mesh, selectedIndex](bool value) { mesh->SetRoughnessTextureEnabled(selectedIndex, value); });
-	if (!mesh->RoughnessTextureEnabled(selectedIndex) || !mesh->HasRoughnessTexture(selectedIndex))
-	{
-		float roughnessValue = mesh->RoughnessValue(selectedIndex);
-		if (ImGui::SliderFloat("Roughness Value", &roughnessValue, 0.0f, 1.0f, "%.2f"))
-			mesh->SetRoughnessValue(selectedIndex, roughnessValue);
+		ImGui::Indent();
+		const auto drawTextureToggle = [&](const char* label, bool enabled, auto setEnabled)
+		{
+			bool value = enabled;
+			if (ImGui::Checkbox(label, &value))
+				setEnabled(value);
+		};
+		drawTextureToggle("Base Color", mesh->ColorTextureEnabled(selectedIndex),
+			[mesh, selectedIndex](bool value) { mesh->SetColorTextureEnabled(selectedIndex, value); });
+		ImGui::SameLine();
+		drawTextureToggle("Roughness", mesh->RoughnessTextureEnabled(selectedIndex),
+			[mesh, selectedIndex](bool value) { mesh->SetRoughnessTextureEnabled(selectedIndex, value); });
+		if (!mesh->RoughnessTextureEnabled(selectedIndex) || !mesh->HasRoughnessTexture(selectedIndex))
+		{
+			float roughnessValue = mesh->RoughnessValue(selectedIndex);
+			if (ImGui::SliderFloat("Roughness Value", &roughnessValue, 0.0f, 1.0f, "%.2f"))
+				mesh->SetRoughnessValue(selectedIndex, roughnessValue);
+		}
+		ImGui::TextDisabled("Texture paths can be absolute or relative to the model folder (or its .fbm folder).");
+		ImGui::InputText("Base Color Path", m_baseColorPathInput.data(), m_baseColorPathInput.size());
+		if (ImGui::Button("Apply Base Color Path"))
+			m_materialPathError = !mesh->SetColorTextureFile(selectedIndex, m_baseColorPathInput.data());
+		ImGui::InputText("Roughness Path", m_roughnessPathInput.data(), m_roughnessPathInput.size());
+		if (ImGui::Button("Apply Roughness Path"))
+			m_materialPathError = !mesh->SetRoughnessTextureFile(selectedIndex, m_roughnessPathInput.data());
+		if (m_materialPathError)
+			ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "Could not load the texture path.");
+		ImGui::Unindent();
 	}
-	ImGui::TextDisabled("Texture paths can be absolute or relative to the model folder (or its .fbm folder).");
-	ImGui::InputText("Base Color Path", m_baseColorPathInput.data(), m_baseColorPathInput.size());
-	if (ImGui::Button("Apply Base Color Path"))
-		m_materialPathError = !mesh->SetColorTextureFile(selectedIndex, m_baseColorPathInput.data());
-	ImGui::InputText("Roughness Path", m_roughnessPathInput.data(), m_roughnessPathInput.size());
-	if (ImGui::Button("Apply Roughness Path"))
-		m_materialPathError = !mesh->SetRoughnessTextureFile(selectedIndex, m_roughnessPathInput.data());
-	if (m_materialPathError)
-		ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "Could not load the texture path.");
 
 	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
 	if (ImGui::CollapsingHeader("Rendering"))
 	{
+		ImGui::Indent();
 		bool emissiveEnabled = material.emissiveEnabled;
 		if (ImGui::Checkbox("Emissive", &emissiveEnabled))
 			mesh->SetEmissiveEnabled(selectedIndex, emissiveEnabled);
@@ -380,11 +404,13 @@ void EntityWindow::DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex)
 		bool castsShadow = mesh->CastsShadow(selectedIndex);
 		if (ImGui::Checkbox("Casts Shadow", &castsShadow))
 			mesh->SetCastsShadow(selectedIndex, castsShadow);
+		ImGui::Unindent();
 	}
 
 	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
-	if (ImGui::CollapsingHeader("Submesh Collider"))
+	if (ImGui::CollapsingHeader("Mesh Collider"))
 	{
+		ImGui::Indent();
 		const std::size_t submeshIndex = static_cast<std::size_t>(selectedIndex);
 		const SubmeshColliderSettings settings = entity.GetSubmeshColliderSettings(submeshIndex);
 		bool collisionEnabled = settings.enabled;
@@ -412,11 +438,14 @@ void EntityWindow::DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex)
 			ImGui::EndDisabled();
 			ImGui::TextDisabled("Inactive while Base Mesh Collision is enabled.");
 		}
+		ImGui::Unindent();
 	}
+	ImGui::Unindent();
 }
 
 void EntityWindow::DrawTransform(Entity& entity) const
 {
+	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
 	if (!ImGui::CollapsingHeader("Transform"))
 		return;
 
@@ -497,16 +526,17 @@ void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) c
 	{
 		return;
 	}
+	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
 	if (!ImGui::CollapsingHeader("Physics"))
 	{
 		return;
 	}
 
-	// Submesh selections are component proxies, not independent physics bodies.
-	// Their mesh parent's body owns the submesh colliders and blocking behavior.
+	// Mesh selections are component proxies, not independent physics bodies.
+	// Their model parent's body owns the mesh colliders and blocking behavior.
 	const bool submeshSelected = &selectedComponentOwner != &entity;
 	if (submeshSelected)
-		ImGui::TextDisabled("Physics is owned by the mesh object; submeshes use its rigid body.");
+		ImGui::TextDisabled("Physics is owned by the model object; meshes use its rigid body.");
 	bool rigidBody = entity.IsRigidBody();
 	const bool hasController = entity.GetController() != nullptr;
 	if (hasController)
@@ -539,7 +569,7 @@ void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) c
 
 	if (submeshSelected)
 	{
-		ImGui::TextDisabled("Set this submesh's shape in the Submesh Collider section.");
+		ImGui::TextDisabled("Set this mesh's shape in the Mesh Collider section.");
 	}
 	else
 	{
@@ -551,7 +581,7 @@ void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) c
 			PhysicsWorld::Instance().Update(entity);
 		}
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("Default for submesh colliders that have not been assigned an individual shape.");
+			ImGui::SetTooltip("Default for mesh colliders that have not been assigned an individual shape.");
 		if (entity.GetPhysicsColliderShape() == PhysicsColliderShape::Capsule)
 		{
 			float capsuleRadius = entity.CapsuleRadiusOverride();
@@ -898,6 +928,15 @@ void EntityWindow::DrawComponentControls(Component& component) const
 				}
 				ImGui::EndCombo();
 			}
+			if (!selectedWidget.empty())
+			{
+				GameGUICreator& creator = Root::Current().FrontEnd().Creator();
+				bool followActiveTrigger = creator.HUDWidgetFollowsActiveTrigger(selectedWidget);
+				if (ImGui::Checkbox("Follow Active UI Trigger", &followActiveTrigger))
+					creator.SetHUDWidgetFollowActiveTrigger(selectedWidget, followActiveTrigger);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("When enabled, this widget follows the active trigger in world space. When disabled, it uses its configured world position if World Anchored is on; otherwise it stays at its UI Creator position.");
+			}
 		}
 		bool actorFilterEnabled = trigger->TriggeringActorFilterEnabled();
 		if (ImGui::Checkbox("Restrict Triggering Actors", &actorFilterEnabled))
@@ -1023,6 +1062,7 @@ EntityComponentHeaderResult EntityWindow::DrawComponentHeader(Component& compone
 		ImGui::TableSetupColumn("Remove", ImGuiTableColumnFlags_WidthFixed, removeButtonWidth);
 		ImGui::TableNextRow();
 		ImGui::TableSetColumnIndex(0);
+		ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
 		result.expanded = ImGui::CollapsingHeader(label.c_str());
 		ImGui::TableSetColumnIndex(1);
 		result.removeRequested = ImGui::SmallButton("Remove");

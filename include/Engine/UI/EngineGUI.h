@@ -65,6 +65,8 @@ public:
 	unsigned int SelectedEntityId() const { return m_selection.entityId; }
 
 private:
+	void PresentBootProgress() const;
+
 	// EngineGUI runtime state
 	Window* m_window = nullptr;
 	bool m_initialized = false;

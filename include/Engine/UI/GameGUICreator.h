@@ -25,6 +25,8 @@ public:
 	bool IsMainMenuSelected() const;
 	std::string SelectedGUIAssetName() const;
 	std::vector<std::string> HUDWidgetNames() const;
+	bool HUDWidgetFollowsActiveTrigger(const std::string& widgetName) const;
+	bool SetHUDWidgetFollowActiveTrigger(const std::string& widgetName, bool follow);
 	bool SelectGUIAsset(const std::string& assetName);
 	void PreviewSelectedGUI();
 	void RestoreEditorViewState();

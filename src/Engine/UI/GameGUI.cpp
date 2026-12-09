@@ -21,6 +21,7 @@
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/SceneManager.h"
 #include "Engine/Core/Entity.h"
+#include "Engine/Core/TriggerSphere.h"
 #include "Engine/Core/Mesh.h"
 #include "Engine/Core/Audio.h"
 #include "Engine/Core/EntityStateMachine.h"
@@ -1548,20 +1549,28 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 		glm::vec3 worldPosition = !useRuntimeAnchor
 			? glm::vec3(definition.worldX, definition.worldY, definition.worldZ)
 			: runtimeAnchor->second.offset;
-		const std::string& anchorEntityName = !useRuntimeAnchor
-			? definition.worldAnchorEntity : runtimeAnchor->second.entityName;
-		if (!anchorEntityName.empty())
+		const RuntimeWorldAnchor* activeRuntimeAnchor = useRuntimeAnchor
+			? &runtimeAnchor->second : nullptr;
+		const std::string& anchorEntityName = activeRuntimeAnchor
+			? activeRuntimeAnchor->entityName : definition.worldAnchorEntity;
+		if (activeRuntimeAnchor || !anchorEntityName.empty())
 		{
 			bool anchorFound = false;
 			if (Scene* scene = Root::Current().Scenes().ActiveLevel())
 			{
 				for (const std::unique_ptr<Entity>& object : scene->Objects())
 				{
-					if (object && object->Name() == anchorEntityName)
+					if (object && (activeRuntimeAnchor
+						? object->Id() == activeRuntimeAnchor->entityId
+						: object->Name() == anchorEntityName))
 					{
 						glm::vec3 anchorPosition = object->WorldPosition();
-						if (!useRuntimeAnchor
-							&& definition.worldAnchorUseSubmesh)
+						if (useRuntimeAnchor)
+						{
+							if (const TriggerSphere* trigger = object->GetComponent<TriggerSphere>())
+								anchorPosition = trigger->WorldPosition(*object);
+						}
+						else if (definition.worldAnchorUseSubmesh)
 						{
 							Mesh* mesh = object->GetMesh();
 							if (!mesh || definition.worldAnchorSubmeshIndex < 0
@@ -1576,6 +1585,22 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 						}
 						worldPosition = anchorPosition + worldPosition;
 						anchorFound = true;
+						if (activeRuntimeAnchor)
+						{
+							auto [lastAnchor, inserted] =
+								m_lastLoggedRuntimeAnchorEntityIds.try_emplace(
+									definition.name, activeRuntimeAnchor->entityId);
+							if (inserted || lastAnchor->second != activeRuntimeAnchor->entityId)
+							{
+								lastAnchor->second = activeRuntimeAnchor->entityId;
+								Root::Current().Debugger().LogTagged("GameGUI Anchor",
+									"widget=" + definition.name + " trigger=" + object->Name()
+									+ " triggerId=" + std::to_string(object->Id())
+									+ " worldPosition=(" + std::to_string(worldPosition.x)
+									+ ", " + std::to_string(worldPosition.y)
+									+ ", " + std::to_string(worldPosition.z) + ")");
+							}
+						}
 						break;
 					}
 				}
@@ -1870,6 +1895,7 @@ void GameGUI::ClearUI()
 		m_boundVisibilityOverrides.clear();
 		m_runtimeWorldAnchorSources.clear();
 		m_runtimeWorldAnchorOverrides.clear();
+		m_lastLoggedRuntimeAnchorEntityIds.clear();
 		m_runtimeVisibilitySources.clear();
 		m_buttonDefaultTextColours.clear();
 		m_buttonLabels.clear();
@@ -1908,6 +1934,7 @@ void GameGUI::ClearUI()
 	m_boundVisibilityOverrides.clear();
 	m_runtimeWorldAnchorSources.clear();
 	m_runtimeWorldAnchorOverrides.clear();
+	m_lastLoggedRuntimeAnchorEntityIds.clear();
 	m_runtimeVisibilitySources.clear();
 	m_focusedControllerButton = -1;
 	m_lastFocusSoundButton = nullptr;
@@ -2291,15 +2318,29 @@ void GameGUI::SetRuntimeWidgetVisible(const std::string& name, bool visible, con
 }
 
 void GameGUI::SetRuntimeWidgetWorldAnchor(
-	const std::string& name, const std::string& entityName, const std::string& source)
+	const std::string& name, Entity& entity, const std::string& source)
 {
-	if (name.empty() || entityName.empty() || source.empty())
+	if (name.empty() || source.empty())
 		return;
 	const auto definition = std::find_if(m_loadedAsset.widgets.begin(), m_loadedAsset.widgets.end(),
 		[&name](const GameGUIWidgetDef& widget) { return widget.name == name; });
-	if (definition == m_loadedAsset.widgets.end()
-		|| !definition->worldAnchored || !definition->worldAnchorFollowTrigger)
+	if (definition == m_loadedAsset.widgets.end())
+	{
+		Root::Current().Debugger().LogTagged("GameGUI Anchor",
+			"rejected widget=" + name + " trigger=" + entity.Name()
+			+ " triggerId=" + std::to_string(entity.Id()) + " reason=widget-not-loaded");
 		return;
+	}
+	if (!definition->worldAnchored || !definition->worldAnchorFollowTrigger)
+	{
+		Root::Current().Debugger().LogTagged("GameGUI Anchor",
+			"rejected widget=" + name + " trigger=" + entity.Name()
+			+ " triggerId=" + std::to_string(entity.Id())
+			+ " worldAnchored=" + (definition->worldAnchored ? "true" : "false")
+			+ " followActiveTrigger=" + (definition->worldAnchorFollowTrigger ? "true" : "false"));
+		return;
+	}
+	const std::string& entityName = entity.Name();
 	glm::vec3 offset(0.0f);
 	const auto objectOffset = std::find_if(definition->worldAnchorOffsets.begin(),
 		definition->worldAnchorOffsets.end(), [&entityName](const GameGUIWidgetDef::WorldAnchorOffset& entry)
@@ -2310,9 +2351,15 @@ void GameGUI::SetRuntimeWidgetWorldAnchor(
 		offset = objectOffset->offset;
 	else if (definition->worldAnchorEntity == entityName)
 		offset = glm::vec3(definition->worldX, definition->worldY, definition->worldZ);
-	const RuntimeWorldAnchor anchor{ entityName, offset };
+	const RuntimeWorldAnchor anchor{
+		entity.Id(), entityName, offset, ++m_nextRuntimeWorldAnchorOrder };
 	m_runtimeWorldAnchorSources[name][source] = anchor;
 	m_runtimeWorldAnchorOverrides[name] = anchor;
+	Root::Current().Debugger().LogTagged("GameGUI Anchor",
+		"accepted widget=" + name + " trigger=" + entityName
+		+ " triggerId=" + std::to_string(entity.Id())
+		+ " offset=(" + std::to_string(offset.x) + ", "
+		+ std::to_string(offset.y) + ", " + std::to_string(offset.z) + ")");
 }
 
 void GameGUI::ClearRuntimeWidgetWorldAnchor(const std::string& name, const std::string& source)
@@ -2325,9 +2372,15 @@ void GameGUI::ClearRuntimeWidgetWorldAnchor(const std::string& name, const std::
 	{
 		m_runtimeWorldAnchorSources.erase(sources);
 		m_runtimeWorldAnchorOverrides.erase(name);
+		m_lastLoggedRuntimeAnchorEntityIds.erase(name);
 		return;
 	}
-	m_runtimeWorldAnchorOverrides[name] = sources->second.begin()->second;
+	const auto latestSource = std::max_element(sources->second.begin(), sources->second.end(),
+		[](const auto& left, const auto& right)
+		{
+			return left.second.activationOrder < right.second.activationOrder;
+		});
+	m_runtimeWorldAnchorOverrides[name] = latestSource->second;
 }
 
 void GameGUI::BindWidgetFromDef(const GameGUIWidgetDef& def, MyGUI::Widget* widget)

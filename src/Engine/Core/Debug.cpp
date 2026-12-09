@@ -1,5 +1,6 @@
 #include "Engine/Core/Debug.h"
 
+#include "Engine/Core/BootLog.h"
 #include "Engine/Core/Axis.h"
 #include "Engine/UI/EngineGUI.h"
 #include "Engine/Core/Grid.h"
@@ -34,6 +35,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iomanip>
 #include <limits>
 #include <filesystem>
@@ -2253,7 +2255,10 @@ void Debug::LogDependencyHint(const std::string& dependency, const std::string& 
 
 void Debug::BeginProjectLoadLog(const std::filesystem::path& projectPath)
 {
+	BootLog::ClearProfilerLines();
 	m_projectLoadMessages.clear();
+	m_projectLoadProfilerScroll = 0;
+	m_projectLoadProfilerLastMaxScroll = 0;
 	m_projectLoadActive = true;
 	try
 	{
@@ -2296,22 +2301,98 @@ void Debug::EndProjectLoadLog(bool succeeded)
 
 void Debug::DrawProjectLoadOverlay() const
 {
-	if (m_projectLoadMessages.empty()) return;
+	const std::vector<std::string> profilerLines = BootLog::RecentProfilerLines();
+	if (m_projectLoadMessages.empty() && profilerLines.empty()) return;
 	const ImGuiIO& io = ImGui::GetIO();
-	const float lineHeight = ImGui::GetTextLineHeightWithSpacing();
-	const float height = lineHeight * static_cast<float>(m_projectLoadMessages.size()) + 20.0f;
-	const ImVec2 min(16.0f, io.DisplaySize.y - height - 16.0f);
-	const ImVec2 max(io.DisplaySize.x - 16.0f, io.DisplaySize.y - 16.0f);
 	ImDrawList* drawList = ImGui::GetForegroundDrawList();
-	drawList->AddRectFilled(min, max, IM_COL32(8, 12, 18, 220), 5.0f);
-	drawList->AddText(ImVec2(min.x + 10.0f, min.y + 7.0f), IM_COL32(100, 205, 255, 255),
-		m_projectLoadActive ? "PROJECT LOADING" : "PROJECT LOAD STATUS");
-	float y = min.y + 7.0f + lineHeight;
-	for (const std::string& message : m_projectLoadMessages)
+	const float panelWidth = std::min(io.DisplaySize.x - 32.0f, 1200.0f);
+	const float panelHeight = std::min(io.DisplaySize.y * 0.48f, 520.0f);
+	const ImVec2 panelMin((io.DisplaySize.x - panelWidth) * 0.5f, io.DisplaySize.y - panelHeight - 16.0f);
+	const ImVec2 panelMax(panelMin.x + panelWidth, panelMin.y + panelHeight);
+	const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
+	const float listTop = panelMin.y + 92.0f;
+	const float listBottom = panelMax.y - 30.0f;
+	const int visibleRows = std::max(1, static_cast<int>((listBottom - listTop) / rowHeight));
+	const std::size_t maxScroll = profilerLines.size() > static_cast<std::size_t>(visibleRows)
+		? profilerLines.size() - static_cast<std::size_t>(visibleRows) : 0;
+	if (m_projectLoadProfilerScroll == m_projectLoadProfilerLastMaxScroll)
+		m_projectLoadProfilerScroll = maxScroll;
+	m_projectLoadProfilerScroll = std::min(m_projectLoadProfilerScroll, maxScroll);
+	m_projectLoadProfilerLastMaxScroll = maxScroll;
+	const bool pointerOverList = io.MousePos.x >= panelMin.x && io.MousePos.x <= panelMax.x
+		&& io.MousePos.y >= listTop && io.MousePos.y <= listBottom;
+	if (pointerOverList && io.MouseWheel != 0.0f)
 	{
-		drawList->AddText(ImVec2(min.x + 10.0f, y), IM_COL32(235, 240, 245, 255), message.c_str());
-		y += lineHeight;
+		const int wheelRows = std::max(1, static_cast<int>(std::abs(io.MouseWheel) * 3.0f));
+		if (io.MouseWheel > 0.0f)
+			m_projectLoadProfilerScroll -= std::min(m_projectLoadProfilerScroll, static_cast<std::size_t>(wheelRows));
+		else
+			m_projectLoadProfilerScroll = std::min(maxScroll, m_projectLoadProfilerScroll + static_cast<std::size_t>(wheelRows));
 	}
+	drawList->AddRectFilled(panelMin, panelMax, IM_COL32(12, 14, 18, 242), 8.0f);
+	drawList->AddRect(panelMin, panelMax, IM_COL32(80, 100, 120, 230), 8.0f);
+	const ImU32 titleColor = m_projectLoadActive ? IM_COL32(255, 199, 64, 255) : IM_COL32(115, 230, 145, 255);
+	drawList->AddText(ImVec2(panelMin.x + 16.0f, panelMin.y + 10.0f), titleColor,
+		m_projectLoadActive ? "PROJECT LOAD PROFILER  |  Loading project" : "PROJECT LOAD PROFILER  |  Complete");
+	const std::size_t firstStatus = m_projectLoadMessages.size() > 2 ? m_projectLoadMessages.size() - 2 : 0;
+	float statusY = panelMin.y + 34.0f;
+	for (std::size_t index = firstStatus; index < m_projectLoadMessages.size(); ++index)
+	{
+		drawList->AddText(ImVec2(panelMin.x + 16.0f, statusY), IM_COL32(210, 218, 228, 255), m_projectLoadMessages[index].c_str());
+		statusY += rowHeight;
+	}
+	drawList->AddText(ImVec2(panelMin.x + 16.0f, panelMin.y + 68.0f), IM_COL32(145, 165, 185, 255),
+		"Event rows show the gap since the previous event; durationMs shows measured work.");
+
+	std::vector<double> elapsedGaps(profilerLines.size(), -1.0);
+	double previousElapsedMs = -1.0;
+	for (std::size_t index = 0; index < profilerLines.size(); ++index)
+	{
+		const std::string& line = profilerLines[index];
+		const std::size_t timestampStart = line.rfind('[');
+		if (timestampStart == std::string::npos)
+			continue;
+		const char* timestampText = line.c_str() + timestampStart + 1;
+		char* timestampEnd = nullptr;
+		const double elapsedMs = std::strtod(timestampText, &timestampEnd);
+		if (timestampEnd == timestampText)
+			continue;
+		if (previousElapsedMs >= 0.0)
+			elapsedGaps[index] = elapsedMs - previousElapsedMs;
+		previousElapsedMs = elapsedMs;
+	}
+
+	drawList->PushClipRect(ImVec2(panelMin.x + 12.0f, listTop), ImVec2(panelMax.x - 12.0f, listBottom), true);
+	for (int row = 0; row < visibleRows; ++row)
+	{
+		const std::size_t rowIndex = m_projectLoadProfilerScroll + static_cast<std::size_t>(row);
+		if (rowIndex >= profilerLines.size()) break;
+		const std::string& line = profilerLines[rowIndex];
+		const std::size_t timestampStart = line.rfind('[');
+		const std::string eventText = timestampStart == std::string::npos ? line : line.substr(0, timestampStart);
+		std::string label;
+		if (elapsedGaps[rowIndex] >= 0.0)
+			label = "gap " + std::to_string(elapsedGaps[rowIndex]) + " ms | ";
+		const std::size_t durationStart = eventText.find("durationMs=");
+		if (durationStart != std::string::npos)
+		{
+			const std::size_t durationEnd = eventText.find_first_of(" |,)", durationStart);
+			label += eventText.substr(durationStart, durationEnd == std::string::npos ? std::string::npos : durationEnd - durationStart) + " | ";
+		}
+		label += eventText;
+		drawList->AddText(ImVec2(panelMin.x + 16.0f, listTop + static_cast<float>(row) * rowHeight),
+			IM_COL32(225, 230, 238, 255), label.c_str());
+	}
+	drawList->PopClipRect();
+	const std::size_t shownEnd = std::min(profilerLines.size(), m_projectLoadProfilerScroll + static_cast<std::size_t>(visibleRows));
+	const std::string footer = "Rows " + std::to_string(profilerLines.empty() ? 0 : m_projectLoadProfilerScroll + 1)
+		+ "-" + std::to_string(shownEnd) + " of " + std::to_string(profilerLines.size()) + "  |  Scroll over list to inspect history";
+	drawList->AddText(ImVec2(panelMin.x + 16.0f, panelMax.y - 23.0f), IM_COL32(145, 165, 185, 255), footer.c_str());
+}
+
+bool Debug::HasProjectLoadData() const
+{
+	return !m_projectLoadMessages.empty();
 }
 
 void Debug::SetGridSettings(float size)

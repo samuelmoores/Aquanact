@@ -3,6 +3,7 @@
 #include "Engine/UI/GameGUIAsset.h"
 
 #include <string>
+#include <cstdint>
 #include <functional>
 #include <utility>
 #include <unordered_map>
@@ -14,6 +15,7 @@
 #include <MYGUI/MyGUI_ProgressBar.h>
 
 class Window;
+class Entity;
 namespace MyGUI { class Button; class ImageBox; class TextBox; class Widget; class OpenGLPlatform; }
 
 class GameGUIImageLoader final : public MyGUI::OpenGLImageLoader {
@@ -61,7 +63,7 @@ public:
 	// Lookup
 	MyGUI::Widget* RuntimeWidget(const std::string& name) const;
 	void SetRuntimeWidgetVisible(const std::string& name, bool visible, const std::string& source = "default");
-	void SetRuntimeWidgetWorldAnchor(const std::string& name, const std::string& entityName, const std::string& source);
+	void SetRuntimeWidgetWorldAnchor(const std::string& name, Entity& entity, const std::string& source);
 	void ClearRuntimeWidgetWorldAnchor(const std::string& name, const std::string& source);
 private:
 	// Widget creation
@@ -109,9 +111,17 @@ private:
 	std::unordered_map<std::string, bool> m_runtimeVisibilityOverrides;
 	std::unordered_map<std::string, bool> m_boundVisibilityOverrides;
 	std::unordered_map<std::string, std::unordered_set<std::string>> m_runtimeVisibilitySources;
-	struct RuntimeWorldAnchor { std::string entityName; glm::vec3 offset{ 0.0f }; };
+	struct RuntimeWorldAnchor
+	{
+		unsigned int entityId = 0;
+		std::string entityName;
+		glm::vec3 offset{ 0.0f };
+		std::uint64_t activationOrder = 0;
+	};
 	std::unordered_map<std::string, std::unordered_map<std::string, RuntimeWorldAnchor>> m_runtimeWorldAnchorSources;
 	std::unordered_map<std::string, RuntimeWorldAnchor> m_runtimeWorldAnchorOverrides;
+	std::unordered_map<std::string, unsigned int> m_lastLoggedRuntimeAnchorEntityIds;
+	std::uint64_t m_nextRuntimeWorldAnchorOrder = 0;
 
 	// Controller navigation state
 	MyGUI::Button* m_testButton = nullptr;

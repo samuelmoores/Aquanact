@@ -1,4 +1,5 @@
 #include "Engine/Core/Scene.h"
+#include "Engine/Core/BootLog.h"
 #include "Engine/Core/EventManager.h"
 #include "Engine/Core/Root.h"
 #include "Engine/Core/RenderManager.h"
@@ -36,7 +37,9 @@ void Scene::startUp()
 	{
 		if (entity)
 		{
+			BootLog::WriteProfiler("Project boot profiler: starting entity '" + entity->Name() + "'");
 			entity->startUp();
+			BootLog::WriteProfiler("Project boot profiler: entity started '" + entity->Name() + "'");
 		}
 	}
 	m_firstFramePending = true;

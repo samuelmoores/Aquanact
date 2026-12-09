@@ -2,6 +2,7 @@
 
 #include <array>
 #include <csignal>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -32,7 +33,11 @@
 namespace
 {
 	std::filesystem::path g_logPath;
+	std::chrono::steady_clock::time_point g_bootStart;
+	std::chrono::steady_clock::time_point g_lastProfilerDisplayUpdate;
 	std::mutex g_logMutex;
+	std::mutex g_profilerDisplayMutex;
+	std::mutex g_profilerLinesMutex;
 	int g_logFd = -1;
 	constexpr std::array<const char*, 39> g_stages = {
 		"process entry", "Root construction", "owned systems initialized", "window startup",
@@ -49,9 +54,44 @@ namespace
 	};
 	volatile std::sig_atomic_t g_stageIndex = 0;
 	std::vector<std::string> g_recentLines;
+	std::vector<std::string> g_profilerLines;
 	std::function<void()> g_displayCallback;
 	std::mutex g_displayMutex;
 	constexpr std::size_t MaximumRecentLines = 12;
+	constexpr std::size_t MaximumProfilerLines = 4096;
+	void AppendLine(const char* line, bool notifyDisplay = true) noexcept;
+
+	void AppendTimedLine(const char* statement, bool notifyDisplay = true) noexcept
+	{
+		if (!statement)
+			return;
+		const double elapsedMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - g_bootStart).count();
+		char line[1200] = {};
+		std::snprintf(line, sizeof(line), "%s [%.3f ms]", statement, elapsedMs);
+		AppendLine(line, notifyDisplay);
+	}
+
+	void AppendTimedProfilerLine(const char* statement, bool notifyDisplay) noexcept
+	{
+		if (!statement)
+			return;
+		const double elapsedMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - g_bootStart).count();
+		char line[1200] = {};
+		std::snprintf(line, sizeof(line), "%s [%.3f ms]", statement, elapsedMs);
+		try
+		{
+			std::lock_guard<std::mutex> lock(g_profilerLinesMutex);
+			g_profilerLines.emplace_back(line);
+			if (g_profilerLines.size() > MaximumProfilerLines)
+				g_profilerLines.erase(g_profilerLines.begin());
+		}
+		catch (...)
+		{
+		}
+		AppendLine(line, notifyDisplay);
+	}
 
 	void NotifyDisplay()
 	{
@@ -72,7 +112,7 @@ namespace
 		}
 	}
 
-	void AppendLine(const char* line, bool notifyDisplay = true) noexcept
+	void AppendLine(const char* line, bool notifyDisplay) noexcept
 	{
 		if (g_logPath.empty() || !line)
 		{
@@ -160,6 +200,15 @@ namespace
 
 void BootLog::Initialize(const char* executablePath)
 {
+	g_bootStart = std::chrono::steady_clock::now();
+	{
+		std::lock_guard<std::mutex> lock(g_profilerDisplayMutex);
+		g_lastProfilerDisplayUpdate = {};
+	}
+	{
+		std::lock_guard<std::mutex> lock(g_profilerLinesMutex);
+		g_profilerLines.clear();
+	}
 	(void)executablePath;
 	std::filesystem::path executableDirectory = std::filesystem::current_path();
 #ifdef _WIN32
@@ -214,9 +263,9 @@ void BootLog::Initialize(const char* executablePath)
 			close(g_logFd);
 		g_logFd = open(g_logPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644);
 #endif
-		AppendLine("Aquanact boot log");
-		AppendLine((std::string("Executable directory: ") + executableDirectory.string()).c_str());
-		AppendLine((std::string("Working directory: ") + std::filesystem::current_path().string()).c_str());
+		AppendTimedLine("Aquanact boot log");
+		AppendTimedLine((std::string("Executable directory: ") + executableDirectory.string()).c_str());
+		AppendTimedLine((std::string("Working directory: ") + std::filesystem::current_path().string()).c_str());
 	}
 	catch (...)
 	{
@@ -249,12 +298,41 @@ void BootLog::SetStage(const char* stage)
 	g_stageIndex = static_cast<std::sig_atomic_t>(index);
 	char line[192] = {};
 	std::snprintf(line, sizeof(line), "BOOT: %s", g_stages[index]);
-	AppendLine(line);
+	AppendTimedLine(line);
 }
 
 void BootLog::Write(const std::string& message)
 {
-	AppendLine(message.c_str());
+	AppendTimedLine(message.c_str());
+}
+
+void BootLog::WriteProfiler(const std::string& message)
+{
+	const auto now = std::chrono::steady_clock::now();
+	bool notifyDisplay = false;
+	{
+		std::lock_guard<std::mutex> lock(g_profilerDisplayMutex);
+		// Keep per-mesh diagnostics visible without presenting a frame for every line.
+		if (g_lastProfilerDisplayUpdate.time_since_epoch().count() == 0
+			|| now - g_lastProfilerDisplayUpdate >= std::chrono::milliseconds(250))
+		{
+			g_lastProfilerDisplayUpdate = now;
+			notifyDisplay = true;
+		}
+	}
+	AppendTimedProfilerLine(message.c_str(), notifyDisplay);
+}
+
+void BootLog::ClearProfilerLines()
+{
+	std::lock_guard<std::mutex> lock(g_profilerLinesMutex);
+	g_profilerLines.clear();
+}
+
+std::vector<std::string> BootLog::RecentProfilerLines()
+{
+	std::lock_guard<std::mutex> lock(g_profilerLinesMutex);
+	return g_profilerLines;
 }
 
 std::vector<std::string> BootLog::RecentLines()
@@ -276,5 +354,5 @@ void BootLog::WriteException(const char* context, const char* message)
 		context ? context : "unhandled exception",
 		message ? message : "no exception detail",
 		g_stages[static_cast<std::size_t>(g_stageIndex)]);
-	AppendLine(line);
+	AppendTimedLine(line);
 }

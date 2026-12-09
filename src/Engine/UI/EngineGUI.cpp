@@ -2,6 +2,7 @@
 
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/BootLog.h"
+#include "Engine/Core/FrontEndManager.h"
 #include "Engine/Core/FileSystem.h"
 #include "Engine/Core/GLHeaders.h"
 #include "Engine/Core/ProjectManager.h"
@@ -187,7 +188,7 @@ void EngineGUI::DrawBootImage() const
 		ImVec2(1.0f, 1.0f));
 	}
 	const std::vector<std::string> lines = BootLog::RecentLines();
-	if (!lines.empty())
+	if (!lines.empty() && !Root::Current().Debugger().HasProjectLoadData())
 	{
 		const float panelWidth = std::min(displaySize.x - 48.0f, 760.0f);
 		const float panelHeight = 38.0f + static_cast<float>(lines.size()) * 20.0f;
@@ -204,6 +205,18 @@ void EngineGUI::DrawBootImage() const
 		}
 	}
 	Root::Current().Debugger().DrawProjectLoadOverlay();
+}
+
+void EngineGUI::PresentBootProgress() const
+{
+	Root& root = Root::Current();
+	DrawBootImage();
+	root.FrontEnd().EndFrame();
+	root.Render().PresentFrame(root.WindowRef());
+	root.WindowRef().PollEvents();
+	root.Render().BeginFrame();
+	root.FrontEnd().BeginFrame();
+	DrawBootImage();
 }
 
 void EngineGUI::Draw(const Camera& camera, FileManager& fileManager, SceneManager& SceneManager, ProjectManager& projectManager)
@@ -260,7 +273,24 @@ void EngineGUI::Draw(const Camera& camera, FileManager& fileManager, SceneManage
 		{
 			const std::filesystem::path projectToOpen = std::move(m_startupProjectToOpen);
 			m_startupProjectToOpen.clear();
-			if (!projectManager.LoadProject(projectToOpen, SceneManager))
+			BootLog::SetDisplayCallback([this]() { PresentBootProgress(); });
+			bool projectLoaded = false;
+			try
+			{
+				projectLoaded = projectManager.LoadProject(projectToOpen, SceneManager);
+				if (projectLoaded)
+				{
+					m_forceProjectExplorer = false;
+					SceneManager.startUp();
+				}
+			}
+			catch (...)
+			{
+				BootLog::SetDisplayCallback({});
+				throw;
+			}
+			BootLog::SetDisplayCallback({});
+			if (!projectLoaded)
 			{
 				m_forceProjectExplorer = true;
 				m_waitingForStartupProject = true;
@@ -269,8 +299,6 @@ void EngineGUI::Draw(const Camera& camera, FileManager& fileManager, SceneManage
 				Root::Current().Debugger().DrawProjectLoadOverlay();
 				return;
 			}
-			m_forceProjectExplorer = false;
-			SceneManager.startUp();
 		}
 
 		DrawBootImage();

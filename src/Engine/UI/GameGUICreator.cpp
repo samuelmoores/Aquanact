@@ -234,6 +234,40 @@ std::vector<std::string> GameGUICreator::HUDWidgetNames() const
 	return names;
 }
 
+bool GameGUICreator::HUDWidgetFollowsActiveTrigger(const std::string& widgetName) const
+{
+	const std::size_t hudIndex = GUIIndex(GUIRole::HUD);
+	if (widgetName.empty() || hudIndex >= m_assets.size())
+		return false;
+	const auto widget = std::find_if(m_assets[hudIndex].widgets.begin(), m_assets[hudIndex].widgets.end(),
+		[&widgetName](const GameGUIWidgetDef& definition) { return definition.name == widgetName; });
+	return widget != m_assets[hudIndex].widgets.end() && widget->worldAnchorFollowTrigger;
+}
+
+bool GameGUICreator::SetHUDWidgetFollowActiveTrigger(const std::string& widgetName, bool follow)
+{
+	const std::size_t hudIndex = GUIIndex(GUIRole::HUD);
+	if (widgetName.empty() || hudIndex >= m_assets.size())
+		return false;
+	auto widget = std::find_if(m_assets[hudIndex].widgets.begin(), m_assets[hudIndex].widgets.end(),
+		[&widgetName](const GameGUIWidgetDef& definition) { return definition.name == widgetName; });
+	if (widget == m_assets[hudIndex].widgets.end())
+		return false;
+	widget->worldAnchorFollowTrigger = follow;
+	if (follow)
+		widget->worldAnchored = true;
+
+	const GUIRole selectedGUI = m_selectedGUI;
+	m_selectedGUI = GUIRole::HUD;
+	LoadNavigationSettingsFromAsset();
+	SaveSelectedRoleGUI();
+	m_selectedGUI = selectedGUI;
+	LoadNavigationSettingsFromAsset();
+	if (m_initialized && selectedGUI == GUIRole::HUD)
+		SyncRuntimePreview();
+	return true;
+}
+
 GameGUIAsset& GameGUICreator::GUIFor(GUIRole role)
 {
 	return m_assets[GUIIndex(role)];

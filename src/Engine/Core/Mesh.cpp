@@ -3,12 +3,14 @@
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <chrono>
 #include <iomanip>
 #include <stdexcept>
 #include <filesystem>
 #include <system_error>
 
 #include "Engine/Core/GLHeaders.h"
+#include "Engine/Core/BootLog.h"
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/RenderManager.h"
 #include "Engine/Core/Root.h"
@@ -234,7 +236,17 @@ void Mesh::AdoptImportedModel(ImportedModel&& importedModel)
 			if (sourceIndex >= m_scene->mNumMeshes)
 				continue;
 			aiMaterial* mat = m_scene->mMaterials[m_scene->mMeshes[sourceIndex]->mMaterialIndex];
+			const std::string submeshName = i < m_subMeshNames.size()
+				? m_subMeshNames[i] : "<unnamed>";
+			BootLog::WriteProfiler("Model import: loading material textures model='" + m_sourcePath
+				+ "' mesh='" + submeshName + "' index=" + std::to_string(i));
+			const auto textureLoadStart = std::chrono::steady_clock::now();
 			LoadMaterialTextures(mat, static_cast<int>(i));
+			const double textureLoadMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - textureLoadStart).count();
+			BootLog::WriteProfiler("Model import: material textures finished model='" + m_sourcePath
+				+ "' mesh='" + submeshName + "' index=" + std::to_string(i)
+				+ " durationMs=" + std::to_string(textureLoadMs));
 		}
 		m_colorTextureEnabled.assign(m_textureColor.size(), true);
 		m_specularTextureEnabled.assign(m_textureSpecular.size(), true);
@@ -245,7 +257,15 @@ void Mesh::AdoptImportedModel(ImportedModel&& importedModel)
 
 	if (!m_vertices.empty() && !m_faces.empty())
 	{
+		BootLog::WriteProfiler("Model import: uploading GPU buffers model='" + m_sourcePath
+			+ "' vertices=" + std::to_string(m_vertices.size())
+			+ " indices=" + std::to_string(m_faces.size()));
+		const auto bufferUploadStart = std::chrono::steady_clock::now();
 		SetBuffers(m_vertices, m_faces);
+		const double bufferUploadMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - bufferUploadStart).count();
+		BootLog::WriteProfiler("Model import: GPU buffers uploaded model='" + m_sourcePath
+			+ "' durationMs=" + std::to_string(bufferUploadMs));
 	}
 }
 

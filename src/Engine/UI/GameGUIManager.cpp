@@ -226,6 +226,7 @@ namespace {
 			widget.textureWidth = ReadIntField(readField("\"textureWidth\":", widgetPos), widget.textureWidth);
 			widget.textureHeight = ReadIntField(readField("\"textureHeight\":", widgetPos), widget.textureHeight);
 			widget.worldAnchored = readField("\"worldAnchored\":", widgetPos).find("true") != std::string::npos;
+			widget.worldAnchorFollowTrigger = readField("\"worldAnchorFollowTrigger\":", widgetPos).find("true") != std::string::npos;
 			widget.worldAnchorEntity = readField("\"worldAnchorEntity\":", widgetPos);
 			widget.worldAnchorUseSubmesh = readField("\"worldAnchorUseSubmesh\":", widgetPos).find("true") != std::string::npos;
 			widget.worldAnchorSubmeshIndex = std::max(0, ReadIntField(readField("\"worldAnchorSubmeshIndex\":", widgetPos), 0));

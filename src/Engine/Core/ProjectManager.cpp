@@ -15,6 +15,7 @@
 #include "Engine/Core/RenderManager.h"
 #include "Engine/Core/InputManager.h"
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <imgui.h>
 #include <sstream>
@@ -115,9 +116,12 @@ namespace {
 
 	void MaterializePendingLevels(SceneManager& SceneManager, const std::vector<ProjectStateData::PendingLevel>& pendingLevels)
 	{
+		BootLog::WriteProfiler("Project boot profiler: clearing previous scene state");
 		SceneManager.Clear();
 		for (const auto& pendingLevel : pendingLevels)
 		{
+			BootLog::WriteProfiler("Project boot profiler: creating scene '" + pendingLevel.name + "'");
+			const auto sceneMaterializationStart = std::chrono::steady_clock::now();
 			Root::Current().Debugger().LogTagged("ProjectLoad", "Materializing scene: " + pendingLevel.name);
 			Scene* Scene = pendingLevel.isCutscene
 				? SceneManager.CreateCutscene(pendingLevel.name)
@@ -202,6 +206,10 @@ namespace {
 					}
 				}
 
+				const std::string objectLabel = pendingObject.name.empty()
+					? pendingObject.sourcePath.string() : pendingObject.name;
+				BootLog::WriteProfiler("Project boot profiler: constructing entity '" + objectLabel + "'");
+				const auto entityConstructionStart = std::chrono::steady_clock::now();
 				Root::Current().Debugger().LogTagged("ProjectLoad", "Creating object from source: " + pendingObject.sourcePath.string() + " in scene: " + pendingLevel.name);
 				// Project component records are authoritative. Imported models still receive
 				// their default components through Entity's default constructor behavior.
@@ -216,6 +224,10 @@ namespace {
 				{
 					newObject = std::make_unique<Entity>(pendingObject.sourcePath.string().c_str(), false);
 				}
+				const double entityConstructionMs = std::chrono::duration<double, std::milli>(
+					std::chrono::steady_clock::now() - entityConstructionStart).count();
+				BootLog::WriteProfiler("Project boot profiler: entity construction finished for '" + objectLabel
+					+ "' durationMs=" + std::to_string(entityConstructionMs));
 				Entity* object = newObject.get();
 				if (!pendingObject.name.empty() && !pendingObject.sourcePath.empty())
 				{
@@ -255,6 +267,7 @@ namespace {
 				}
 				if (Mesh* mesh = object->GetMesh())
 				{
+					BootLog::WriteProfiler("Project boot profiler: applying saved material settings for '" + objectLabel + "'");
 					for (std::size_t savedIndex = 0; savedIndex < pendingObject.submeshMaterialSettings.size(); ++savedIndex)
 					{
 						const auto& saved = pendingObject.submeshMaterialSettings[savedIndex];
@@ -281,11 +294,13 @@ namespace {
 							mesh->SetRoughnessValue(index, saved.roughnessValue);
 					}
 				}
+				BootLog::WriteProfiler("Project boot profiler: saved material settings finished for '" + objectLabel + "'");
 				object->SetDefaultPosition(object->Position());
 				object->SetDefaultRotation(object->Rotation());
 				if (newObject)
 					Scene->AddObject(std::move(newObject));
 			}
+			BootLog::WriteProfiler("Project boot profiler: linking submesh entities in scene '" + pendingLevel.name + "'");
 			for (const auto& pendingObject : pendingLevel.objects)
 			{
 				if (!pendingObject.isSubmeshComponentEntity)
@@ -312,6 +327,7 @@ namespace {
 					+ mesh->SubMeshMaxBounds(index)) * 0.5f;
 				child->AttachTo(*parent, localCenter);
 			}
+			BootLog::WriteProfiler("Project boot profiler: creating level colliders in scene '" + pendingLevel.name + "'");
 			for (const auto& pendingCollider : pendingLevel.levelColliders)
 			{
 				auto collider = std::make_unique<LevelCollider>(pendingCollider.name);
@@ -327,6 +343,10 @@ namespace {
 				collider->SetDebugVisible(pendingCollider.debugVisible);
 				Scene->AddLevelCollider(std::move(collider));
 			}
+			const double sceneMaterializationMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - sceneMaterializationStart).count();
+			BootLog::WriteProfiler("Project boot profiler: scene materialization finished for '" + pendingLevel.name
+				+ "' durationMs=" + std::to_string(sceneMaterializationMs));
 		}
 
 	}
@@ -479,7 +499,12 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 
 	Root::Current().Debugger().LogProjectLoadStatus("Reading project file");
 	BootLog::SetStage("project file read");
+	const auto projectFileReadStart = std::chrono::steady_clock::now();
 	std::string fileContents = m_fileSystem->ReadTextFile(path);
+	const double projectFileReadMs = std::chrono::duration<double, std::milli>(
+		std::chrono::steady_clock::now() - projectFileReadStart).count();
+	BootLog::WriteProfiler("Project boot profiler: project file read finished durationMs="
+		+ std::to_string(projectFileReadMs) + " bytes=" + std::to_string(fileContents.size()));
 	if (fileContents.empty())
 	{
 		Root::Current().Debugger().LogProjectLoadStatus("Project file is empty or could not be read");
@@ -501,6 +526,7 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 	}
 	Root::Current().Debugger().LogProjectLoadStatus("Parsing project state");
 	BootLog::SetStage("project state parsing");
+	const auto projectStateParseStart = std::chrono::steady_clock::now();
 	std::vector<ProjectStateData::PendingLevel> pendingLevels;
 	std::vector<ProjectStateData::PendingController> pendingControllers;
 	std::vector<ProjectStateData::PendingComponent> pendingComponents;
@@ -512,6 +538,12 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 	ProjectStateData::RenderStateData renderState;
 	std::string startupLevelName;
 	const bool loaded = ProjectStateSerializer::LoadLevelState(path, file, pendingLevels, pendingControllers, pendingComponents, pendingInputActions, pendingGameGUIAssets, pendingGameGUIActions, pendingActiveGameGUIAsset, pendingGameGUINavigationMode, renderState, startupLevelName);
+	const double projectStateParseMs = std::chrono::duration<double, std::milli>(
+		std::chrono::steady_clock::now() - projectStateParseStart).count();
+	BootLog::WriteProfiler("Project boot profiler: project state parsing finished durationMs="
+		+ std::to_string(projectStateParseMs) + " levels=" + std::to_string(pendingLevels.size())
+		+ " controllers=" + std::to_string(pendingControllers.size())
+		+ " components=" + std::to_string(pendingComponents.size()));
 	if (loaded) // broken boundary, no longer just I/O
 	{
 		Root::Current().Debugger().LogProjectLoadStatus("Project state parsed; preparing project assets");
@@ -536,13 +568,25 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 		Root::Current().Files().SetRootDirectory(ProjectAssetsDirectory() / "models");
 		Root::Current().Spawns().ResetForProject();
 		Root::Current().Debugger().LogProjectLoadStatus("Loading spawn data");
+		BootLog::WriteProfiler("Project boot profiler: loading spawn data");
+		const auto spawnLoadStart = std::chrono::steady_clock::now();
 		Root::Current().Spawns().LoadProjectState(path);
+		const double spawnLoadMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - spawnLoadStart).count();
+		BootLog::WriteProfiler("Project boot profiler: spawn data loaded durationMs="
+			+ std::to_string(spawnLoadMs));
 		Root::Current().Debugger().LogProjectLoadStatus("Creating scenes and entities");
 		BootLog::SetStage("scene materialization");
 		MaterializePendingLevels(SceneManager, pendingLevels);
 		Root::Current().Debugger().LogProjectLoadStatus("Applying scene components");
 		BootLog::SetStage("scene components");
+		BootLog::WriteProfiler("Project boot profiler: restoring controllers and components");
+		const auto componentRestoreStart = std::chrono::steady_clock::now();
 		SceneManager.ApplyProjectState(pendingLevels, pendingControllers, pendingComponents);
+		const double componentRestoreMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - componentRestoreStart).count();
+		BootLog::WriteProfiler("Project boot profiler: controllers and components restored durationMs="
+			+ std::to_string(componentRestoreMs));
 		EnsureMainMenuLevel(SceneManager);
 		ApplyStartupLevel(SceneManager, startupLevelName, pendingLevels);
 		if (Root::Current().State().IsEditorMode())
@@ -568,9 +612,17 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 		Root::Current().Debugger().LogTagged("ProjectLoad", "Applying render state and camera settings");
 		// SetTarget establishes the default orbit distance. Apply the saved camera
 		// pose and radius afterward so loading cannot replace that saved radius.
+		BootLog::WriteProfiler("Project boot profiler: applying render and camera state");
+		const auto renderStateStart = std::chrono::steady_clock::now();
 		Root::Current().Render().ApplyProjectState(renderState);
+		const double renderStateMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - renderStateStart).count();
+		BootLog::WriteProfiler("Project boot profiler: render and camera state applied durationMs="
+			+ std::to_string(renderStateMs));
 		Root::Current().Debugger().LogProjectLoadStatus("Applying editor and GUI state");
 		BootLog::SetStage("project UI state");
+		BootLog::WriteProfiler("Project boot profiler: applying editor and GUI state");
+		const auto guiStateStart = std::chrono::steady_clock::now();
 		Root::Current().FrontEnd().ApplyProjectState(renderState.editorShowAxis, renderState.editorShowGrid, pendingGameGUIAssets, pendingGameGUIActions, pendingActiveGameGUIAsset, pendingGameGUINavigationMode, renderState.imguiLayout);
 		// New project files store camera points per scene. The legacy render-state
 		// application above still restores old files, so replace the editor view
@@ -596,6 +648,7 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 		Root::Current().Debugger().SetShowPhysicsDiagnosticsWindow(renderState.showPhysicsDiagnosticsWindow);
 		Root::Current().FrontEnd().RuntimeGUI().SetShowDiagnosticsWindow(renderState.showGameGUIDiagnosticsWindow);
 		Root::Current().Profiler().SetEnabled(renderState.profilerEnabled);
+		BootLog::WriteProfiler("Project boot profiler: restoring input bindings");
 		for (const auto& pendingAction : pendingInputActions)
 		{
 			std::vector<InputBinding> bindings;
@@ -613,6 +666,11 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 			}
 			Root::Current().InputActions().SetBindings(pendingAction.name, std::move(bindings));
 		}
+		BootLog::WriteProfiler("Project boot profiler: input bindings restored");
+		const double guiStateMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - guiStateStart).count();
+		BootLog::WriteProfiler("Project boot profiler: editor and GUI state applied durationMs="
+			+ std::to_string(guiStateMs));
 		Root::Current().Debugger().EndProjectLoadLog(true);
 	}
 	else

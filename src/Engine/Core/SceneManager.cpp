@@ -1,5 +1,6 @@
 #include "Engine/Core/SceneManager.h"
 
+#include "Engine/Core/BootLog.h"
 #include "Engine/Core/EntityStateMachine.h"
 #include "Engine/Core/Hitbox.h"
 #include "Health.h"
@@ -238,7 +239,9 @@ Scene* SceneManager::startUp()
 	// check for new game code
 	// load congiguration
 	std::filesystem::path pendingConfigurationPath = Root::Current().Projects().PendingClassConfigurationPath();
+	BootLog::WriteProfiler("Project boot profiler: reading pending class configuration");
 	NewClassConfiguration configuration = loadConfiguration(pendingConfigurationPath.string());
+	BootLog::WriteProfiler("Project boot profiler: pending class configuration read");
 
 	Scene* activeLevel = m_activeLevel;
 	if (!activeLevel)
@@ -359,11 +362,15 @@ Scene* SceneManager::startUp()
 	if (m_activeLevel)
 	{
 		// Scene startup is delegated to the currently active scene.
+		BootLog::WriteProfiler("Project boot profiler: starting active scene '" + m_activeLevel->Name() + "'");
 		m_activeLevel->startUp();
+		BootLog::WriteProfiler("Project boot profiler: active scene started");
 
 		// Build the collision-world representation only after the active scene's
 		// entities have initialized their meshes and transforms.
+		BootLog::WriteProfiler("Project boot profiler: registering scene with physics world");
 		PhysicsWorld::Instance().RegisterScene(*m_activeLevel);
+		BootLog::WriteProfiler("Project boot profiler: scene registered with physics world");
 	}
 
 	// Persist a successful handoff in both the editor and game runtime. Keep the
@@ -544,6 +551,7 @@ void SceneManager::ApplyProjectState(
 		return CreateLevel(levelName);
 	};
 
+	BootLog::WriteProfiler("Project boot profiler: restoring saved controllers");
 	for (const ProjectStateData::PendingController& pendingController : pendingControllers)
 	{
 		Scene* level = findOrCreateLevel(pendingController.levelName);
@@ -601,9 +609,11 @@ void SceneManager::ApplyProjectState(
 		}
 	}
 
+	BootLog::WriteProfiler("Project boot profiler: saved controllers restored");
 	// Cutscene animation is deliberately separate from gameplay state. Attach
 	// the animation-only component to skinned cutscene entities as part of
 	// scene restoration; it does not need gameplay component serialization.
+	BootLog::WriteProfiler("Project boot profiler: attaching cutscene animators");
 	for (const std::unique_ptr<Scene>& scene : m_levels)
 	{
 		if (!scene || SceneKindFor(scene->Name()) != SceneKind::Cutscene)
@@ -621,6 +631,7 @@ void SceneManager::ApplyProjectState(
 		}
 	}
 
+	BootLog::WriteProfiler("Project boot profiler: cutscene animators attached");
 	for (const ProjectStateData::PendingComponent& pendingComponent : pendingComponents)
 	{
 		Scene* level = findOrCreateLevel(pendingComponent.levelName);
@@ -832,6 +843,7 @@ void SceneManager::ApplyProjectState(
 		}
 	}
 
+	BootLog::WriteProfiler("Project boot profiler: restoring default entity state machines");
 	for (const std::unique_ptr<Scene>& scene : m_levels)
 	{
 		if (!scene)
@@ -856,9 +868,11 @@ void SceneManager::ApplyProjectState(
 			}
 		}
 	}
+	BootLog::WriteProfiler("Project boot profiler: default entity state machines restored");
 
 	if (!pendingLevels.empty())
 	{
+		BootLog::WriteProfiler("Project boot profiler: applying saved active scene and weather");
 		const Scene* activeLevel = nullptr;
 		// Rebuild the scene kind map first, then re-activate the saved scene.
 		for (const ProjectStateData::PendingLevel& pendingLevel : pendingLevels)
@@ -885,6 +899,7 @@ void SceneManager::ApplyProjectState(
 		}
 		SetActiveLevel(activeLevel->Name());
 	}
+	BootLog::WriteProfiler("Project boot profiler: saved active scene and weather applied");
 }
 
 // Active scene access and other editor helpers

@@ -117,6 +117,7 @@ public:
 	void LogProjectLoadStatus(const std::string& status);
 	void EndProjectLoadLog(bool succeeded);
 	void DrawProjectLoadOverlay() const;
+	bool HasProjectLoadData() const;
 	void SetGridSettings(float size);
 	float GridSize() const;
 	float GridSpacing() const;
@@ -301,6 +302,8 @@ private:
 	std::ofstream m_rigidBodyMotionLog;
 	std::ofstream m_projectLoadLog;
 	std::vector<std::string> m_projectLoadMessages;
+	mutable std::size_t m_projectLoadProfilerScroll = 0;
+	mutable std::size_t m_projectLoadProfilerLastMaxScroll = 0;
 	bool m_projectLoadActive = false;
 	std::ofstream m_convexCollisionLog;
 };

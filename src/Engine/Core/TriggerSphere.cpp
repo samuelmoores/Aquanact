@@ -1,5 +1,6 @@
 #include "Engine/Core/TriggerSphere.h"
 #include "Engine/Core/Entity.h"
+#include "Engine/Core/Debug.h"
 #include "Engine/Core/FrontEndManager.h"
 #include "Engine/Core/PhysicsWorld.h"
 #include "Engine/Core/Root.h"
@@ -21,13 +22,23 @@ namespace
 	{
 		if (widgetName.empty() || !Root::HasCurrent())
 			return;
+		if (visible)
+			Root::Current().Debugger().LogTagged("Trigger UI",
+				"activate widget=" + widgetName + " trigger=" + triggerOwner.Name()
+				+ " triggerId=" + std::to_string(triggerOwner.Id())
+				+ " actorSource=" + source);
 		GameGUI* gui = Root::Current().FrontEnd().RuntimeGUI().Runtime();
 		if (!gui)
+		{
+			if (visible)
+				Root::Current().Debugger().LogTagged("Trigger UI",
+					"no runtime GUI for widget=" + widgetName);
 			return;
+		}
 		if (visible)
 		{
 			gui->SetRuntimeWidgetVisible(widgetName, true, source);
-			gui->SetRuntimeWidgetWorldAnchor(widgetName, triggerOwner.Name(), source);
+			gui->SetRuntimeWidgetWorldAnchor(widgetName, triggerOwner, source);
 		}
 		else
 		{

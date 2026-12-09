@@ -18,6 +18,20 @@
 
 namespace
 {
+	std::string ObjectDisplayName(const std::string& name)
+	{
+		if (name.size() >= 4)
+		{
+			const std::string extension = name.substr(name.size() - 4);
+			if (extension[0] == '.'
+				&& std::tolower(static_cast<unsigned char>(extension[1])) == 'f'
+				&& std::tolower(static_cast<unsigned char>(extension[2])) == 'b'
+				&& std::tolower(static_cast<unsigned char>(extension[3])) == 'x')
+				return name.substr(0, name.size() - 4);
+		}
+		return name;
+	}
+
 	Entity* FindSubmeshComponentEntity(Scene& scene, unsigned int parentId, int submeshIndex)
 	{
 		for (const auto& object : scene.Objects())
@@ -39,8 +53,8 @@ namespace
 		const glm::vec3 localCenter = (mesh->SubMeshMinBounds(submeshIndex)
 			+ mesh->SubMeshMaxBounds(submeshIndex)) * 0.5f;
 		const std::string& sourceName = mesh->SubMeshName(submeshIndex);
-		const std::string childName = parent.Name() + " / "
-			+ (sourceName.empty() ? "Submesh " + std::to_string(submeshIndex) : sourceName);
+		const std::string childName = ObjectDisplayName(parent.Name()) + " / "
+			+ (sourceName.empty() ? "Mesh " + std::to_string(submeshIndex + 1) : sourceName);
 		auto child = std::make_unique<Entity>(childName, false);
 		child->SetSubmeshComponentOwner(parent.Id(), submeshIndex);
 		child->AttachTo(parent, localCenter);
@@ -149,9 +163,9 @@ void SceneWindow::Draw(
 				const std::unique_ptr<Entity>& object = objects[i];
 				if (object && (object->IsSubmeshComponentOwner() || activeScene->IsGameManagerEntity(*object))) continue;
 				hasSceneObject = true;
-				const std::string label = object ? object->Name() : "<null>";
+				const std::string label = object ? ObjectDisplayName(object->Name()) : "<null>";
 				const std::string visibleLabel = label.empty() ? "<unnamed>" : label;
-				const bool hasSubmeshes = object && object->GetMesh() && object->GetMesh()->NumBuffers() > 0;
+				const bool hasSubmeshes = object && object->GetMesh() && object->GetMesh()->NumBuffers() > 1;
 				ImGui::PushID(static_cast<int>(i));
 				const ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth
 					| ImGuiTreeNodeFlags_OpenOnArrow
@@ -177,8 +191,8 @@ void SceneWindow::Draw(
 					{
 						const std::string& sourceName = mesh->SubMeshName(submeshIndex);
 						const std::string childLabel = sourceName.empty()
-							? "Submesh " + std::to_string(submeshIndex)
-							: sourceName + " (Submesh " + std::to_string(submeshIndex) + ")";
+							? "Mesh " + std::to_string(submeshIndex + 1)
+							: sourceName;
 						const bool selected = object->Id() == selectedEntityId
 							&& context.selection->submeshIndex == submeshIndex;
 						ImGui::PushID(submeshIndex);

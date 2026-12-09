@@ -19,6 +19,7 @@
 #undef GLM_ENABLE_EXPERIMENTAL
 #include <utility>
 #include <limits>
+#include <filesystem>
 
 namespace
 {
@@ -84,6 +85,7 @@ Entity::Entity(const char* modelFile, bool addDefaultComponents, bool loadAnimat
 	{
 		m_name = m_name.substr(lastSlash + 1);
 	}
+	m_name = std::filesystem::path(m_name).stem().string();
 	Root::Current().Debugger().LogTagged("MeshLoad", std::string("Importing model: ") + modelFile);
 	auto model = ModelImporter().Import(modelFile, true, loadAnimations);
 	if (!model.scene)

@@ -1,5 +1,6 @@
 #include "Engine/Core/PhysicsWorld.h"
 
+#include "Engine/Core/BootLog.h"
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/LevelCollider.h"
 #include "Engine/Core/FrameProfiler.h"
@@ -16,6 +17,26 @@
 
 namespace
 {
+	thread_local bool g_profileSceneRegistration = false;
+
+	class ScopedSceneRegistrationProfile
+	{
+	public:
+		ScopedSceneRegistrationProfile()
+			: m_previous(g_profileSceneRegistration)
+		{
+			g_profileSceneRegistration = true;
+		}
+
+		~ScopedSceneRegistrationProfile()
+		{
+			g_profileSceneRegistration = m_previous;
+		}
+
+	private:
+		bool m_previous;
+	};
+
 	bool SameMatrix(const glm::mat4& left, const glm::mat4& right)
 	{
 		for (int column = 0; column < 4; ++column)
@@ -844,6 +865,9 @@ bool PhysicsWorld::FindConvexSurfacePoint(
 
 void PhysicsWorld::RegisterScene(const Scene& scene)
 {
+	ScopedSceneRegistrationProfile profileScope;
+	BootLog::WriteProfiler("Physics boot profiler: registering scene '" + scene.Name() + "'");
+	const auto registrationStart = std::chrono::steady_clock::now();
 	// The world represents one active scene, so discard records belonging to
 	// the previous scene before registering the new scene's entities.
 	Clear();
@@ -852,16 +876,43 @@ void PhysicsWorld::RegisterScene(const Scene& scene)
 	{
 		if (object)
 		{
+			const std::size_t collidersBefore = m_colliders.size();
+			Mesh* mesh = object->GetMesh();
+			BootLog::WriteProfiler("Physics boot profiler: registering entity '" + object->Name()
+				+ "' model='" + object->SourcePath() + "'"
+				+ " vertices=" + std::to_string(mesh ? mesh->Vertices().size() : 0)
+				+ " indices=" + std::to_string(mesh ? mesh->Faces().size() : 0)
+				+ " submeshes=" + std::to_string(mesh ? mesh->NumBuffers() : 0));
+			const auto entityStart = std::chrono::steady_clock::now();
 			Add(*object);
+			const double entityMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - entityStart).count();
+			BootLog::WriteProfiler("Physics boot profiler: entity registration finished entity='"
+				+ object->Name() + "' colliders="
+				+ std::to_string(m_colliders.size() - collidersBefore)
+				+ " durationMs=" + std::to_string(entityMs));
 		}
 	}
 	for (const auto& collider : scene.LevelColliders())
 	{
 		if (collider)
 		{
+			BootLog::WriteProfiler("Physics boot profiler: registering level collider '"
+				+ collider->Name() + "' shape="
+				+ std::to_string(static_cast<int>(collider->Shape())));
+			const auto colliderStart = std::chrono::steady_clock::now();
 			Add(*collider);
+			const double colliderMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - colliderStart).count();
+			BootLog::WriteProfiler("Physics boot profiler: level collider registration finished name='"
+				+ collider->Name() + "' durationMs=" + std::to_string(colliderMs));
 		}
 	}
+	const double registrationMs = std::chrono::duration<double, std::milli>(
+		std::chrono::steady_clock::now() - registrationStart).count();
+	BootLog::WriteProfiler("Physics boot profiler: scene registration finished scene='"
+		+ scene.Name() + "' colliders=" + std::to_string(m_colliders.size())
+		+ " durationMs=" + std::to_string(registrationMs));
 }
 
 ColliderHandle PhysicsWorld::Add(LevelCollider& collider)
@@ -1494,16 +1545,34 @@ std::vector<Entity*> PhysicsWorld::QueryHitbox(ColliderHandle hitboxHandle, cons
 PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 	const Entity& entity, int submeshIndex) const
 {
-	const auto buildStart = std::chrono::steady_clock::now();
+	const bool profileBuild = g_profileSceneRegistration;
+	const auto requestStart = std::chrono::steady_clock::now();
+	auto buildStart = requestStart;
 	PhysicsCollider collider;
 	Entity& mutableEntity = const_cast<Entity&>(entity);
 	Mesh* mesh = mutableEntity.GetMesh();
 	const bool baseMeshCollider = submeshIndex < 0;
+	std::string submeshName = baseMeshCollider ? "<base-mesh>"
+		: std::string("submesh-index-") + std::to_string(submeshIndex);
+	if (mesh && !baseMeshCollider && submeshIndex < mesh->NumBuffers())
+	{
+		const std::string& importedName = mesh->SubMeshName(submeshIndex);
+		if (!importedName.empty())
+			submeshName = importedName;
+	}
 	if (!mesh || (baseMeshCollider
 		? !entity.UseBaseMeshCollider()
 		: submeshIndex >= std::max(mesh->NumBuffers(), 0)))
 	{
 		collider.enabled = false;
+		if (profileBuild)
+		{
+			const double skippedMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - requestStart).count();
+			BootLog::WriteProfiler("Physics boot profiler: collider build skipped entity='"
+				+ entity.Name() + "' submesh='" + submeshName
+				+ "' durationMs=" + std::to_string(skippedMs));
+		}
 		return collider;
 	}
 
@@ -1518,8 +1587,42 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 	collider.capsuleRadiusOverride = entity.CapsuleRadiusOverride();
 	collider.sphereRadiusOverride = entity.SphereRadiusOverride();
 	collider.isStatic = mutableEntity.GetController() == nullptr && !entity.IsRigidBody();
+	const auto& vertices = mesh->Vertices();
+	const auto& faces = mesh->Faces();
+	const std::size_t firstIndex = baseMeshCollider ? 0
+		: std::min<std::size_t>(mesh->FacesOffset(submeshIndex), faces.size());
+	const std::size_t lastIndex = baseMeshCollider ? faces.size()
+		: std::min<std::size_t>(firstIndex + mesh->FacesSize(submeshIndex), faces.size());
+	if (profileBuild)
+	{
+		BootLog::WriteProfiler("Physics boot profiler: building collider entity='"
+			+ entity.Name() + "' submesh='" + submeshName
+			+ "' shape=" + std::to_string(static_cast<int>(collider.shape))
+			+ " enabled=" + (collider.enabled ? "true" : "false")
+			+ " vertices=" + std::to_string(vertices.size())
+			+ " indices=" + std::to_string(lastIndex - firstIndex));
+		buildStart = std::chrono::steady_clock::now();
+	}
+	auto logBuildFinished = [&](const char* outcome, double durationMs)
+	{
+		if (!profileBuild)
+			return;
+		BootLog::WriteProfiler("Physics boot profiler: collider build " + std::string(outcome)
+			+ " entity='" + entity.Name() + "' submesh='" + submeshName
+			+ "' shape=" + std::to_string(static_cast<int>(collider.shape))
+			+ " enabled=" + (collider.enabled ? "true" : "false")
+			+ " vertices=" + std::to_string(vertices.size())
+			+ " indices=" + std::to_string(lastIndex - firstIndex)
+			+ " convexPlanes=" + std::to_string(collider.convexPlanes.size())
+			+ " convexParts=" + std::to_string(collider.convexParts.size())
+			+ " durationMs=" + std::to_string(durationMs));
+	};
 	if (!settings.enabled)
+	{
+		logBuildFinished("skipped-disabled", std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - buildStart).count());
 		return collider;
+	}
 
 	// Derive the submesh's local bounds from its index range. This also handles
 	// meshes created directly from vertices/faces, which have no imported bounds
@@ -1542,12 +1645,6 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 
 	// Mesh bounds are cached at import time. Retain the face-index fallback for
 	// meshes created procedurally or imported without valid per-submesh bounds.
-	const auto& vertices = mesh->Vertices();
-	const auto& faces = mesh->Faces();
-	const std::size_t firstIndex = baseMeshCollider ? 0
-		: std::min<std::size_t>(mesh->FacesOffset(submeshIndex), faces.size());
-	const std::size_t lastIndex = baseMeshCollider ? faces.size()
-		: std::min<std::size_t>(firstIndex + mesh->FacesSize(submeshIndex), faces.size());
 	if (!hasLocalBounds || !std::isfinite(localMin.x) || !std::isfinite(localMin.y)
 		|| !std::isfinite(localMin.z) || !std::isfinite(localMax.x)
 		|| !std::isfinite(localMax.y) || !std::isfinite(localMax.z)
@@ -1567,6 +1664,8 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 	if (!hasLocalBounds)
 	{
 		collider.enabled = false;
+		logBuildFinished("skipped-missing-bounds", std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - buildStart).count());
 		return collider;
 	}
 	// Transform all eight corners so rotation, nonuniform scale, and parent
@@ -1706,14 +1805,37 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 			+ std::to_string(collider.convexParts.size()) + " elapsedMs="
 			+ std::to_string(buildMs));
 	}
+	logBuildFinished("finished", buildMs);
 	return collider;
 }
 
 ColliderHandle PhysicsWorld::Add(Entity& entity)
 {
+	const bool profileAdd = g_profileSceneRegistration;
+	const std::size_t collidersBefore = m_colliders.size();
+	if (profileAdd)
+	{
+		BootLog::WriteProfiler("Physics boot profiler: adding entity collider entity='"
+			+ entity.Name() + "' model='" + entity.SourcePath() + "'");
+	}
+	const auto addStart = std::chrono::steady_clock::now();
+	auto logAddFinished = [&](const char* outcome)
+	{
+		if (!profileAdd)
+			return;
+		const double addMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - addStart).count();
+		BootLog::WriteProfiler("Physics boot profiler: entity collider add " + std::string(outcome)
+			+ " entity='" + entity.Name() + "' added="
+			+ std::to_string(m_colliders.size() - collidersBefore)
+			+ " durationMs=" + std::to_string(addMs));
+	};
 	Mesh* mesh = entity.GetMesh();
 	if (!mesh)
+	{
+		logAddFinished("skipped-no-mesh");
 		return InvalidColliderHandle;
+	}
 	for (const PhysicsCollider& existing : m_colliders)
 	{
 		if (existing.owner == &entity && !existing.isHitbox)
@@ -1721,6 +1843,7 @@ ColliderHandle PhysicsWorld::Add(Entity& entity)
 			// Add is idempotent. Callers that intentionally change transforms or
 			// collider settings use Update(entity), avoiding an accidental expensive
 			// convex rebuild when an already registered entity is added again.
+			logAddFinished("skipped-already-registered");
 			return Find(entity);
 		}
 	}
@@ -1730,8 +1853,12 @@ ColliderHandle PhysicsWorld::Add(Entity& entity)
 	{
 		PhysicsCollider collider = BuildSubmeshCollider(entity, -1);
 		if (!collider.enabled)
+		{
+			logAddFinished("finished-no-enabled-collider");
 			return InvalidColliderHandle;
+		}
 		m_colliders.push_back(std::move(collider));
+		logAddFinished("finished");
 		return m_colliders.size() - 1;
 	}
 	const std::size_t submeshCount = entity.GetSubmeshColliderSettings().size();
@@ -1745,6 +1872,7 @@ ColliderHandle PhysicsWorld::Add(Entity& entity)
 		if (firstHandle == InvalidColliderHandle)
 			firstHandle = m_colliders.size() - 1;
 	}
+	logAddFinished("finished");
 	return firstHandle;
 }
 

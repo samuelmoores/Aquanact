@@ -1,5 +1,6 @@
 #include "Engine/Core/ModelImporter.h"
 
+#include "Engine/Core/BootLog.h"
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/FileSystem.h"
 #include "Engine/Core/Root.h"
@@ -8,6 +9,7 @@
 #include <cassert>
 #include <cfloat>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -168,6 +170,8 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 {
 	ImportedModel model;
 	model.importer = std::make_unique<Assimp::Importer>();
+	BootLog::WriteProfiler("Model import: Assimp ReadFile started model='" + path + "'");
+	const auto assimpReadStart = std::chrono::steady_clock::now();
 
 	int flags = (aiPostProcessSteps)aiProcessPreset_TargetRealtime_MaxQuality;
 	if (flipUvs)
@@ -178,9 +182,18 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 	model.scene = model.importer->ReadFile(path, flags | aiProcess_Triangulate | aiProcess_JoinIdenticalVertices);
 	if (!model.scene)
 	{
+		const double readMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - assimpReadStart).count();
+		BootLog::WriteProfiler("Model import: Assimp ReadFile failed model='" + path
+			+ "' durationMs=" + std::to_string(readMs));
 		Root::Current().Debugger().LogMessage(std::string("ASSIMP ERROR: ") + model.importer->GetErrorString());
 		return model;
 	}
+	const double readMs = std::chrono::duration<double, std::milli>(
+		std::chrono::steady_clock::now() - assimpReadStart).count();
+	BootLog::WriteProfiler("Model import: Assimp ReadFile finished model='" + path
+		+ "' durationMs=" + std::to_string(readMs)
+		+ " meshes=" + std::to_string(model.scene->mNumMeshes));
 	WriteMultiMeshImportLog(path, model.scene);
 	const std::vector<bool> ignoredControlMeshes = RigControlMeshesToIgnore(model.scene);
 
@@ -191,10 +204,22 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 	for (int i = 0; i < static_cast<int>(model.scene->mNumMeshes); ++i)
 	{
 		const aiMesh* mesh = model.scene->mMeshes[i];
+		const std::string meshName = mesh->mName.length > 0
+			? mesh->mName.C_Str() : "<unnamed>";
 		if (ignoredControlMeshes[static_cast<std::size_t>(i)])
+		{
+			BootLog::WriteProfiler("Model import: skipped control mesh model='" + path
+				+ "' mesh='" + meshName + "' index=" + std::to_string(i));
 			continue;
+		}
 		const int numVertices = static_cast<int>(mesh->mNumVertices);
 		const int numBones = static_cast<int>(mesh->mNumBones);
+		BootLog::WriteProfiler("Model import: processing mesh model='" + path
+			+ "' mesh='" + meshName + "' index=" + std::to_string(i)
+			+ " vertices=" + std::to_string(numVertices)
+			+ " faces=" + std::to_string(mesh->mNumFaces)
+			+ " bones=" + std::to_string(numBones));
+		const auto meshImportStart = std::chrono::steady_clock::now();
 		glm::vec3 subMeshMin(FLT_MAX);
 		glm::vec3 subMeshMax(-FLT_MAX);
 
@@ -296,6 +321,11 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 		model.materials.push_back(submeshMat);
 
 		vertexOffset += numVertices;
+		const double meshImportMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - meshImportStart).count();
+		BootLog::WriteProfiler("Model import: finished mesh model='" + path
+			+ "' mesh='" + meshName + "' index=" + std::to_string(i)
+			+ " durationMs=" + std::to_string(meshImportMs));
 	}
 
 	model.skeleton.finalTransformations.resize(model.skeleton.boneOffsetMatrices.size());
@@ -304,7 +334,14 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 
 	if (loadAnimations)
 	{
+		BootLog::WriteProfiler("Model import: loading matching animations model='" + path + "'");
+		const auto animationsStart = std::chrono::steady_clock::now();
 		ImportedAnimationSet animationSet = ImportAnimations(path);
+		const double animationsMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - animationsStart).count();
+		BootLog::WriteProfiler("Model import: finished matching animations model='" + path
+			+ "' durationMs=" + std::to_string(animationsMs)
+			+ " clips=" + std::to_string(animationSet.animations.size()));
 		model.animImporters = std::move(animationSet.importers);
 		model.animations = std::move(animationSet.animations);
 		model.animationSources = std::move(animationSet.sources);
@@ -361,9 +398,19 @@ ImportedAnimationSet ModelImporter::ImportAnimations(const std::string& modelPat
 	for (const std::filesystem::path& animationFile : animationFiles)
 	{
 		auto animationImporter = std::make_unique<Assimp::Importer>();
+		BootLog::WriteProfiler("Model import: reading animation file model='" + modelPath
+			+ "' animation='" + animationFile.string() + "'");
+		const auto animationReadStart = std::chrono::steady_clock::now();
 		const aiScene* animationScene = animationImporter->ReadFile(animationFile.string(), aiProcess_Triangulate);
 		if (!animationScene)
+		{
+			const double animationReadMs = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - animationReadStart).count();
+			BootLog::WriteProfiler("Model import: animation file failed model='" + modelPath
+				+ "' animation='" + animationFile.string()
+				+ "' durationMs=" + std::to_string(animationReadMs));
 			continue;
+		}
 
 		for (unsigned int index = 0; index < animationScene->mNumAnimations; ++index)
 		{
@@ -371,6 +418,12 @@ ImportedAnimationSet ModelImporter::ImportAnimations(const std::string& modelPat
 			// Use the authored file name as the stable identity shown in the editor.
 			result.sources.push_back(animationFile.filename().string());
 		}
+		const double animationReadMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - animationReadStart).count();
+		BootLog::WriteProfiler("Model import: animation file finished model='" + modelPath
+			+ "' animation='" + animationFile.string()
+			+ "' durationMs=" + std::to_string(animationReadMs)
+			+ " clips=" + std::to_string(animationScene->mNumAnimations));
 		result.importers.push_back(std::move(animationImporter));
 	}
 	return result;
