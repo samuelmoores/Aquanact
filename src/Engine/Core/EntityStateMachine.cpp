@@ -54,15 +54,27 @@ void EntityStateMachine::ReloadAnimations(Mesh* mesh)
 {
 	std::string activeAnimation;
 	float activeSeconds = 0.0f;
+	std::string activePartitionAnimation;
+	float activePartitionSeconds = 0.0f;
+	bool activeBaseLooping = true;
 	if (m_animator)
 	{
-		const int activeClip = m_animator->CurrentClipIndex();
+		const int activeClip = m_animator->BaseClipIndex();
 		if (activeClip >= 0 && activeClip < static_cast<int>(m_animationNames.size()))
 		{
 			activeAnimation = m_animationNames[static_cast<std::size_t>(activeClip)];
-			const float ticksPerSecond = m_animator->CurrentClipTicksPerSecond();
+			const float ticksPerSecond = m_animator->ClipTicksPerSecond(activeClip);
 			if (ticksPerSecond > 0.0f)
-				activeSeconds = m_animator->CurrentTimeTicks() / ticksPerSecond;
+				activeSeconds = m_animator->BaseTimeTicks() / ticksPerSecond;
+		}
+		activeBaseLooping = m_animator->BaseLooping();
+		const int partitionClip = m_animator->PartitionClipIndex();
+		if (partitionClip >= 0 && partitionClip < static_cast<int>(m_animationNames.size()))
+		{
+			activePartitionAnimation = m_animationNames[static_cast<std::size_t>(partitionClip)];
+			const float ticksPerSecond = m_animator->ClipTicksPerSecond(partitionClip);
+			if (ticksPerSecond > 0.0f)
+				activePartitionSeconds = m_animator->PartitionTimeTicks() / ticksPerSecond;
 		}
 	}
 	m_animationNames.clear();
@@ -82,16 +94,27 @@ void EntityStateMachine::ReloadAnimations(Mesh* mesh)
 	int activeClip = FindAnimationIndex(activeAnimation);
 	if (activeClip < 0)
 	{
-		if (const State* state = FindCurrentState())
+		if (const State* state = FindState(m_currentState))
 			activeClip = ResolveAnimationClipIndex(*state);
 	}
+	const State* baseState = FindState(m_currentState);
+	const State* partitionState = FindState(m_partitionState);
+	bool baseLoop = activeBaseLooping;
+	if (baseState)
+		baseLoop = baseState->loop;
 	if (activeClip >= 0)
 	{
-		bool loop = true;
-		if (const State* state = FindCurrentState())
-			loop = state->loop;
-		m_animator->SetLooping(loop);
-		m_animator->EvaluateClipAt(activeClip, activeSeconds, loop);
+		m_animator->SetLooping(baseLoop);
+		m_animator->EvaluateClipAt(activeClip, activeSeconds, baseLoop);
+	}
+	if (partitionState)
+	{
+		int partitionClip = FindAnimationIndex(activePartitionAnimation);
+		if (partitionClip < 0)
+			partitionClip = ResolveAnimationClipIndex(*partitionState);
+		if (partitionClip >= 0)
+			m_animator->PlayPartition(partitionClip, partitionState->partitionBoneName,
+				partitionState->partitionBelow, 0.0f, partitionState->loop, activePartitionSeconds);
 	}
 }
 
@@ -134,18 +157,19 @@ void EntityStateMachine::Update(Entity& entity, float dt)
 		return;
 	}
 
-	// Step 2: process an explicit desired-state request before normal transitions.
-	// A desired state takes priority, so normal transitions are skipped whenever
-	// the request is still active, even if its target is not currently valid.
-		if (!ProcessDesiredStateChange())
-	{
-		EvaluateTransitions(entity);
-	}
+	// Capture each lane's cursor before evaluating transitions so state-local
+	// timeline events only fire when that lane remains active for the full frame.
+	const std::string previousBaseState = m_currentState;
+	const int previousBaseClip = m_animator->BaseClipIndex();
+	const float previousBaseTicks = m_animator->BaseTimeTicks();
+	const std::string previousPartitionState = m_partitionState;
+	const int previousPartitionClip = m_animator->PartitionClipIndex();
+	const float previousPartitionTicks = m_animator->PartitionTimeTicks();
 
-	// Step 3: capture the animation cursor before advancing it so timeline events
-	// can be detected across this update, including loop wraparound.
-	const int previousClip = m_animator->CurrentClipIndex();
-	const float previousTicks = m_animator->CurrentTimeTicks();
+	// Explicit requests take priority; otherwise the base and partition lanes
+	// evaluate their transitions independently.
+	if (!ProcessDesiredStateChange() && !ProcessDesiredPartitionStateChange())
+		EvaluateTransitions(entity);
 
 	// Step 4: advance the animator after state selection for this frame.
 	//***************************************
@@ -159,23 +183,24 @@ void EntityStateMachine::Update(Entity& entity, float dt)
 	//-----------------------------
 	//***************************************
 
-	const State* currentState = FindCurrentState();
-
-	// play sound events after animation update
-	if (currentState && !currentState->soundEvents.empty())
+	const int currentBaseClip = m_animator->BaseClipIndex();
+	if (const State* baseState = FindState(m_currentState);
+		baseState && m_currentState == previousBaseState
+		&& currentBaseClip == previousBaseClip
+		&& currentBaseClip == ResolveAnimationClipIndex(*baseState))
 	{
-		// get the animation clip index and the current tick
-		const int currentClip = m_animator->CurrentClipIndex();
-		const float currentTicks = m_animator->CurrentTimeTicks();
-
-		// Only process events when the animator remained on the same clip for the
-		// entire update and that clip still belongs to the current state. State
-		// transitions can change clips during this frame, in which case comparing
-		// the old and new cursors could trigger an event at the wrong time.
-		if (currentClip == previousClip && currentClip == ResolveAnimationClipIndex(*currentState))
-		{
-			PlaySoundEventsCrossed(previousTicks, currentTicks, m_animator->CurrentClipDurationTicks());
-		}
+		PlaySoundEventsCrossed(*baseState, previousBaseTicks, m_animator->BaseTimeTicks(),
+			m_animator->ClipDurationTicks(currentBaseClip), m_animator->ClipFrameCount(currentBaseClip));
+	}
+	const int currentPartitionClip = m_animator->PartitionClipIndex();
+	if (const State* partitionState = FindState(m_partitionState);
+		partitionState && m_partitionState == previousPartitionState
+		&& currentPartitionClip == previousPartitionClip
+		&& currentPartitionClip == ResolveAnimationClipIndex(*partitionState))
+	{
+		PlaySoundEventsCrossed(*partitionState, previousPartitionTicks,
+			m_animator->PartitionTimeTicks(), m_animator->ClipDurationTicks(currentPartitionClip),
+			m_animator->ClipFrameCount(currentPartitionClip));
 	}
 }
 
@@ -183,7 +208,7 @@ void EntityStateMachine::ApplyTransformAnimation(Entity& owner)
 {
 	if (!m_transformAnimationEnabled)
 		return;
-	const State* state = FindCurrentState();
+	const State* state = FindState(m_currentState);
 	if (!state || !state->useTransformAnimation)
 		return;
 	if (!state->transformAnimationName.empty() && m_animator)
@@ -213,27 +238,21 @@ void EntityStateMachine::ApplyTransformAnimation(Entity& owner)
 	owner.SetScale(scale);
 }
 
-void EntityStateMachine::PlaySoundEventsCrossed(float previousTicks, float currentTicks, float duration)
+void EntityStateMachine::PlaySoundEventsCrossed(const State& state,
+	float previousTicks, float currentTicks, float duration, int frameCount)
 {
 	if (!Root::Current().State().IsGameMode() || duration <= 0.0f)
 	{
 		return;
 	}
 
-	const State* state = FindCurrentState();
-	if (!state)
-	{
-		return;
-	}
-
 	// Check every sound event belonging to the active state. Events are stored
 	// as animation-frame positions, while Animator reports its cursor in ticks.
-	for (const SoundEvent& event : state->soundEvents)
+	for (const SoundEvent& event : state.soundEvents)
 	{
 		// Convert the authored frame index into the corresponding animation tick.
 		// The final frame maps to the end of the clip, so frameCount - 1 is used
 		// as the divisor. A one-frame clip has no range to convert.
-		const int frameCount = m_animator->CurrentClipFrameCount();
 		const float eventTicks = frameCount > 1
 			? duration * (std::max(0.0f, event.frame - 1.0f) / static_cast<float>(frameCount - 1))
 			: event.frame;
@@ -297,15 +316,9 @@ void EntityStateMachine::PlaySoundEvent(const SoundEvent& event)
 	Audio::PlaySound(soundName, event.volume);
 }
 
-void EntityStateMachine::PlaySoundEventsAtStateStart()
+void EntityStateMachine::PlaySoundEventsAtStateStart(const State& state)
 {
 	if (!Root::Current().State().IsGameMode())
-	{
-		return;
-	}
-
-	const State* state = FindCurrentState();
-	if (!state)
 	{
 		return;
 	}
@@ -313,7 +326,7 @@ void EntityStateMachine::PlaySoundEventsAtStateStart()
 	// Frame numbers in the editor are one-based. Trigger every event assigned
 	// to frame 1 immediately when the state becomes active, before the first
 	// animator update can move the cursor past the start of the clip.
-	for (const SoundEvent& event : state->soundEvents)
+	for (const SoundEvent& event : state.soundEvents)
 	{
 		if (event.frame > 1.0f)
 		{
@@ -339,27 +352,39 @@ void EntityStateMachine::ResetTransitionDiagnostics()
 void EntityStateMachine::UpdateTimers(float dt)
 {
 	m_currentStateElapsed += dt;
+	if (!m_partitionState.empty())
+		m_partitionStateElapsed += dt;
 
 	if (m_transitionCooldown > 0.0f)
 	{
 		m_transitionCooldown = std::max(0.0f, m_transitionCooldown - dt);
 	}
+	if (m_partitionTransitionCooldown > 0.0f)
+		m_partitionTransitionCooldown = std::max(0.0f, m_partitionTransitionCooldown - dt);
 }
 
 bool EntityStateMachine::ProcessDesiredStateChange()
 {
 	// A desired state is optional. Returning false tells Update() to continue
 	// with ordinary transition evaluation.
-	if (m_desiredState.empty() || m_desiredState == m_currentState)
+	if (!m_desiredStatePending || m_desiredState.empty())
 	{
 		return false;
 	}
+	const State* targetState = FindState(m_desiredState);
+	if (targetState && targetState->useAnimationPartition)
+	{
+		m_partitionDesiredState = targetState->name;
+		m_desiredStatePending = false;
+		return true;
+	}
 
-	const Transition* desiredTransition = FindTransition(m_currentState, m_desiredState);
+	const Transition* desiredTransition = FindTransition(
+		m_partitionState.empty() ? m_currentState : m_partitionState, m_desiredState);
 	const State* currentState = FindState(m_currentState);
 	const bool waitingForCurrentState = currentState
 		&& currentState->waitForCompletion
-		&& !CurrentStateCanTransitionOut();
+		&& !StateCanTransitionOut(*currentState, m_currentStateElapsed, false);
 
 	if (waitingForCurrentState)
 	{
@@ -372,7 +397,6 @@ bool EntityStateMachine::ProcessDesiredStateChange()
 
 	// Resolve the requested state before changing runtime state. A missing state
 	// or animation leaves the request active without corrupting playback.
-	const State* targetState = FindState(m_desiredState);
 	const int targetClipIndex = targetState ? ResolveAnimationClipForEntry(*targetState) : -1;
 	if (!targetState || (targetClipIndex < 0 && (!m_animator || !targetState->useTransformAnimation)))
 	{
@@ -385,29 +409,79 @@ bool EntityStateMachine::ProcessDesiredStateChange()
 	m_lastTransitionDebug = "Forced state change to " + m_desiredState
 		+ " using blend " + std::to_string(blendSeconds);
 	if (m_animator)
-		m_animator->Play(targetClipIndex, blendSeconds);
-	ActivateState(m_desiredState);
+	{
+		m_animator->ClearPartition(blendSeconds);
+		if (targetState->name != m_currentState)
+			PlayBaseAnimation(targetClipIndex, blendSeconds);
+	}
+	m_partitionState.clear();
+	m_partitionDesiredState.clear();
+	m_partitionStateElapsed = 0.0f;
+	m_partitionTransitionCooldown = 0.0f;
+	if (targetState->name != m_currentState)
+		ActivateState(m_desiredState, false);
+	else
+		m_desiredState = m_currentState;
+	m_desiredStatePending = false;
+	return true;
+}
+
+bool EntityStateMachine::ProcessDesiredPartitionStateChange()
+{
+	if (m_partitionDesiredState.empty() || m_partitionDesiredState == m_partitionState)
+		return false;
+	const State* targetState = FindState(m_partitionDesiredState);
+	if (!targetState || !targetState->useAnimationPartition)
+		return true;
+	const State* sourceState = m_partitionState.empty()
+		? FindState(m_currentState) : FindState(m_partitionState);
+	const float sourceElapsed = m_partitionState.empty()
+		? m_currentStateElapsed : m_partitionStateElapsed;
+	const bool sourceIsPartition = !m_partitionState.empty();
+	if (sourceState && sourceState->waitForCompletion
+		&& !StateCanTransitionOut(*sourceState, sourceElapsed, sourceIsPartition))
+		return true;
+	const int clipIndex = ResolveAnimationClipForEntry(*targetState);
+	if (clipIndex < 0)
+		return true;
+	const Transition* transition = FindTransition(
+		sourceState ? sourceState->name : m_currentState, targetState->name);
+	const float blendSeconds = transition ? transition->blendSeconds : 0.25f;
+	PlayPartitionAnimation(*targetState, clipIndex, blendSeconds);
+	ActivateState(targetState->name, true);
+	m_partitionTransitionCooldown = 0.15f;
 	return true;
 }
 
 void EntityStateMachine::EvaluateTransitions(Entity& owner)
 {
-	if (m_transitionCooldown > 0.0f)
-	{
-		return;
-	}
+	const std::string overlayAtStart = m_partitionState;
+	if (m_transitionCooldown <= 0.0f && !m_currentState.empty())
+		EvaluateTransitionsFrom(owner, m_currentState, false);
+	if (!overlayAtStart.empty() && overlayAtStart == m_partitionState
+		&& m_partitionTransitionCooldown <= 0.0f)
+		EvaluateTransitionsFrom(owner, overlayAtStart, true);
+}
 
-	// Transitions are checked in their stored order. Once one fires, the state
-	// has changed and the remaining transitions belong to the next update.
+bool EntityStateMachine::EvaluateTransitionsFrom(
+	Entity& owner, const std::string& sourceState, bool partitionLane)
+{
+	const State* currentState = FindState(sourceState);
+	const float elapsed = partitionLane ? m_partitionStateElapsed : m_currentStateElapsed;
 	for (const Transition& transition : m_transitions)
 	{
-		if (transition.from != m_currentState)
-		{
+		if (transition.from != sourceState && transition.from != "*")
 			continue;
-		}
-
-		const State* currentState = FindState(m_currentState);
-		if (currentState && currentState->waitForCompletion && !CurrentStateCanTransitionOut())
+		const State* targetState = FindState(transition.to);
+		if (!targetState)
+			continue;
+		if (targetState->useAnimationPartition && targetState->name == m_partitionState)
+			continue;
+		if (!targetState->useAnimationPartition && !partitionLane
+			&& targetState->name == m_currentState)
+			continue;
+		if (currentState && currentState->waitForCompletion
+			&& !StateCanTransitionOut(*currentState, elapsed, partitionLane))
 		{
 			m_lastTransitionFrom = transition.from;
 			m_lastTransitionTo = transition.to;
@@ -417,24 +491,17 @@ void EntityStateMachine::EvaluateTransitions(Entity& owner)
 				+ " because the current state has not finished yet";
 			continue;
 		}
-
 		float leftValue = 0.0f;
 		float rightValue = 0.0f;
 		bool operandsResolved = true;
 		const bool conditionsPassed = EvaluateTransitionConditions(
-			transition,
-			owner,
-			leftValue,
-			rightValue,
-			operandsResolved);
-
+			transition, owner, leftValue, rightValue, operandsResolved);
 		m_lastTransitionFrom = transition.from;
 		m_lastTransitionTo = transition.to;
 		m_lastTransitionLeftValue = leftValue;
 		m_lastTransitionRightValue = rightValue;
 		m_lastTransitionPassed = conditionsPassed;
 		m_lastTransitionWaitBlocked = false;
-
 		if (!conditionsPassed)
 		{
 			m_lastTransitionBlockedReason = operandsResolved
@@ -449,12 +516,10 @@ void EntityStateMachine::EvaluateTransitions(Entity& owner)
 					+ " but a condition binding could not be resolved";
 			continue;
 		}
-
-		if (FireTransition(transition))
-		{
-			break;
-		}
+		if (FireTransition(transition, partitionLane))
+			return true;
 	}
+	return false;
 }
 
 bool EntityStateMachine::EvaluateTransitionConditions(
@@ -502,7 +567,7 @@ bool EntityStateMachine::EvaluateTransitionConditions(
 	return conditionsPassed;
 }
 
-bool EntityStateMachine::FireTransition(const Transition& transition)
+bool EntityStateMachine::FireTransition(const Transition& transition, bool partitionLane)
 {
 	assert(!transition.from.empty());
 	assert(!transition.to.empty());
@@ -511,7 +576,8 @@ bool EntityStateMachine::FireTransition(const Transition& transition)
 	// keeps malformed transitions from leaving the machine in a half-state.
 	const State* targetState = FindState(transition.to);
 	const int targetClipIndex = targetState ? ResolveAnimationClipForEntry(*targetState) : -1;
-	if (!targetState || (targetClipIndex < 0 && (!m_animator || !targetState->useTransformAnimation)))
+	if (!targetState || (targetClipIndex < 0 && (!m_animator || !targetState->useTransformAnimation))
+		|| (targetState->useAnimationPartition && targetClipIndex < 0))
 	{
 		m_lastResolvedTargetState = transition.to;
 		m_lastResolvedTargetClipIndex = targetClipIndex;
@@ -533,15 +599,38 @@ bool EntityStateMachine::FireTransition(const Transition& transition)
 	m_lastResolvedTargetClipIndex = targetClipIndex;
 	m_lastResolvedTargetFound = true;
 
-	// Step 3: play the new clip, activate the state, and reset state-local timing.
-	// Playback starts first so animation and state bookkeeping stay synchronized.
-	if (m_animator)
-		m_animator->Play(targetClipIndex, transition.blendSeconds);
-	ActivateState(transition.to);
-	m_currentStateElapsed = 0.0f;
+	// Partition states run on the overlay lane. Normal states run on the base
+	// lane, which continues evaluating locomotion transitions independently.
+	if (targetState->useAnimationPartition)
+	{
+		PlayPartitionAnimation(*targetState, targetClipIndex, transition.blendSeconds);
+		ActivateState(transition.to, true);
+		m_partitionTransitionCooldown = 0.15f;
+	}
+	else if (partitionLane)
+	{
+		if (m_animator)
+		{
+			m_animator->ClearPartition(transition.blendSeconds);
+			if (targetState->name != m_currentState)
+				PlayBaseAnimation(targetClipIndex, transition.blendSeconds);
+		}
+		m_partitionState.clear();
+		m_partitionDesiredState.clear();
+		m_partitionStateElapsed = 0.0f;
+		m_partitionTransitionCooldown = 0.0f;
+		if (targetState->name != m_currentState)
+			ActivateState(transition.to, false);
+		m_transitionCooldown = 0.15f;
+	}
+	else
+	{
+		if (m_animator)
+			PlayBaseAnimation(targetClipIndex, transition.blendSeconds);
+		ActivateState(transition.to, false);
+		m_transitionCooldown = 0.15f;
+	}
 
-	// Step 4: prevent immediate transition thrashing and clear any prior failure.
-	m_transitionCooldown = 0.15f;
 	m_lastTransitionBlockedReason.clear();
 	return true;
 }
@@ -563,24 +652,40 @@ void EntityStateMachine::SetInitialState(const std::string& stateName)
 
 void EntityStateMachine::SetDesiredState(const std::string& stateName)
 {
-	if (!stateName.empty() && FindState(stateName))
+	if (stateName.empty())
+		return;
+	if (const State* state = FindState(stateName))
 	{
-		m_desiredState = stateName;
+		if (state->useAnimationPartition)
+		{
+			m_partitionDesiredState = stateName;
+			m_desiredStatePending = false;
+		}
+		else
+		{
+			m_desiredState = stateName;
+			m_partitionDesiredState.clear();
+			m_desiredStatePending = true;
+		}
 	}
 }
 
 void EntityStateMachine::SetCurrentStateLooping(bool loop)
 {
+	const std::string activeState = m_partitionState.empty() ? m_currentState : m_partitionState;
 	for (State& state : m_states)
-	{
-		if (state.name == m_currentState)
+		if (state.name == activeState)
 		{
 			state.loop = loop;
 			break;
 		}
-	}
 	if (m_animator)
-		m_animator->SetLooping(loop);
+	{
+		if (!m_partitionState.empty())
+			m_animator->SetPartitionLooping(loop);
+		else
+			m_animator->SetLooping(loop);
+	}
 }
 
 bool EntityStateMachine::AddState(std::string name, std::string animationName, bool blocksMovement, bool blocksInput,
@@ -657,14 +762,31 @@ bool EntityStateMachine::UpdateState(std::size_t index, std::string name, std::s
 	updatedState.blocksInput = blocksInput;
 	updatedState.waitForCompletion = waitForCompletion;
 	updatedState.loop = loop;
+	updatedState.soundEvents = m_states[index].soundEvents;
+	updatedState.transformAnimationName = m_states[index].transformAnimationName;
+	updatedState.useTransformAnimation = m_states[index].useTransformAnimation;
+	updatedState.transformStartPosition = m_states[index].transformStartPosition;
+	updatedState.transformEndPosition = m_states[index].transformEndPosition;
+	updatedState.transformStartRotation = m_states[index].transformStartRotation;
+	updatedState.transformEndRotation = m_states[index].transformEndRotation;
+	updatedState.transformStartScale = m_states[index].transformStartScale;
+	updatedState.transformEndScale = m_states[index].transformEndScale;
+	updatedState.transformDuration = m_states[index].transformDuration;
+	updatedState.useAnimationPartition = m_states[index].useAnimationPartition;
+	updatedState.partitionBoneName = m_states[index].partitionBoneName;
+	updatedState.partitionBelow = m_states[index].partitionBelow;
 	m_states[index] = std::move(updatedState);
 	m_animationSequenceIndices.erase(previousName);
 	if (m_initialState == previousName)
 		m_initialState = updatedName;
 	if (m_currentState == previousName)
 		m_currentState = updatedName;
+	if (m_partitionState == previousName)
+		m_partitionState = updatedName;
 	if (m_desiredState == previousName)
 		m_desiredState = updatedName;
+	if (m_partitionDesiredState == previousName)
+		m_partitionDesiredState = updatedName;
 	return true;
 }
 
@@ -690,6 +812,19 @@ bool EntityStateMachine::RemoveState(std::size_t index)
 	if (m_desiredState == removedName)
 	{
 		m_desiredState.clear();
+		m_desiredStatePending = false;
+	}
+	if (m_partitionState == removedName)
+	{
+		m_partitionState.clear();
+		m_partitionStateElapsed = 0.0f;
+		m_partitionTransitionCooldown = 0.0f;
+		if (m_animator)
+			m_animator->ClearPartition(0.0f);
+	}
+	if (m_partitionDesiredState == removedName)
+	{
+		m_partitionDesiredState.clear();
 	}
 
 	m_transitions.erase(
@@ -728,6 +863,17 @@ bool EntityStateMachine::SetStateTransform(std::size_t index, std::string animat
 	State& state = m_states[index];
 	state.transformAnimationName = std::move(animationName);
 	state.useTransformAnimation = !state.transformAnimationName.empty();
+	return true;
+}
+
+bool EntityStateMachine::SetStateAnimationPartition(std::size_t index, bool enabled,
+	std::string boneName, bool below)
+{
+	if (index >= m_states.size() || (enabled && boneName.empty()))
+		return false;
+	m_states[index].useAnimationPartition = enabled;
+	m_states[index].partitionBoneName = std::move(boneName);
+	m_states[index].partitionBelow = below;
 	return true;
 }
 
@@ -978,7 +1124,7 @@ bool EntityStateMachine::CurrentStateWaitsForCompletion() const
 
 float EntityStateMachine::CurrentStateElapsedSeconds() const
 {
-	return m_currentStateElapsed;
+	return m_partitionState.empty() ? m_currentStateElapsed : m_partitionStateElapsed;
 }
 
 float EntityStateMachine::CurrentStateClipDurationSeconds() const
@@ -994,8 +1140,9 @@ float EntityStateMachine::CurrentStateClipDurationSeconds() const
 		return 0.0f;
 	}
 
-	const int clipIndex = m_animator->CurrentClipIndex() >= 0
-		? m_animator->CurrentClipIndex() : ResolveAnimationClipIndex(*state);
+	const int activeClip = m_partitionState.empty()
+		? m_animator->BaseClipIndex() : m_animator->PartitionClipIndex();
+	const int clipIndex = activeClip >= 0 ? activeClip : ResolveAnimationClipIndex(*state);
 	return clipIndex >= 0 ? m_animator->ClipDuration(clipIndex) : 0.0f;
 }
 
@@ -1012,20 +1159,24 @@ float EntityStateMachine::CurrentStateSecondsUntilUnlock() const
 		return 0.0f;
 	}
 
-	return std::max(0.0f, clipDuration - m_currentStateElapsed);
+	return std::max(0.0f, clipDuration - CurrentStateElapsedSeconds());
 }
 
 
 bool EntityStateMachine::CurrentStateBlocksMovement() const
 {
-	const State* state = FindCurrentState();
-	return state && state->blocksMovement;
+	const State* baseState = FindState(m_currentState);
+	const State* partitionState = FindState(m_partitionState);
+	return (baseState && baseState->blocksMovement)
+		|| (partitionState && partitionState->blocksMovement);
 }
 
 bool EntityStateMachine::CurrentStateBlocksInput() const
 {
-	const State* state = FindCurrentState();
-	return state && state->blocksInput;
+	const State* baseState = FindState(m_currentState);
+	const State* partitionState = FindState(m_partitionState);
+	return (baseState && baseState->blocksInput)
+		|| (partitionState && partitionState->blocksInput);
 }
 
 // -----------------------------------------------------------------------------
@@ -1173,10 +1324,15 @@ void EntityStateMachine::StartInitialState(bool playSoundEvents, bool advanceAni
 		return;
 	}
 
-	m_currentState = initialState->name;
-	m_desiredState = initialState->name;
+	m_currentState.clear();
+	m_desiredState.clear();
+	m_desiredStatePending = false;
+	m_partitionState.clear();
+	m_partitionDesiredState.clear();
 	m_transitionCooldown = 0.0f;
+	m_partitionTransitionCooldown = 0.0f;
 	m_currentStateElapsed = 0.0f;
+	m_partitionStateElapsed = 0.0f;
 	m_currentStateLockedUntilComplete = false;
 	if (!m_animator)
 	{
@@ -1185,11 +1341,24 @@ void EntityStateMachine::StartInitialState(bool playSoundEvents, bool advanceAni
 
 	m_animator->SetLooping(initialState->loop);
 	m_animator->Restart(clipIndex);
+	if (initialState->useAnimationPartition)
+	{
+		m_partitionState = initialState->name;
+		m_partitionDesiredState = initialState->name;
+		m_animator->PlayPartition(clipIndex, initialState->partitionBoneName,
+			initialState->partitionBelow, 0.0f, initialState->loop);
+	}
+	else
+	{
+		m_currentState = initialState->name;
+		m_desiredState = initialState->name;
+		m_desiredStatePending = false;
+	}
 	if (playSoundEvents)
-		PlaySoundEventsAtStateStart();
+		PlaySoundEventsAtStateStart(*initialState);
 }
 
-void EntityStateMachine::ActivateState(const std::string& stateName)
+void EntityStateMachine::ActivateState(const std::string& stateName, bool partitionLane)
 {
 	const State* state = FindState(stateName);
 	if (!state)
@@ -1200,14 +1369,44 @@ void EntityStateMachine::ActivateState(const std::string& stateName)
 	// Activation resets state-local timing. The transition evaluator owns the
 	// cooldown, while the state's completion setting controls when its outgoing
 	// transition conditions are allowed to be evaluated.
-	m_currentState = state->name;
-	m_desiredState = state->name;
-	m_currentStateElapsed = 0.0f;
-	m_currentStateLockedUntilComplete = false;
+	if (partitionLane)
+	{
+		m_partitionState = state->name;
+		m_partitionDesiredState = state->name;
+		m_partitionStateElapsed = 0.0f;
+	}
+	else
+	{
+		m_currentState = state->name;
+		m_desiredState = state->name;
+		m_desiredStatePending = false;
+		m_currentStateElapsed = 0.0f;
+		m_currentStateLockedUntilComplete = false;
+		if (m_animator)
+			m_animator->SetLooping(state->loop);
+	}
+	PlaySoundEventsAtStateStart(*state);
+}
+
+void EntityStateMachine::PlayBaseAnimation(int clipIndex, float blendSeconds)
+{
 	if (!m_animator)
 		return;
-	m_animator->SetLooping(state->loop);
-	PlaySoundEventsAtStateStart();
+	m_animator->Play(clipIndex, blendSeconds);
+}
+
+void EntityStateMachine::PlayPartitionAnimation(
+	const State& state, int clipIndex, float blendSeconds)
+{
+	if (!m_animator)
+		return;
+	if (!m_animator->PlayPartition(clipIndex, state.partitionBoneName,
+		state.partitionBelow, blendSeconds, state.loop))
+	{
+		Root::Current().Debugger().LogTagged(Debug::Severity::Warning, "Animation",
+			"Partition state '" + state.name + "' references an unavailable bone '"
+			+ state.partitionBoneName + "'.");
+	}
 }
 
 int EntityStateMachine::ResolveAnimationClipIndex(const State& state) const
@@ -1363,16 +1562,26 @@ bool EntityStateMachine::CurrentStateCanTransitionOut() const
 	{
 		return true;
 	}
+	const bool partitionLane = !m_partitionState.empty();
+	const float elapsed = partitionLane ? m_partitionStateElapsed : m_currentStateElapsed;
+	return StateCanTransitionOut(*state, elapsed, partitionLane);
+}
 
-	const int clipIndex = m_animator->CurrentClipIndex() >= 0
-		? m_animator->CurrentClipIndex() : ResolveAnimationClipIndex(*state);
+bool EntityStateMachine::StateCanTransitionOut(
+	const State& state, float elapsedSeconds, bool partitionLane) const
+{
+	if (!m_animator)
+		return true;
+	const int activeClip = partitionLane
+		? m_animator->PartitionClipIndex() : m_animator->BaseClipIndex();
+	const int clipIndex = activeClip >= 0 ? activeClip : ResolveAnimationClipIndex(state);
 	const float clipDuration = clipIndex >= 0 ? m_animator->ClipDuration(clipIndex) : 0.0f;
 	if (clipDuration <= 0.0f)
 	{
 		return true;
 	}
 
-	return m_currentStateElapsed >= clipDuration;
+	return elapsedSeconds >= clipDuration;
 }
 
 const EntityStateMachine::Transition* EntityStateMachine::FindTransition(

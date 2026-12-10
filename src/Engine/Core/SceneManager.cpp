@@ -768,6 +768,9 @@ void SceneManager::ApplyProjectState(
 							state.loop);
 						if (added)
 						{
+			entityStateMachine->SetStateAnimationPartition(
+				entityStateMachine->States().size() - 1,
+				state.useAnimationPartition, state.partitionBoneName, state.partitionBelow);
 							if (!state.transformAnimationName.empty())
 								entityStateMachine->SetStateTransform(entityStateMachine->States().size() - 1, state.transformAnimationName);
 							else

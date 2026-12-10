@@ -27,6 +27,9 @@ public:
 	float MaxSlopeAngle() const { return m_maxSlopeAngle; }
 	void SetMaxSlopeAngle(float angle) { m_maxSlopeAngle = std::clamp(angle, 0.0f, 89.0f); }
 	bool WantsToMove() const { return m_wantsToMove; }
+	bool IsHolding() const { return m_isHolding; }
+	void SetHolding(bool holding) { m_isHolding = holding; }
+	void SetBallInRange(bool inRange) { m_ballInRange = inRange; }
 	bool MovementLocked() const { return m_movementLocked; }
 	void SetMovementLocked(bool locked) { m_movementLocked = locked; }
 
@@ -35,6 +38,7 @@ public:
 	#define PLAYER_CONTROLLER_BINDABLES(VALUE, FUNCTION) \
 		FUNCTION(IsMoving) \
 		FUNCTION(WantsToMove) \
+		FUNCTION(IsHolding) \
 		FUNCTION(IsGrounded) \
 		FUNCTION(IsRising) \
 		VALUE(m_moveSpeed) \
@@ -64,6 +68,8 @@ private:
 	const InputManager* m_inputActions = nullptr;
 	EntityStateMachine* m_entityState = nullptr;
 	bool m_wantsToMove = false;
+	bool m_isHolding = false;
+	bool m_ballInRange = false;
 	bool m_movementLocked = false;
 	glm::vec3 m_cameraDirectionOverride{0.0f};
 	bool m_hasCameraDirectionOverride = false;

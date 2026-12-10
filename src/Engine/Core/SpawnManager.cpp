@@ -229,6 +229,9 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 		contents += ";" + std::to_string(state.transformDuration);
 		contents += ";transformclip;" + ProjectStateSerializer::EscapeField(
 			ProjectStateSerializer::MakePortableSourcePath(projectPath, state.transformAnimationName).string());
+			contents += ";partition1;" + std::to_string(state.useAnimationPartition ? 1 : 0)
+				+ ";" + ProjectStateSerializer::EscapeField(state.partitionBoneName)
+				+ ";" + std::to_string(state.partitionBelow ? 1 : 0);
 			contents += ";" + std::to_string(state.soundEvents.size());
 			for (const auto& event : state.soundEvents)
 			{
@@ -353,6 +356,13 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 						++index;
 						state.transformAnimationName = fields.at(index++);
 					}
+				}
+				if (index < fields.size() && fields[index] == "partition1")
+				{
+					++index;
+					state.useAnimationPartition = std::stoi(fields.at(index++)) != 0;
+					state.partitionBoneName = ProjectStateSerializer::UnescapeField(fields.at(index++));
+					state.partitionBelow = std::stoi(fields.at(index++)) != 0;
 				}
 				const int soundCount = std::stoi(fields.at(index++));
 				for (int soundIndex = 0; soundIndex < soundCount; ++soundIndex)
@@ -579,6 +589,8 @@ Entity* SpawnManager::SpawnInstance(Scene& scene, const std::string& definitionN
 				if (!stateMachine->AddState(state.name, std::move(animationName), state.blocksMovement, state.blocksInput,
 					state.useAnimationSequence, std::move(animationSequence), waitForCompletion, state.loop))
 					continue;
+				stateMachine->SetStateAnimationPartition(stateMachine->States().size() - 1,
+					state.useAnimationPartition, state.partitionBoneName, state.partitionBelow);
 				if (!state.transformAnimationName.empty())
 					stateMachine->SetStateTransform(stateMachine->States().size() - 1, state.transformAnimationName);
 				else

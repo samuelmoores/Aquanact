@@ -63,7 +63,8 @@ bool EntityStateMachineWindow::BeginPopup(EntityStateMachine& machine)
 	m_popupOpen = true;
 	ImGui::SetNextWindowSize(ImVec2(900.0f, 0.0f), ImGuiCond_FirstUseEver);
 	const bool visible = ImGui::BeginPopupModal(
-		"State Machine##AquanactEntityStateMachine", &m_popupOpen);
+		"State Machine##AquanactEntityStateMachine", &m_popupOpen,
+		ImGuiWindowFlags_AlwaysAutoResize);
 	if (!visible && m_openRequested
 		&& !ImGui::IsPopupOpen("State Machine##AquanactEntityStateMachine"))
 	{
@@ -103,26 +104,49 @@ void EntityStateMachineWindow::Draw(EntityStateMachine& machine)
 	InitializeState(ui, states);
 	if (!BeginPopup(machine))
 		return;
+	machine.SetEditorPreviewAnimationEnabled(true);
 
-	if (ImGui::Button("Add State"))
+	if (ImGui::CollapsingHeader("States"))
 	{
-		ui.editingStateIndex = -1;
-		ui.addStatePopupInitialized = false;
-		ui.editStatePopupRequested = true;
+		ImGui::Indent();
+		if (ImGui::Button("Add State"))
+		{
+			ui.editingStateIndex = -1;
+			ui.addStatePopupInitialized = false;
+			ui.editStatePopupRequested = true;
+		}
+		DrawStateOverview(machine, states, ui);
+		ImGui::Unindent();
 	}
-	ImGui::SameLine();
-	if (ImGui::Button("Create Transition"))
+	if (ImGui::CollapsingHeader("Transitions"))
 	{
-		ui.editingTransitionIndex = -1;
-		ui.addTransitionPopupInitialized = false;
-		ImGui::OpenPopup("Edit Transition##AquanactEntityStateMachine");
+		ImGui::Indent();
+		if (ImGui::Button("Create Transition"))
+		{
+			ui.editingTransitionIndex = -1;
+			ui.addTransitionPopupInitialized = false;
+			ImGui::OpenPopup("Edit Transition##AquanactEntityStateMachine");
+		}
+		DrawTransitionOverview(transitions, bindingSources, ui);
+		ImGui::Unindent();
 	}
-	ImGui::SameLine();
-	if (ImGui::Button("Add Sound Event"))
+	if (ImGui::CollapsingHeader("Sounds"))
 	{
-		ui.selectedSoundEventIndex = -1;
-		ui.selectedSoundStateIndex = states.empty() ? -1 : 0;
-		ImGui::OpenPopup("Add Sound Event##AquanactEntityStateMachine");
+		ImGui::Indent();
+		if (ImGui::Button("Add Sound Event"))
+		{
+			ui.selectedSoundEventIndex = -1;
+			ui.selectedSoundStateIndex = states.empty() ? -1 : 0;
+			ImGui::OpenPopup("Add Sound Event##AquanactEntityStateMachine");
+		}
+		DrawSoundEventOverview(states, ui);
+		ImGui::Unindent();
+	}
+	if (ImGui::CollapsingHeader("Animations"))
+	{
+		ImGui::Indent();
+		DrawAnimationOverview(machine, states, ui);
+		ImGui::Unindent();
 	}
 	if (ui.soundEventPopupRequested)
 	{
@@ -179,9 +203,6 @@ void EntityStateMachineWindow::Draw(EntityStateMachine& machine)
 	}
 
 	DrawStateEditPopup(machine, ui, states, transitions, animationNames);
-	DrawStateOverview(machine, states, ui);
-	DrawSoundEventOverview(states, ui);
-	DrawTransitionOverview(transitions, bindingSources, ui);
 	DrawTransitionPopup(machine, states, bindingSources, ui);
 	EndPopup(machine);
 }
@@ -212,7 +233,8 @@ void EntityStateMachineWindow::DrawStateOverview(
 	const std::vector<EntityStateMachine::State>& states,
 	EntityStateMachineUiState& ui)
 {
-	ImGui::SeparatorText("Initial State");
+	ImGui::TextUnformatted("Initial State");
+	ImGui::SameLine();
 	const char* initialState = machine.InitialState().empty()
 		? "<none>"
 		: machine.InitialState().c_str();
@@ -234,85 +256,10 @@ void EntityStateMachineWindow::DrawStateOverview(
 		ImGui::EndCombo();
 	}
 
-	ImGui::SeparatorText("States");
 	if (states.empty())
 	{
 		ImGui::TextDisabled("No states configured.");
 		return;
-	}
-
-	ImGui::SeparatorText("Animation Preview Timeline");
-	ImGui::Checkbox("Preview Animation", &ui.previewAnimation);
-	machine.SetEditorPreviewAnimationEnabled(ui.previewAnimation);
-	if (ui.previewStateIndex < 0 || ui.previewStateIndex >= static_cast<int>(states.size()))
-	{
-		ui.previewStateIndex = 0;
-		for (std::size_t index = 0; index < states.size(); ++index)
-			if (states[index].name == machine.CurrentState())
-			{
-				ui.previewStateIndex = static_cast<int>(index);
-				break;
-			}
-	}
-	const char* previewStateName = states[static_cast<std::size_t>(ui.previewStateIndex)].name.c_str();
-	if (ImGui::BeginCombo("Preview State", previewStateName))
-	{
-		for (std::size_t index = 0; index < states.size(); ++index)
-		{
-			const bool selected = static_cast<int>(index) == ui.previewStateIndex;
-			if (ImGui::Selectable(states[index].name.c_str(), selected))
-			{
-				ui.previewStateIndex = static_cast<int>(index);
-				ui.previewFrame = 0;
-			}
-			if (selected) ImGui::SetItemDefaultFocus();
-		}
-		ImGui::EndCombo();
-	}
-
-	const EntityStateMachine::State& previewState = states[static_cast<std::size_t>(ui.previewStateIndex)];
-	const std::string previewAnimation = previewState.useAnimationSequence
-		&& !previewState.animationSequence.empty()
-		? previewState.animationSequence.front() : previewState.animationName;
-	const int previewClip = machine.FindAnimationIndex(previewAnimation);
-	Animator* animator = machine.GetAnimator();
-	if (!ui.previewAnimation)
-	{
-		if (animator)
-			animator->EvaluateBindPose();
-		ImGui::TextDisabled("Showing the mesh in its bind pose.");
-	}
-	else if (!animator || previewClip < 0)
-	{
-		ImGui::TextDisabled("No animation clip is available for this state.");
-	}
-	else
-	{
-		constexpr float mayaFramesPerSecond = 24.0f;
-		const float ticksPerSecond = animator->ClipTicksPerSecond(previewClip);
-		const float clipStartTicks = animator->ClipStartTicks(previewClip);
-		const float clipDurationSeconds = ticksPerSecond > 0.0f
-			? std::max(0.0f, animator->ClipDurationTicks(previewClip) - clipStartTicks) / ticksPerSecond
-			: 0.0f;
-		const int lastFrame = std::max(0, static_cast<int>(std::ceil(
-			clipDurationSeconds * mayaFramesPerSecond)));
-		ui.previewFrame = std::clamp(ui.previewFrame, 0, lastFrame);
-		ImGui::BeginDisabled(ui.previewFrame <= 0);
-		if (ImGui::SmallButton("<<")) --ui.previewFrame;
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		ImGui::BeginDisabled(ui.previewFrame >= lastFrame);
-		if (ImGui::SmallButton(">>")) ++ui.previewFrame;
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		ImGui::SetNextItemWidth(-1.0f);
-		ImGui::SliderInt("Preview Frame", &ui.previewFrame, 0, lastFrame);
-		const float previewSeconds = ticksPerSecond > 0.0f
-			? clipStartTicks / ticksPerSecond
-				+ static_cast<float>(ui.previewFrame) / mayaFramesPerSecond : 0.0f;
-		animator->EvaluateClipAt(previewClip, previewSeconds, false);
-		ImGui::Text("Frame %d / %d  |  %.3f seconds  |  %.3f ticks/sec",
-			ui.previewFrame, lastFrame, previewSeconds, ticksPerSecond);
 	}
 
 	for (std::size_t stateIndex = 0; stateIndex < states.size(); ++stateIndex)
@@ -359,12 +306,210 @@ void EntityStateMachineWindow::DrawStateOverview(
 	}
 }
 
+void EntityStateMachineWindow::DrawAnimationOverview(
+	EntityStateMachine& machine,
+	const std::vector<EntityStateMachine::State>& states,
+	EntityStateMachineUiState& ui)
+{
+	const std::vector<std::string>& animationNames = machine.AnimationNames();
+	if (states.empty())
+	{
+		ImGui::TextDisabled("Create a state to preview its animation.");
+		return;
+	}
+	ImGui::TextDisabled("Edit a state to assign its animation, sequence, and transform animation.");
+	if (ui.previewStateIndex < 0 || ui.previewStateIndex >= static_cast<int>(states.size()))
+	{
+		ui.previewStateIndex = 0;
+		for (std::size_t index = 0; index < states.size(); ++index)
+			if (states[index].name == machine.CurrentState())
+			{
+				ui.previewStateIndex = static_cast<int>(index);
+				break;
+			}
+	}
+	const char* previewStateName = states[static_cast<std::size_t>(ui.previewStateIndex)].name.c_str();
+	if (ImGui::BeginCombo("Preview State", previewStateName))
+	{
+		for (std::size_t index = 0; index < states.size(); ++index)
+		{
+			const bool selected = static_cast<int>(index) == ui.previewStateIndex;
+			if (ImGui::Selectable(states[index].name.c_str(), selected))
+			{
+				ui.previewStateIndex = static_cast<int>(index);
+				ui.previewFrame = 0;
+			}
+			if (selected) ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndCombo();
+	}
+
+	const EntityStateMachine::State& previewState = states[static_cast<std::size_t>(ui.previewStateIndex)];
+	if (previewState.useAnimationPartition)
+	{
+		const bool wasEnabled = ui.previewPartitionEnabled;
+		ImGui::Checkbox("Preview Partition", &ui.previewPartitionEnabled);
+		if (!wasEnabled && ui.previewPartitionEnabled)
+		{
+			if (const auto baseState = std::find_if(states.begin(), states.end(), [&machine](const auto& state)
+				{ return state.name == machine.CurrentState() && !state.useAnimationPartition; });
+				baseState != states.end())
+				ui.previewPartitionBaseAnimation = baseState->useAnimationSequence
+					&& !baseState->animationSequence.empty()
+					? baseState->animationSequence.front() : baseState->animationName;
+			else if (!animationNames.empty())
+				ui.previewPartitionBaseAnimation = animationNames.front();
+		}
+		if (ui.previewPartitionEnabled)
+		{
+			if (ui.previewPartitionBaseAnimation.empty() && !animationNames.empty())
+				ui.previewPartitionBaseAnimation = animationNames.front();
+			const std::string selectedBaseAnimation = ui.previewPartitionBaseAnimation.empty()
+				? "<No base animation>"
+				: ui.previewPartitionBaseAnimation;
+			if (ImGui::BeginCombo("Base Animation", selectedBaseAnimation.c_str()))
+			{
+				for (const std::string& animationName : animationNames)
+				{
+					const bool selected = animationName == ui.previewPartitionBaseAnimation;
+					if (ImGui::Selectable(animationName.c_str(), selected))
+						ui.previewPartitionBaseAnimation = animationName;
+					if (selected)
+						ImGui::SetItemDefaultFocus();
+				}
+				ImGui::EndCombo();
+			}
+		}
+	}
+	else
+	{
+		ui.previewPartitionEnabled = false;
+		ImGui::BeginDisabled();
+		bool unavailable = false;
+		ImGui::Checkbox("Preview Partition", &unavailable);
+		ImGui::EndDisabled();
+	}
+	const std::string previewAnimation = previewState.useAnimationSequence
+		&& !previewState.animationSequence.empty()
+		? previewState.animationSequence.front() : previewState.animationName;
+	const int previewClip = machine.FindAnimationIndex(previewAnimation);
+	Animator* animator = machine.GetAnimator();
+	if (!animator || previewClip < 0)
+	{
+		if (animator && !ui.previewPartitionStateName.empty())
+			animator->ClearPartition(0.1f);
+		ui.previewPartitionStateName.clear();
+		ImGui::TextDisabled("No animation clip is available for this state.");
+	}
+	else
+	{
+		constexpr float mayaFramesPerSecond = 24.0f;
+		const float ticksPerSecond = animator->ClipTicksPerSecond(previewClip);
+		const float clipStartTicks = animator->ClipStartTicks(previewClip);
+		const float clipDurationSeconds = ticksPerSecond > 0.0f
+			? std::max(0.0f, animator->ClipDurationTicks(previewClip) - clipStartTicks) / ticksPerSecond
+			: 0.0f;
+		const int lastFrame = std::max(0, static_cast<int>(std::ceil(
+			clipDurationSeconds * mayaFramesPerSecond)));
+		if (ui.previewPlaying)
+		{
+			const float ticks = ui.previewPartitionEnabled
+				? animator->PartitionTimeTicks() : animator->BaseTimeTicks();
+			ui.previewFrame = std::clamp(static_cast<int>(std::round(
+				std::max(0.0f, ticks - clipStartTicks) / std::max(0.001f, ticksPerSecond)
+				* mayaFramesPerSecond)), 0, lastFrame);
+		}
+		ui.previewFrame = std::clamp(ui.previewFrame, 0, lastFrame);
+		if (ImGui::Button(ui.previewPlaying ? "Pause Animation" : "Play Animation"))
+		{
+			ui.previewPlaying = !ui.previewPlaying;
+			animator->SetPaused(!ui.previewPlaying);
+			ui.previewPlaybackBaseClip = -1;
+			ui.previewPlaybackOverlayClip = -1;
+		}
+		ImGui::BeginDisabled(ui.previewFrame <= 0);
+		if (ImGui::SmallButton("<<")) --ui.previewFrame;
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(ui.previewFrame >= lastFrame);
+		if (ImGui::SmallButton(">>")) ++ui.previewFrame;
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(-100.0f);
+		ImGui::SliderInt("Preview Frame", &ui.previewFrame, 0, lastFrame);
+		const float previewSeconds = ticksPerSecond > 0.0f
+			? clipStartTicks / ticksPerSecond
+				+ static_cast<float>(ui.previewFrame) / mayaFramesPerSecond : 0.0f;
+		int baseClip = previewClip;
+		if (ui.previewPartitionEnabled)
+		{
+			const int resolvedBaseClip = machine.FindAnimationIndex(ui.previewPartitionBaseAnimation);
+			if (resolvedBaseClip >= 0)
+				baseClip = resolvedBaseClip;
+			if (ui.previewPlaying)
+			{
+				animator->SetPaused(false);
+				if (ui.previewPlaybackBaseClip != baseClip)
+					animator->Play(baseClip, 0.1f);
+				if (ui.previewPartitionStateName != previewState.name
+					|| ui.previewPlaybackOverlayClip != previewClip)
+					animator->PlayPartition(previewClip, previewState.partitionBoneName,
+						previewState.partitionBelow, 0.1f, previewState.loop);
+				ui.previewPlaybackBaseClip = baseClip;
+				ui.previewPlaybackOverlayClip = previewClip;
+				ui.previewPartitionStateName = previewState.name;
+			}
+			else
+			{
+				animator->SetPaused(true);
+				animator->EvaluateClipAt(baseClip, previewSeconds, false);
+				if (ui.previewPartitionStateName != previewState.name
+					|| animator->PartitionClipIndex() != previewClip)
+				{
+					animator->SetPaused(false);
+					animator->PlayPartition(previewClip, previewState.partitionBoneName,
+						previewState.partitionBelow, 0.1f, previewState.loop, previewSeconds);
+					animator->Update(0.0f);
+					animator->SetPaused(true);
+					ui.previewPartitionStateName = previewState.name;
+				}
+			}
+		}
+		else
+		{
+			if (!ui.previewPartitionStateName.empty())
+			{
+				animator->SetPaused(false);
+				animator->ClearPartition(0.1f);
+				animator->Update(0.1f);
+				ui.previewPartitionStateName.clear();
+			}
+			if (ui.previewPlaying)
+			{
+				animator->SetPaused(false);
+				if (ui.previewPlaybackBaseClip != previewClip)
+					animator->Play(previewClip, 0.1f);
+				ui.previewPlaybackBaseClip = previewClip;
+				ui.previewPlaybackOverlayClip = -1;
+			}
+			else
+			{
+				animator->SetPaused(true);
+				animator->EvaluateClipAt(previewClip, previewSeconds, false);
+				animator->Update(0.0f);
+			}
+		}
+		ImGui::Text("Frame %d / %d  |  %.3f seconds  |  %.3f ticks/sec",
+			ui.previewFrame, lastFrame, previewSeconds, ticksPerSecond);
+	}
+
+}
+
 void EntityStateMachineWindow::DrawTransitionOverview(
 	const std::vector<EntityStateMachine::Transition>& transitions,
 	const std::vector<EntityStateBindingSource>& bindingSources,
 	EntityStateMachineUiState& ui)
 {
-	ImGui::SeparatorText("Transitions");
 	if (ImGui::BeginTable("EntityStateTransitionDirectionTable", 2,
 		ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
 	{
@@ -376,7 +521,6 @@ void EntityStateMachineWindow::DrawTransitionOverview(
 		ImGui::EndTable();
 	}
 
-	ImGui::BeginChild("EntityStateTransitionBox", ImVec2(ImGui::GetContentRegionAvail().x, 220.0f), true);
 	if (ImGui::BeginTable("EntityStateTransitionTable", 2,
 		ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_Resizable))
 	{
@@ -410,14 +554,12 @@ void EntityStateMachineWindow::DrawTransitionOverview(
 		}
 		ImGui::EndTable();
 	}
-	ImGui::EndChild();
 }
 
 void EntityStateMachineWindow::DrawSoundEventOverview(
 	const std::vector<EntityStateMachine::State>& states,
 	EntityStateMachineUiState& ui)
 {
-	ImGui::SeparatorText("Sound Events");
 	for (std::size_t stateIndex = 0; stateIndex < states.size(); ++stateIndex)
 	{
 		const auto& state = states[stateIndex];
@@ -801,6 +943,9 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 			ui.stateEditLoop = state.loop;
 			ui.stateEditUseAnimationSequence = state.useAnimationSequence;
 			ui.stateEditAnimationSequence = state.animationSequence;
+			ui.stateEditUseAnimationPartition = state.useAnimationPartition;
+			ui.stateEditPartitionBoneName = state.partitionBoneName;
+			ui.stateEditPartitionBelow = state.partitionBelow;
 			ui.stateEditTransformAnimationName = state.transformAnimationName;
 			ui.stateEditError.clear();
 		}
@@ -814,6 +959,9 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 			ui.stateEditLoop = true;
 			ui.stateEditUseAnimationSequence = false;
 			ui.stateEditAnimationSequence.clear();
+			ui.stateEditUseAnimationPartition = false;
+			ui.stateEditPartitionBoneName.clear();
+			ui.stateEditPartitionBelow = true;
 			ui.stateEditTransformAnimationName.clear();
 			ui.stateEditUseTransformAnimation = false;
 			ui.stateEditTransformStartPosition = glm::vec3(0.0f);
@@ -887,6 +1035,37 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 			ui.stateEditAnimationSequence.emplace_back(ui.stateEditAnimationName);
 		}
 	}
+	std::vector<std::string> partitionBoneNames;
+	if (Entity* owner = machine.Owner())
+	{
+		if (Mesh* mesh = owner->GetMesh())
+			for (const auto& bone : mesh->GetSkeleton().boneMapping)
+				partitionBoneNames.push_back(bone.first);
+	}
+	ImGui::Checkbox("Partition animation to bone branch", &ui.stateEditUseAnimationPartition);
+	if (ui.stateEditUseAnimationPartition)
+	{
+		const char* selectedBone = ui.stateEditPartitionBoneName.empty()
+			? "<select bone>" : ui.stateEditPartitionBoneName.c_str();
+		if (ImGui::BeginCombo("Partition Bone", selectedBone))
+		{
+			for (const std::string& boneName : partitionBoneNames)
+			{
+				const bool selected = ui.stateEditPartitionBoneName == boneName;
+				if (ImGui::Selectable(boneName.c_str(), selected))
+					ui.stateEditPartitionBoneName = boneName;
+				if (selected) ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+		int partitionDirection = ui.stateEditPartitionBelow ? 0 : 1;
+		const char* partitionDirections[] = { "Below (bone and descendants)", "Above (ancestors)" };
+		if (ImGui::Combo("Partition Direction", &partitionDirection,
+			partitionDirections, IM_ARRAYSIZE(partitionDirections)))
+			ui.stateEditPartitionBelow = partitionDirection == 0;
+		if (partitionBoneNames.empty())
+			ImGui::TextDisabled("This mesh has no skeleton bones to partition.");
+	}
 	ImGui::Checkbox("Block Movement", &ui.stateEditBlocksMovement);
 	ImGui::Checkbox("Blocks Input", &ui.stateEditBlocksInput);
 	ImGui::Checkbox("Wait for animation to finish", &ui.stateEditWaitForCompletion);
@@ -949,7 +1128,10 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 
 	const bool validName = HasStateName(states, ui.stateEditName);
 	const bool duplicateName = validName && (!editing || states[static_cast<std::size_t>(ui.editingStateIndex)].name != ui.stateEditName);
-	ImGui::BeginDisabled(ui.stateEditName[0] == '\0' || duplicateName);
+	const bool validPartitionBone = std::find(partitionBoneNames.begin(), partitionBoneNames.end(),
+		ui.stateEditPartitionBoneName) != partitionBoneNames.end();
+	ImGui::BeginDisabled(ui.stateEditName[0] == '\0' || duplicateName
+		|| (ui.stateEditUseAnimationPartition && !validPartitionBone));
 	if (ImGui::Button(editing ? "Update" : "Create"))
 	{
 		bool stateCommitted = false;
@@ -966,6 +1148,9 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 				ui.visibleStateTransitions[ui.stateEditName] = visible;
 				changed = true;
 				stateCommitted = true;
+				machine.SetStateAnimationPartition(static_cast<std::size_t>(ui.editingStateIndex),
+					ui.stateEditUseAnimationPartition, ui.stateEditPartitionBoneName,
+					ui.stateEditPartitionBelow);
 				machine.SetStateTransform(static_cast<std::size_t>(ui.editingStateIndex), ui.stateEditTransformAnimationName);
 			}
 			else
@@ -982,6 +1167,9 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 			{
 				changed = true;
 				stateCommitted = true;
+				machine.SetStateAnimationPartition(states.size(),
+					ui.stateEditUseAnimationPartition, ui.stateEditPartitionBoneName,
+					ui.stateEditPartitionBelow);
 				machine.SetStateTransform(states.size(), ui.stateEditTransformAnimationName);
 			}
 			else

@@ -48,6 +48,9 @@ void InputManager::ResetToDefaults()
 		{ InputBindingType::MouseDelta, 0, GLFW_JOYSTICK_1, 1.0f, glm::vec2(1.0f, 1.0f) },
 		{ InputBindingType::ControllerStick, 0, GLFW_JOYSTICK_1, 1.0f, glm::vec2(0.0f), InputStick::Right },
 	});
+	SetBindings("Interact", {
+		{ InputBindingType::Key, GLFW_KEY_E, GLFW_JOYSTICK_1, 1.0f, glm::vec2(1.0f, 0.0f) },
+	});
 }
 
 void InputManager::Bind(const std::string& action, InputBinding binding)

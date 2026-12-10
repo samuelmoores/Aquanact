@@ -118,5 +118,19 @@
         "CMAKE_BUILD_TYPE": "Release"
       }
     }
+  ],
+  "buildPresets": [
+    {
+      "name": "x64-debug",
+      "configurePreset": "x64-debug",
+      "inheritConfigureEnvironment": true,
+      "jobs": 2
+    },
+    {
+      "name": "x64-release",
+      "configurePreset": "x64-release",
+      "inheritConfigureEnvironment": true,
+      "jobs": 2
+    }
   ]
 }

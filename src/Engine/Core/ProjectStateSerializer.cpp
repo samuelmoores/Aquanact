@@ -226,6 +226,13 @@ namespace ProjectStateSerializer {
 						state.transformAnimationName = fields.at(index++);
 					}
 					}
+					if (index < fields.size() && fields[index] == "partition1")
+					{
+						++index;
+						state.useAnimationPartition = fields.at(index++) == "1";
+						state.partitionBoneName = ProjectStateFormat::UnescapeField(fields.at(index++));
+						state.partitionBelow = fields.at(index++) == "1";
+					}
 					result.states.push_back(std::move(state));
 				}
 
@@ -423,6 +430,9 @@ namespace ProjectStateSerializer {
 						contents += ";" + std::to_string(state.transformDuration);
 						contents += ";transformclip;" + ProjectStateFormat::EscapeField(
 							state.transformAnimationName);
+						contents += ";partition1;" + std::to_string(state.useAnimationPartition ? 1 : 0)
+							+ ";" + ProjectStateFormat::EscapeField(state.partitionBoneName)
+							+ ";" + std::to_string(state.partitionBelow ? 1 : 0);
 					}
 					contents += ";soundevents2";
 					for (const auto& state : animator->States())

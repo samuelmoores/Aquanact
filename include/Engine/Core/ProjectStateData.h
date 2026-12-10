@@ -132,6 +132,9 @@ namespace ProjectStateData {
 			bool blocksInput = false;
 			bool waitForCompletion = false;
 			bool loop = true;
+			bool useAnimationPartition = false;
+			std::string partitionBoneName;
+			bool partitionBelow = true;
 			std::string transformAnimationName;
 			bool useTransformAnimation = false;
 			glm::vec3 transformStartPosition{0.0f};

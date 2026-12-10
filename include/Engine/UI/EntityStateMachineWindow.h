@@ -42,9 +42,17 @@ struct EntityStateMachineUiState
 	bool stateEditWaitForCompletion = false;
 	bool stateEditLoop = true;
 	bool stateEditUseAnimationSequence = false;
+	bool stateEditUseAnimationPartition = false;
+	std::string stateEditPartitionBoneName;
+	bool stateEditPartitionBelow = true;
 	int previewStateIndex = -1;
 	int previewFrame = 0;
-	bool previewAnimation = true;
+	bool previewPlaying = false;
+	int previewPlaybackBaseClip = -1;
+	int previewPlaybackOverlayClip = -1;
+	bool previewPartitionEnabled = false;
+	std::string previewPartitionStateName;
+	std::string previewPartitionBaseAnimation;
 	std::string stateEditTransformAnimationName;
 	bool stateEditUseTransformAnimation = false;
 	glm::vec3 stateEditTransformStartPosition{0.0f};
@@ -89,6 +97,10 @@ public:
 		const std::vector<EntityStateMachine::State>& states,
 		EntityStateMachineUiState& ui);
 	void DrawStateOverview(
+		EntityStateMachine& machine,
+		const std::vector<EntityStateMachine::State>& states,
+		EntityStateMachineUiState& ui);
+	void DrawAnimationOverview(
 		EntityStateMachine& machine,
 		const std::vector<EntityStateMachine::State>& states,
 		EntityStateMachineUiState& ui);

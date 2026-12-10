@@ -106,6 +106,8 @@ void PlayerController::startUp(Entity& owner)
 {
 	Controller::startUp(owner);
 	m_wantsToMove = false;
+	m_isHolding = false;
+	m_ballInRange = false;
 	m_movementLocked = false;
 	m_inputActions = &Root::Current().InputActions();
 }
@@ -157,6 +159,8 @@ void PlayerController::Move(Entity& owner, const glm::vec2& move2D, float dt)
 void PlayerController::Update(Entity& owner, float dt)
 {
 	const InputManager& input = m_inputActions ? *m_inputActions : Root::Current().InputActions();
+	if (m_ballInRange && input.WasPressed("Interact"))
+		m_isHolding = !m_isHolding;
 	const glm::vec2 move2D = input.VectorValue("Move");
 	m_wantsToMove = glm::length(move2D) > 0.0001f;
 	if (!m_wantsToMove)

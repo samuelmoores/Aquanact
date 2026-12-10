@@ -69,6 +69,9 @@ public:
 		bool blocksInput = false;
 		bool waitForCompletion = false;
 		bool loop = true;
+		bool useAnimationPartition = false;
+		std::string partitionBoneName;
+		bool partitionBelow = true;
 		// Optional clip whose root-node position/rotation/scale drives the entity transform.
 		// An empty value preserves the legacy hand-authored transform behavior.
 		std::string transformAnimationName;
@@ -123,6 +126,8 @@ public:
 		glm::vec3 endPosition, glm::vec3 startRotation, glm::vec3 endRotation,
 		glm::vec3 startScale, glm::vec3 endScale, float duration);
 	bool SetStateTransform(std::size_t index, std::string animationName);
+	bool SetStateAnimationPartition(std::size_t index, bool enabled,
+		std::string boneName, bool below);
 	bool AddStateSoundEvent(const std::string& stateName, SoundEvent event);
 	bool UpdateStateSoundEvent(const std::string& stateName, std::size_t eventIndex, SoundEvent event);
 	bool RemoveStateSoundEvent(const std::string& stateName, std::size_t eventIndex);
@@ -180,15 +185,20 @@ private:
 	void ResetTransitionDiagnostics();
 	void UpdateTimers(float dt);
 	bool ProcessDesiredStateChange();
+	bool ProcessDesiredPartitionStateChange();
 	void EvaluateTransitions(Entity& owner);
+	bool EvaluateTransitionsFrom(Entity& owner, const std::string& sourceState, bool partitionLane);
 	bool EvaluateTransitionConditions(const Transition& transition, const Entity& owner, float& leftValue, float& rightValue, bool& operandsResolved);
-	bool FireTransition(const Transition& transition);
+	bool FireTransition(const Transition& transition, bool partitionLane);
 	void StartInitialState(bool playSoundEvents = true, bool advanceAnimationSequence = true);
-	void ActivateState(const std::string& stateName);
+	void ActivateState(const std::string& stateName, bool partitionLane);
+	void PlayBaseAnimation(int clipIndex, float blendSeconds);
+	void PlayPartitionAnimation(const State& state, int clipIndex, float blendSeconds);
 	void ApplyTransformAnimation(Entity& owner);
-	void PlaySoundEventsAtStateStart();
+	void PlaySoundEventsAtStateStart(const State& state);
 	void PlaySoundEvent(const SoundEvent& event);
-	void PlaySoundEventsCrossed(float previousTicks, float currentTicks, float duration);
+	void PlaySoundEventsCrossed(const State& state, float previousTicks,
+		float currentTicks, float duration, int frameCount);
 	int ResolveAnimationClipIndex(const State& state) const;
 	int ResolveAnimationClipForEntry(const State& state);
 	bool CanonicalizeAnimationReference(std::string& animationName) const;
@@ -196,6 +206,7 @@ private:
 	bool ResolveOperand(const Operand& operand, const Entity& owner, float& value) const;
 	bool Compare(float lhs, float rhs, Comparator comparator) const;
 	bool CurrentStateCanTransitionOut() const;
+	bool StateCanTransitionOut(const State& state, float elapsedSeconds, bool partitionLane) const;
 
 	// Lookups over the owned state and transition tables.
 	const Transition* FindTransition(const std::string& from, const std::string& to) const;
@@ -211,6 +222,9 @@ private:
 	// machine is trying to reach next.
 	std::string m_currentState;
 	std::string m_desiredState;
+	bool m_desiredStatePending = false;
+	std::string m_partitionState;
+	std::string m_partitionDesiredState;
 	std::string m_initialState;
 
 	// State table and transition table. These define the machine's behavior.
@@ -224,6 +238,8 @@ private:
 	// Timing and transition gating. These gate when transitions are allowed.
 	float m_transitionCooldown = 0.0f;
 	float m_currentStateElapsed = 0.0f;
+	float m_partitionTransitionCooldown = 0.0f;
+	float m_partitionStateElapsed = 0.0f;
 	bool m_currentStateLockedUntilComplete = false;
 	glm::vec3 m_transformAnimationOffset{0.0f};
 	bool m_transformAnimationEnabled = true;
