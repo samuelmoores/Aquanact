@@ -1,4 +1,5 @@
 #include "Engine/Core/ProjectStateSerializer.h"
+#include "Engine/Core/BootLog.h"
 #include "Engine/Core/TriggerSphere.h"
 #include "Engine/Core/ProjectStateFormat.h"
 
@@ -669,6 +670,7 @@ namespace ProjectStateSerializer {
 
 		while (std::getline(file, line))
 		{
+			BootLog::PumpDisplay();
 			if (line.empty())
 			{
 				continue;

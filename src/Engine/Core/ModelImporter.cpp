@@ -12,6 +12,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <map>
 #include <stdexcept>
 
@@ -179,7 +180,14 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 		flags |= aiProcess_FlipUVs;
 	}
 
-	model.scene = model.importer->ReadFile(path, flags | aiProcess_Triangulate | aiProcess_JoinIdenticalVertices);
+	const unsigned int importFlags = flags | aiProcess_Triangulate | aiProcess_JoinIdenticalVertices;
+	auto sceneRead = std::async(std::launch::async, [&model, &path, importFlags]()
+	{
+		return model.importer->ReadFile(path, importFlags);
+	});
+	while (sceneRead.wait_for(std::chrono::milliseconds(16)) != std::future_status::ready)
+		BootLog::PumpDisplay();
+	model.scene = sceneRead.get();
 	if (!model.scene)
 	{
 		const double readMs = std::chrono::duration<double, std::milli>(
@@ -225,6 +233,7 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 
 		for (int v = 0; v < numVertices; ++v)
 		{
+			if ((v & 2047) == 0) BootLog::PumpDisplay();
 			glm::vec3 position{ mesh->mVertices[v].x, mesh->mVertices[v].y, mesh->mVertices[v].z };
 			subMeshMin = glm::min(subMeshMin, position);
 			subMeshMax = glm::max(subMeshMax, position);
@@ -251,6 +260,7 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 
 		for (int f = 0; f < static_cast<int>(mesh->mNumFaces); ++f)
 		{
+			if ((f & 2047) == 0) BootLog::PumpDisplay();
 			faces.push_back(mesh->mFaces[f].mIndices[0] + vertexOffset);
 			faces.push_back(mesh->mFaces[f].mIndices[1] + vertexOffset);
 			faces.push_back(mesh->mFaces[f].mIndices[2] + vertexOffset);
@@ -401,7 +411,14 @@ ImportedAnimationSet ModelImporter::ImportAnimations(const std::string& modelPat
 		BootLog::WriteProfiler("Model import: reading animation file model='" + modelPath
 			+ "' animation='" + animationFile.string() + "'");
 		const auto animationReadStart = std::chrono::steady_clock::now();
-		const aiScene* animationScene = animationImporter->ReadFile(animationFile.string(), aiProcess_Triangulate);
+		const std::string animationPath = animationFile.string();
+		auto animationRead = std::async(std::launch::async, [&animationImporter, &animationPath]()
+		{
+			return animationImporter->ReadFile(animationPath, aiProcess_Triangulate);
+		});
+		while (animationRead.wait_for(std::chrono::milliseconds(16)) != std::future_status::ready)
+			BootLog::PumpDisplay();
+		const aiScene* animationScene = animationRead.get();
 		if (!animationScene)
 		{
 			const double animationReadMs = std::chrono::duration<double, std::milli>(

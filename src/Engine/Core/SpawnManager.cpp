@@ -1,5 +1,6 @@
 #include "Engine/Core/SpawnManager.h"
 
+#include "Engine/Core/BootLog.h"
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/ComponentFactory.h"
 #include "Engine/Core/Scene.h"
@@ -294,6 +295,7 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 	std::string line;
 	while (std::getline(file, line))
 	{
+		BootLog::PumpDisplay();
 		const std::vector<std::string> fields = ProjectStateSerializer::SplitFields(line);
 		if (fields.empty() || fields[0] != "instance") continue;
 		try

@@ -404,6 +404,7 @@ add_executable(AquanactGameGUIAssetTests
 )
 target_compile_features(AquanactGameGUIAssetTests PRIVATE cxx_std_20)
 target_include_directories(AquanactGameGUIAssetTests PRIVATE "./include")
+target_link_libraries(AquanactGameGUIAssetTests PRIVATE glm::glm)
 if (MSVC)
     target_link_options(AquanactGameGUIAssetTests PRIVATE
         "/LIBPATH:C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/MSVC/14.51.36231/lib/x64"

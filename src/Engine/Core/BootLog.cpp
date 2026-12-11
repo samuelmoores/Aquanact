@@ -1,6 +1,7 @@
 #include "Engine/Core/BootLog.h"
 
 #include <array>
+#include <atomic>
 #include <csignal>
 #include <chrono>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <iterator>
 #include <mutex>
 #include <functional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -34,6 +36,10 @@ namespace
 {
 	std::filesystem::path g_logPath;
 	std::chrono::steady_clock::time_point g_bootStart;
+	std::atomic<double> g_elapsedMilliseconds = 0.0;
+	std::atomic<bool> g_displayRefreshRequested = false;
+	std::jthread g_timerThread;
+	std::thread::id g_mainThreadId;
 	std::chrono::steady_clock::time_point g_lastProfilerDisplayUpdate;
 	std::mutex g_logMutex;
 	std::mutex g_profilerDisplayMutex;
@@ -201,6 +207,23 @@ namespace
 void BootLog::Initialize(const char* executablePath)
 {
 	g_bootStart = std::chrono::steady_clock::now();
+	g_mainThreadId = std::this_thread::get_id();
+	g_elapsedMilliseconds.store(0.0, std::memory_order_relaxed);
+	g_displayRefreshRequested.store(false, std::memory_order_relaxed);
+	g_timerThread = std::jthread([](std::stop_token stopToken)
+	{
+		using namespace std::chrono_literals;
+		auto nextTick = std::chrono::steady_clock::now();
+		while (!stopToken.stop_requested())
+		{
+			nextTick += 16ms;
+			const double elapsed = std::chrono::duration<double, std::milli>(
+				std::chrono::steady_clock::now() - g_bootStart).count();
+			g_elapsedMilliseconds.store(elapsed, std::memory_order_relaxed);
+			g_displayRefreshRequested.store(true, std::memory_order_release);
+			std::this_thread::sleep_until(nextTick);
+		}
+	});
 	{
 		std::lock_guard<std::mutex> lock(g_profilerDisplayMutex);
 		g_lastProfilerDisplayUpdate = {};
@@ -339,6 +362,102 @@ std::vector<std::string> BootLog::RecentLines()
 {
 	std::lock_guard<std::mutex> lock(g_logMutex);
 	return g_recentLines;
+}
+
+std::string BootLog::FormatDisplayLine(const std::string& line)
+{
+	const std::size_t timeStart = line.rfind('[');
+	std::string message = timeStart == std::string::npos ? line : line.substr(0, timeStart);
+	if (message.compare(0, 6, "BOOT: ") == 0) message.erase(0, 6);
+	if (message.rfind("Executable directory:", 0) == 0) message = "Checking executable folder";
+	else if (message.rfind("Working directory:", 0) == 0) message = "Checking working folder";
+
+	std::string module = "Engine";
+	std::string process = message;
+	const std::size_t colon = message.find(':');
+	if (colon != std::string::npos)
+	{
+		module = message.substr(0, colon);
+		process = message.substr(colon + 1);
+		while (!process.empty() && process.front() == ' ') process.erase(process.begin());
+		if (module == "Project boot profiler") module = "Project";
+		else if (module == "Physics boot profiler") module = "Physics";
+		else if (module == "Model import") module = "Model";
+	}
+
+	for (const char* timingField : { "durationMs=", "durationNs=", "elapsedMs=" })
+	{
+		std::size_t timingStart = process.find(timingField);
+		while (timingStart != std::string::npos)
+		{
+			const std::size_t valueEnd = process.find_first_of(" ,|)", timingStart);
+			process.erase(timingStart, valueEnd == std::string::npos ? std::string::npos : valueEnd - timingStart);
+			timingStart = process.find(timingField);
+		}
+	}
+
+	std::string data = "-";
+	for (const char* key : { "model", "entity", "scene", "name", "object" })
+	{
+		const std::string marker = std::string(key) + "='";
+		const std::size_t valueStart = process.find(marker);
+		if (valueStart == std::string::npos) continue;
+		const std::size_t contentStart = valueStart + marker.size();
+		const std::size_t contentEnd = process.find('\'', contentStart);
+		if (contentEnd == std::string::npos) continue;
+		data = process.substr(contentStart, contentEnd - contentStart);
+		if (std::string(key) == "model") data = std::filesystem::path(data).filename().string();
+		process.erase(valueStart);
+		while (!process.empty() && (process.back() == ' ' || process.back() == ',')) process.pop_back();
+		break;
+	}
+	if (data == "-")
+	{
+		const std::size_t quoteStart = process.find('\'');
+		if (quoteStart != std::string::npos)
+		{
+			const std::size_t quoteEnd = process.find('\'', quoteStart + 1);
+			if (quoteEnd != std::string::npos)
+			{
+				data = process.substr(quoteStart + 1, quoteEnd - quoteStart - 1);
+				process.erase(quoteStart);
+				while (!process.empty() && (process.back() == ' ' || process.back() == ':' || process.back() == ',')) process.pop_back();
+			}
+		}
+	}
+
+	const auto shorten = [](std::string& value, std::size_t maxLength)
+	{
+		for (char& character : value) if (character == ',' || character == '\n' || character == '\r') character = ' ';
+		while (value.find("  ") != std::string::npos) value.replace(value.find("  "), 2, " ");
+		if (value.size() > maxLength) value = value.substr(0, maxLength - 3) + "...";
+	};
+	shorten(module, 16);
+	shorten(process, 52);
+	shorten(data, 32);
+	std::string description = process;
+	if (module != "Engine" && !module.empty()) description = module + ": " + description;
+	if (data != "-") description += " (" + data + ")";
+	shorten(description, 104);
+	return description;
+}
+
+double BootLog::ElapsedMilliseconds()
+{
+	return g_elapsedMilliseconds.load(std::memory_order_relaxed);
+}
+
+const char* BootLog::CurrentStage()
+{
+	return g_stages[static_cast<std::size_t>(g_stageIndex)];
+}
+
+void BootLog::PumpDisplay()
+{
+	if (std::this_thread::get_id() != g_mainThreadId
+		|| !g_displayRefreshRequested.exchange(false, std::memory_order_acq_rel))
+		return;
+	NotifyDisplay();
 }
 
 void BootLog::SetDisplayCallback(std::function<void()> callback)

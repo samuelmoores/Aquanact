@@ -554,6 +554,7 @@ void SceneManager::ApplyProjectState(
 	BootLog::WriteProfiler("Project boot profiler: restoring saved controllers");
 	for (const ProjectStateData::PendingController& pendingController : pendingControllers)
 	{
+		BootLog::PumpDisplay();
 		Scene* level = findOrCreateLevel(pendingController.levelName);
 		if (!level)
 		{
@@ -562,6 +563,7 @@ void SceneManager::ApplyProjectState(
 
 		for (const std::unique_ptr<Entity>& object : level->Objects())
 		{
+			BootLog::PumpDisplay();
 			if (!object || !MatchesComponentOwner(*object, pendingController.entityId, pendingController.sourcePath))
 			{
 				continue;
@@ -616,12 +618,14 @@ void SceneManager::ApplyProjectState(
 	BootLog::WriteProfiler("Project boot profiler: attaching cutscene animators");
 	for (const std::unique_ptr<Scene>& scene : m_levels)
 	{
+		BootLog::PumpDisplay();
 		if (!scene || SceneKindFor(scene->Name()) != SceneKind::Cutscene)
 		{
 			continue;
 		}
 		for (const std::unique_ptr<Entity>& object : scene->Objects())
 		{
+			BootLog::PumpDisplay();
 			if (object && object->GetMesh() && object->GetMesh()->Skinned())
 			{
 				object->RemoveComponent<EntityStateMachine>();
@@ -634,6 +638,7 @@ void SceneManager::ApplyProjectState(
 	BootLog::WriteProfiler("Project boot profiler: cutscene animators attached");
 	for (const ProjectStateData::PendingComponent& pendingComponent : pendingComponents)
 	{
+		BootLog::PumpDisplay();
 		Scene* level = findOrCreateLevel(pendingComponent.levelName);
 		if (!level)
 		{
@@ -642,6 +647,7 @@ void SceneManager::ApplyProjectState(
 
 		for (const std::unique_ptr<Entity>& object : level->Objects())
 		{
+			BootLog::PumpDisplay();
 			if (!object || !MatchesComponentOwner(*object, pendingComponent.entityId, pendingComponent.sourcePath))
 			{
 				continue;
@@ -745,6 +751,7 @@ void SceneManager::ApplyProjectState(
 				{
 					for (const ProjectStateData::PendingComponent::EntityStateData& state : pendingComponent.entityStateStates)
 					{
+						BootLog::PumpDisplay();
 						const bool waitForCompletion = state.waitForCompletion || std::any_of(
 							pendingComponent.entityStateTransitions.begin(), pendingComponent.entityStateTransitions.end(),
 							[&state](const auto& transition)
@@ -849,6 +856,7 @@ void SceneManager::ApplyProjectState(
 	BootLog::WriteProfiler("Project boot profiler: restoring default entity state machines");
 	for (const std::unique_ptr<Scene>& scene : m_levels)
 	{
+		BootLog::PumpDisplay();
 		if (!scene)
 		{
 			continue;
@@ -865,6 +873,7 @@ void SceneManager::ApplyProjectState(
 		}
 		for (const std::unique_ptr<Entity>& object : scene->Objects())
 		{
+			BootLog::PumpDisplay();
 			if (object && !object->GetComponent<EntityStateMachine>())
 			{
 				object->AddComponent<EntityStateMachine>(object->GetMesh());
@@ -880,6 +889,7 @@ void SceneManager::ApplyProjectState(
 		// Rebuild the scene kind map first, then re-activate the saved scene.
 		for (const ProjectStateData::PendingLevel& pendingLevel : pendingLevels)
 		{
+			BootLog::PumpDisplay();
 			if (pendingLevel.active)
 			{
 				activeLevel = FindLevel(pendingLevel.name);
@@ -892,6 +902,7 @@ void SceneManager::ApplyProjectState(
 		}
 		for (const ProjectStateData::PendingLevel& pendingLevel : pendingLevels)
 		{
+			BootLog::PumpDisplay();
 			if (Scene* level = FindLevel(pendingLevel.name))
 			{
 				level->SetMusicPath(pendingLevel.musicPath);

@@ -120,6 +120,7 @@ namespace {
 		SceneManager.Clear();
 		for (const auto& pendingLevel : pendingLevels)
 		{
+			BootLog::PumpDisplay();
 			BootLog::WriteProfiler("Project boot profiler: creating scene '" + pendingLevel.name + "'");
 			const auto sceneMaterializationStart = std::chrono::steady_clock::now();
 			Root::Current().Debugger().LogTagged("ProjectLoad", "Materializing scene: " + pendingLevel.name);
@@ -147,6 +148,7 @@ namespace {
 			lighting.PointLights().clear();
 			for (const ProjectStateData::PointLightData& pointLightData : pendingLevel.pointLights)
 			{
+				BootLog::PumpDisplay();
 				PointLight& pointLight = lighting.AddPointLight();
 				if (!pointLightData.name.empty())
 					pointLight.name = pointLightData.name;
@@ -164,6 +166,7 @@ namespace {
 			lighting.SpotLights().clear();
 			for (const ProjectStateData::SpotLightData& spotLightData : pendingLevel.spotLights)
 			{
+				BootLog::PumpDisplay();
 				SpotLight& spotLight = lighting.AddSpotLight();
 				if (!spotLightData.name.empty())
 					spotLight.name = spotLightData.name;
@@ -189,6 +192,7 @@ namespace {
 			bool loadedGameManager = false;
 			for (const auto& pendingObject : pendingLevel.objects)
 			{
+				BootLog::PumpDisplay();
 				// Scenes own a generated, non-rendering GameManager entity. Reuse it
 				// for persisted manager records so serialized component IDs still
 				// resolve, and collapse duplicates from older project saves.
@@ -270,6 +274,7 @@ namespace {
 					BootLog::WriteProfiler("Project boot profiler: applying saved material settings for '" + objectLabel + "'");
 					for (std::size_t savedIndex = 0; savedIndex < pendingObject.submeshMaterialSettings.size(); ++savedIndex)
 					{
+						if ((savedIndex & 31U) == 0) BootLog::PumpDisplay();
 						const auto& saved = pendingObject.submeshMaterialSettings[savedIndex];
 						std::size_t submeshIndex = savedIndex;
 						if (!saved.name.empty())
@@ -303,6 +308,7 @@ namespace {
 			BootLog::WriteProfiler("Project boot profiler: linking submesh entities in scene '" + pendingLevel.name + "'");
 			for (const auto& pendingObject : pendingLevel.objects)
 			{
+				BootLog::PumpDisplay();
 				if (!pendingObject.isSubmeshComponentEntity)
 					continue;
 				Entity* child = nullptr;
@@ -330,6 +336,7 @@ namespace {
 			BootLog::WriteProfiler("Project boot profiler: creating level colliders in scene '" + pendingLevel.name + "'");
 			for (const auto& pendingCollider : pendingLevel.levelColliders)
 			{
+				BootLog::PumpDisplay();
 				auto collider = std::make_unique<LevelCollider>(pendingCollider.name);
 				collider->SetShape(static_cast<LevelColliderShape>(std::clamp(pendingCollider.shape, 0, 1)));
 				collider->SetPosition(pendingCollider.position);

@@ -15,5 +15,9 @@ public:
 	static std::vector<std::string> RecentProfilerLines();
 	static void WriteException(const char* context, const char* message);
 	static std::vector<std::string> RecentLines();
+	static std::string FormatDisplayLine(const std::string& line);
+	static double ElapsedMilliseconds();
+	static const char* CurrentStage();
+	static void PumpDisplay();
 	static void SetDisplayCallback(std::function<void()> callback);
 };

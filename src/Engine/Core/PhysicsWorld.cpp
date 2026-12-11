@@ -874,6 +874,7 @@ void PhysicsWorld::RegisterScene(const Scene& scene)
 
 	for (const auto& object : scene.Objects())
 	{
+		BootLog::PumpDisplay();
 		if (object)
 		{
 			const std::size_t collidersBefore = m_colliders.size();
@@ -895,6 +896,7 @@ void PhysicsWorld::RegisterScene(const Scene& scene)
 	}
 	for (const auto& collider : scene.LevelColliders())
 	{
+		BootLog::PumpDisplay();
 		if (collider)
 		{
 			BootLog::WriteProfiler("Physics boot profiler: registering level collider '"
@@ -1653,6 +1655,7 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 		hasLocalBounds = false;
 		for (std::size_t index = firstIndex; index < lastIndex; ++index)
 		{
+			if ((index & 2047U) == 0) BootLog::PumpDisplay();
 			const std::uint32_t vertexIndex = faces[index];
 			if (vertexIndex >= vertices.size())
 				continue;
@@ -1748,12 +1751,18 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 		if (baseMeshCollider)
 		{
 			for (std::size_t vertexIndex = 0; vertexIndex < vertices.size(); ++vertexIndex)
+			{
+				if ((vertexIndex & 2047U) == 0) BootLog::PumpDisplay();
 				includeVertexY(static_cast<std::uint32_t>(vertexIndex));
+			}
 		}
 		else
 		{
 			for (std::size_t faceIndex = firstIndex; faceIndex < lastIndex; ++faceIndex)
+			{
+				if ((faceIndex & 2047U) == 0) BootLog::PumpDisplay();
 				includeVertexY(faces[faceIndex]);
+			}
 		}
 		if (!std::isfinite(lowestVertexY) || !std::isfinite(highestVertexY))
 		{
