@@ -650,6 +650,15 @@ bool EntityStateMachine::RemoveState(std::size_t index)
 	return true;
 }
 
+bool EntityStateMachine::SetStateCategory(std::size_t index, std::string category, int categoryOrder)
+{
+	if (index >= m_states.size() || categoryOrder < 0)
+		return false;
+	m_states[index].category = std::move(category);
+	m_states[index].categoryOrder = categoryOrder;
+	return true;
+}
+
 bool EntityStateMachine::SetStateTransform(std::size_t index, bool enabled, glm::vec3 startPosition,
 	glm::vec3 endPosition, glm::vec3 startRotation, glm::vec3 endRotation,
 	glm::vec3 startScale, glm::vec3 endScale, float duration)

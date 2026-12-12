@@ -236,6 +236,8 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 				+ ";" + ProjectStateSerializer::EscapeField(state.partitionBoneName)
 				+ ";" + std::to_string(state.partitionBelow ? 1 : 0);
 			contents += ";0"; // Legacy per-state sound count.
+			contents += ";category1;" + ProjectStateSerializer::EscapeField(state.category)
+				+ ";" + std::to_string(state.categoryOrder);
 		}
 		contents += ";" + std::to_string(definition.entityStateMachineTransitions.size());
 		for (const auto& transition : definition.entityStateMachineTransitions)
@@ -382,6 +384,12 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 					event.volume = std::stof(fields.at(index++));
 					event.randomSample = std::stoi(fields.at(index++)) != 0;
 					definition.soundEvents[state.name].push_back(std::move(event));
+				}
+				if (index < fields.size() && fields[index] == "category1")
+				{
+					++index;
+					state.category = ProjectStateSerializer::UnescapeField(fields.at(index++));
+					state.categoryOrder = std::max(0, std::stoi(fields.at(index++)));
 				}
 				definition.entityStateMachineStates.push_back(std::move(state));
 			}
@@ -635,6 +643,8 @@ Entity* SpawnManager::SpawnInstance(Scene& scene, const std::string& definitionN
 				if (!stateMachine->AddState(state.name, std::move(animationName), state.blocksMovement, state.blocksInput,
 					state.useAnimationSequence, std::move(animationSequence), waitForCompletion, state.loop))
 					continue;
+				stateMachine->SetStateCategory(stateMachine->States().size() - 1,
+					state.category, state.categoryOrder);
 				stateMachine->SetStateAnimationPartition(stateMachine->States().size() - 1,
 					state.useAnimationPartition, state.partitionBoneName, state.partitionBelow);
 				if (!state.transformAnimationName.empty())

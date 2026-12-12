@@ -816,6 +816,8 @@ void SceneManager::ApplyProjectState(
 							state.loop);
 						if (added)
 						{
+							entityStateMachine->SetStateCategory(entityStateMachine->States().size() - 1,
+								state.category, state.categoryOrder);
 			entityStateMachine->SetStateAnimationPartition(
 				entityStateMachine->States().size() - 1,
 				state.useAnimationPartition, state.partitionBoneName, state.partitionBelow);

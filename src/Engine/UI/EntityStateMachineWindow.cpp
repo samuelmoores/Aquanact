@@ -56,7 +56,12 @@ bool EntityStateMachineWindow::BeginPopup(EntityStateMachine& machine)
 	if (m_popupOpenRequested)
 	{
 		ImGui::OpenPopup("State Machine##AquanactEntityStateMachine");
-		ImGui::SetNextWindowSize(ImVec2(360.0f, 240.0f), ImGuiCond_Always);
+		float windowWidth = 520.0f;
+		for (const EntityStateMachine::State& state : machine.States())
+			if (!state.category.empty())
+				windowWidth = std::max(windowWidth, ImGui::CalcTextSize(state.category.c_str()).x
+					+ ImGui::GetFrameHeight() + ImGui::GetStyle().FramePadding.x * 2.0f + 360.0f);
+		ImGui::SetNextWindowSize(ImVec2(windowWidth, 320.0f), ImGuiCond_Always);
 		m_popupOpenRequested = false;
 	}
 
@@ -99,6 +104,12 @@ void EntityStateMachineWindow::Draw(EntityStateMachine& machine)
 	if (ImGui::CollapsingHeader("States"))
 	{
 		ImGui::Indent();
+		for (const auto& state : states)
+			if (!state.category.empty())
+			{
+				ui.stateCategories[state.category] = state.categoryOrder;
+				ui.expandedStateCategories.try_emplace(state.category, true);
+			}
 		ImGui::TextUnformatted("Initial State");
 		const char* initialState = machine.InitialState().empty()
 			? "<none>"
@@ -117,14 +128,41 @@ void EntityStateMachineWindow::Draw(EntityStateMachine& machine)
 			ImGui::EndCombo();
 		}
 		ImGui::Separator();
-		DrawStateOverview(machine, states, ui);
-		ImGui::Separator();
 		if (ImGui::Button("Add State"))
 		{
 			ui.editingStateIndex = -1;
 			ui.addStatePopupInitialized = false;
 			ui.editStatePopupRequested = true;
 		}
+		ImGui::SameLine();
+		if (ImGui::Button("Add Category"))
+		{
+			ui.newStateCategory[0] = '\0';
+			ui.addStateCategoryPopup = true;
+			ImGui::OpenPopup("Add State Category##Aquanact");
+		}
+		if (ui.addStateCategoryPopup && ImGui::BeginPopup("Add State Category##Aquanact"))
+		{
+			ImGui::InputText("Name", ui.newStateCategory, sizeof(ui.newStateCategory));
+			ImGui::SameLine();
+			if (ImGui::Button("Create") && ui.newStateCategory[0] != '\0')
+			{
+				const std::string name = ui.newStateCategory;
+				if (!ui.stateCategories.contains(name))
+				{
+					int nextOrder = 0;
+					for (const auto& entry : ui.stateCategories) nextOrder = std::max(nextOrder, entry.second + 1);
+					ui.stateCategories[name] = nextOrder;
+				}
+				ui.expandedStateCategories[name] = true;
+				ui.addStateCategoryPopup = false;
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::EndPopup();
+		}
+		ImGui::Separator();
+		DrawStateOverview(machine, states, ui);
+		ImGui::Separator();
 		ImGui::Unindent();
 	}
 	if (ImGui::CollapsingHeader("Transitions"))
@@ -337,9 +375,24 @@ void EntityStateMachineWindow::DrawStateOverview(
 		return;
 	}
 
-	for (std::size_t stateIndex = 0; stateIndex < states.size(); ++stateIndex)
+	std::vector<std::pair<std::string, int>> ordered(ui.stateCategories.begin(), ui.stateCategories.end());
+	std::sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b)
+	{
+		return a.second == b.second ? a.first < b.first : a.second < b.second;
+	});
+	float categorySelectorWidth = ImGui::CalcTextSize("No Category").x;
+	std::vector<std::string> categoryOptions{ "No Category" };
+	for (const auto& category : ordered)
+	{
+		categorySelectorWidth = std::max(categorySelectorWidth, ImGui::CalcTextSize(category.first.c_str()).x);
+		categoryOptions.push_back(category.first);
+	}
+	categorySelectorWidth += ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetFrameHeight() + 12.0f;
+
+	auto drawStateRow = [&](std::size_t stateIndex)
 	{
 		const EntityStateMachine::State& state = states[stateIndex];
+		ImGui::BeginGroup();
 		ImGui::PushID(static_cast<int>(stateIndex));
 		bool& showTransitions = ui.visibleStateTransitions[state.name];
 		ImGui::Checkbox("##ShowTransitions", &showTransitions);
@@ -350,10 +403,8 @@ void EntityStateMachineWindow::DrawStateOverview(
 		{
 			CopyStateName(ui.stateEditName, sizeof(ui.stateEditName), state.name);
 			CopyStateName(ui.stateEditAnimationName, sizeof(ui.stateEditAnimationName), state.animationName);
-			ui.stateEditBlocksMovement = state.blocksMovement;
-			ui.stateEditBlocksInput = state.blocksInput;
-			ui.stateEditWaitForCompletion = state.waitForCompletion;
-			ui.stateEditLoop = state.loop;
+			ui.stateEditBlocksMovement = state.blocksMovement; ui.stateEditBlocksInput = state.blocksInput;
+			ui.stateEditWaitForCompletion = state.waitForCompletion; ui.stateEditLoop = state.loop;
 			ui.stateEditUseAnimationSequence = state.useAnimationSequence;
 			ui.stateEditAnimationSequence = state.animationSequence;
 			ui.stateEditUseTransformAnimation = state.useTransformAnimation;
@@ -364,20 +415,155 @@ void EntityStateMachineWindow::DrawStateOverview(
 			ui.stateEditTransformStartScale = state.transformStartScale;
 			ui.stateEditTransformEndScale = state.transformEndScale;
 			ui.stateEditTransformDuration = state.transformDuration;
-			ui.stateEditError.clear();
-			ui.editingStateIndex = static_cast<int>(stateIndex);
-			ui.addStatePopupInitialized = false;
-			ui.editStatePopupRequested = true;
+			ui.stateEditError.clear(); ui.editingStateIndex = static_cast<int>(stateIndex);
+			ui.addStatePopupInitialized = false; ui.editStatePopupRequested = true;
 		}
 		ImGui::SameLine();
 		if (ImGui::SmallButton("Delete"))
 		{
-			ui.visibleStateTransitions.erase(state.name);
-			machine.RemoveState(stateIndex);
+			ui.visibleStateTransitions.erase(state.name); machine.RemoveState(stateIndex);
 			ImGui::PopID();
-			break;
+			ImGui::EndGroup();
+			return false;
+		}
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(std::max(112.0f, categorySelectorWidth));
+		int selectedCategory = 0;
+		for (std::size_t categoryIndex = 0; categoryIndex < ordered.size(); ++categoryIndex)
+			if (state.category == ordered[categoryIndex].first)
+				selectedCategory = static_cast<int>(categoryIndex + 1);
+		const auto categoryOptionGetter = [](void* data, int index) -> const char*
+		{
+			const auto& options = *static_cast<const std::vector<std::string>*>(data);
+			return index >= 0 && index < static_cast<int>(options.size())
+				? options[static_cast<std::size_t>(index)].c_str() : "";
+		};
+		if (ImGui::Combo("##StateCategory", &selectedCategory, categoryOptionGetter,
+			&categoryOptions, static_cast<int>(categoryOptions.size())))
+		{
+			if (selectedCategory == 0)
+				machine.SetStateCategory(stateIndex, "", 0);
+			else
+			{
+				const std::string& category = categoryOptions[static_cast<std::size_t>(selectedCategory)];
+				machine.SetStateCategory(stateIndex, category, ui.stateCategories[category]);
+			}
 		}
 		ImGui::PopID();
+		ImGui::EndGroup();
+		return true;
+	};
+
+	for (std::size_t stateIndex = 0; stateIndex < states.size(); ++stateIndex)
+	{
+		if (states[stateIndex].category.empty() && !drawStateRow(stateIndex))
+			return;
+	}
+
+	bool reordered = false;
+	const float categoryRowX = ImGui::GetCursorPosX();
+	for (std::size_t categoryIndex = 0; categoryIndex < ordered.size(); ++categoryIndex)
+	{
+		const std::string category = ordered[categoryIndex].first;
+		bool& expanded = ui.expandedStateCategories[category];
+		ImGui::SetCursorPosX(categoryRowX);
+		ImGui::BeginGroup();
+		ImGui::PushID(static_cast<int>(categoryIndex));
+		ImGui::SetNextItemOpen(expanded, ImGuiCond_Always);
+		const bool nodeOpen = ImGui::TreeNodeEx("##Category",
+			ImGuiTreeNodeFlags_NoTreePushOnOpen, "%s", category.c_str());
+		expanded = nodeOpen;
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Edit"))
+		{
+			CopyStateName(ui.editingStateCategory, sizeof(ui.editingStateCategory), category);
+			CopyStateName(ui.stateCategoryEditName, sizeof(ui.stateCategoryEditName), category);
+			ui.editStateCategoryPopup = true;
+		}
+		ImGui::SameLine();
+		if (categoryIndex > 0 && ImGui::SmallButton("Up"))
+		{
+			const std::string previous = ordered[categoryIndex - 1].first;
+			std::swap(ui.stateCategories[category], ui.stateCategories[previous]);
+			for (std::size_t i = 0; i < states.size(); ++i)
+				if (states[i].category == category || states[i].category == previous)
+					machine.SetStateCategory(i, states[i].category,
+						ui.stateCategories[states[i].category]);
+			reordered = true;
+		}
+		ImGui::SameLine();
+		if (!reordered && categoryIndex + 1 < ordered.size() && ImGui::SmallButton("Down"))
+		{
+			const std::string next = ordered[categoryIndex + 1].first;
+			std::swap(ui.stateCategories[category], ui.stateCategories[next]);
+			for (std::size_t i = 0; i < states.size(); ++i)
+				if (states[i].category == category || states[i].category == next)
+					machine.SetStateCategory(i, states[i].category,
+						ui.stateCategories[states[i].category]);
+			reordered = true;
+		}
+		ImGui::PopID();
+		ImGui::EndGroup();
+		if (reordered)
+		{
+			break;
+		}
+
+		if (expanded)
+		{
+			ImGui::Separator();
+			for (std::size_t stateIndex = 0; stateIndex < states.size(); ++stateIndex)
+			{
+				if (states[stateIndex].category == category)
+				{
+					ImGui::SetCursorPosX(categoryRowX + ImGui::GetStyle().IndentSpacing);
+					if (!drawStateRow(stateIndex)) return;
+				}
+			}
+		}
+	}
+
+	if (ui.editStateCategoryPopup)
+	{
+		ImGui::OpenPopup("Edit State Category##Aquanact");
+		ui.editStateCategoryPopup = false;
+	}
+	if (ImGui::BeginPopupModal("Edit State Category##Aquanact", nullptr,
+		ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		ImGui::InputText("Category name", ui.stateCategoryEditName,
+			sizeof(ui.stateCategoryEditName));
+		const std::string oldName = ui.editingStateCategory;
+		const std::string newName = ui.stateCategoryEditName;
+		const bool duplicate = newName != oldName && ui.stateCategories.contains(newName);
+		if (duplicate)
+			ImGui::TextDisabled("A category with that name already exists.");
+		ImGui::BeginDisabled(newName.empty() || duplicate);
+		if (ImGui::Button("Save"))
+		{
+			if (newName != oldName)
+			{
+				const int order = ui.stateCategories[oldName];
+				const bool categoryExpanded = ui.expandedStateCategories[oldName];
+				ui.stateCategories.erase(oldName);
+				ui.stateCategories[newName] = order;
+				ui.expandedStateCategories.erase(oldName);
+				ui.expandedStateCategories[newName] = categoryExpanded;
+				for (std::size_t stateIndex = 0; stateIndex < states.size(); ++stateIndex)
+					if (states[stateIndex].category == oldName)
+						machine.SetStateCategory(stateIndex, newName, order);
+			}
+			ui.editStateCategoryPopup = false;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel"))
+		{
+			ui.editStateCategoryPopup = false;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
 	}
 }
 

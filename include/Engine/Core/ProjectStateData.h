@@ -130,6 +130,8 @@ namespace ProjectStateData {
 				bool randomSample = false;
 			};
 			std::string name;
+			std::string category;
+			int categoryOrder = 0;
 			std::string animationName;
 			bool useAnimationSequence = false;
 			std::vector<std::string> animationSequence;

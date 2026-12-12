@@ -56,6 +56,8 @@ public:
 	// A named animation state owned by the machine.
 	struct State {
 		std::string name;
+		std::string category;
+		int categoryOrder = 0;
 		std::string animationName;
 		bool useAnimationSequence = false;
 		std::vector<std::string> animationSequence;
@@ -112,6 +114,7 @@ public:
 	bool UpdateState(std::size_t index, std::string name, std::string animationName = {}, bool blocksMovement = false, bool blocksInput = false,
 		bool useAnimationSequence = false, std::vector<std::string> animationSequence = {}, bool waitForCompletion = false, bool loop = true);
 	bool RemoveState(std::size_t index);
+	bool SetStateCategory(std::size_t index, std::string category, int categoryOrder);
 	bool SetStateTransform(std::size_t index, bool enabled, glm::vec3 startPosition,
 		glm::vec3 endPosition, glm::vec3 startRotation, glm::vec3 endRotation,
 		glm::vec3 startScale, glm::vec3 endScale, float duration);

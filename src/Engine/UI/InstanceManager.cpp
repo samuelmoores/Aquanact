@@ -203,6 +203,7 @@ namespace
 			if (!machine.AddState(state.name, std::move(animationName), state.blocksMovement, state.blocksInput,
 				state.useAnimationSequence, std::move(animationSequence), waitForCompletion, state.loop))
 				continue;
+			machine.SetStateCategory(machine.States().size() - 1, state.category, state.categoryOrder);
 			if (!state.transformAnimationName.empty())
 				machine.SetStateTransform(machine.States().size() - 1, state.transformAnimationName);
 			else

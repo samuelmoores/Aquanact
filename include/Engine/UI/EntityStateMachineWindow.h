@@ -50,6 +50,13 @@ struct EntityStateMachineUiState
 	char transitionFilterFromState[64] = "";
 	char transitionFilterToState[64] = "";
 	std::map<std::string, bool> visibleStateTransitions;
+	std::map<std::string, bool> expandedStateCategories;
+	std::map<std::string, int> stateCategories;
+	char newStateCategory[64] = "";
+	bool addStateCategoryPopup = false;
+	char editingStateCategory[64] = "";
+	char stateCategoryEditName[64] = "";
+	bool editStateCategoryPopup = false;
 	bool showIncomingTransitions = true;
 	bool showOutgoingTransitions = true;
 	float transitionBlendSeconds = 0.25f;
