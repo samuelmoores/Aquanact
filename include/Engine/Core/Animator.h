@@ -57,6 +57,9 @@ public:
 	int BaseClipIndex() const { return m_currentClip; }
 	int PartitionClipIndex() const { return m_partitionClip; }
 	bool BaseLooping() const { return m_looping; }
+	bool PartitionLooping() const { return m_partitionLooping; }
+	const std::string& PartitionBoneName() const { return m_partitionBoneName; }
+	bool PartitionBelow() const { return m_partitionBelow; }
 	float BaseTimeTicks() const;
 	float PartitionTimeTicks() const;
 	float CurrentTimeTicks() const;

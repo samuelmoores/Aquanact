@@ -154,7 +154,7 @@ void InstanceManager::DrawComponentPreview()
 	for (std::size_t index = 0; index < components.size(); ++index)
 	{
 		Component* component = components[index];
-		if (!component || dynamic_cast<EntityStateMachine*>(component)) continue;
+		if (!component) continue;
 		if (index > 0) ImGui::Separator();
 		ImGui::PushID(component);
 		const std::string popupId = "Remove Instance Component##Confirm_"
@@ -167,7 +167,7 @@ void InstanceManager::DrawComponentPreview()
 			m_componentPreview->RemoveComponent(component);
 			m_componentTypes.clear();
 			for (Component* remaining : m_componentPreview->Components())
-				if (remaining && !dynamic_cast<EntityStateMachine*>(remaining)) m_componentTypes.push_back(remaining->Name());
+				if (remaining) m_componentTypes.push_back(remaining->Name());
 			ImGui::PopID();
 			break;
 		}
@@ -210,8 +210,6 @@ namespace
 					state.transformStartPosition, state.transformEndPosition, state.transformStartRotation,
 					state.transformEndRotation, state.transformStartScale, state.transformEndScale,
 					state.transformDuration);
-			for (const EntityStateMachine::SoundEvent& event : state.soundEvents)
-				machine.AddStateSoundEvent(state.name, event);
 		}
 		machine.SetInitialState(definition.entityStateMachineInitialState);
 		for (const EntityStateMachine::Transition& transition : definition.entityStateMachineTransitions)
@@ -307,26 +305,29 @@ void BeginInstanceEdit(
 
 bool InstanceManager::OpenStateMachinePreview(const InstanceDefinition& definition)
 {
-	if (definition.componentTypes.end() == std::find(definition.componentTypes.begin(), definition.componentTypes.end(), "EntityStateMachine"))
+	const bool loadAnimations = std::find(definition.componentTypes.begin(),
+		definition.componentTypes.end(), "Animations") != definition.componentTypes.end();
+	auto preview = definition.modelPath.empty()
+		? std::make_unique<Entity>(definition.name, false)
+		: std::make_unique<Entity>(definition.modelPath.c_str(), false, loadAnimations);
+	if (!preview->GetMesh() && !definition.modelPath.empty())
 		return false;
-	m_stateMachinePreview = std::make_unique<Entity>(definition.modelPath.c_str(), false);
-	if (!m_stateMachinePreview->GetMesh())
-	{
-		m_stateMachinePreview.reset();
-		return false;
-	}
-	m_stateMachinePreview->SetName(definition.name + " State Machine Preview");
+	preview->SetName(definition.name + " State Machine Preview");
 	for (const std::string& componentType : definition.componentTypes)
 	{
-		if (componentType == "EntityStateMachine"
-			|| m_stateMachinePreview->GetComponentByName(componentType))
+		if (preview->GetComponentByName(componentType))
 			continue;
 		if (std::unique_ptr<Component> component = ComponentFactory::Instance().Create(
-			componentType, *m_stateMachinePreview))
-			m_stateMachinePreview->AddComponent(std::move(component));
+			componentType, *preview))
+			preview->AddComponent(std::move(component));
 	}
-	m_stateMachinePreview->AddComponent<EntityStateMachine>(m_stateMachinePreview->GetMesh());
-	ApplyStateMachineConfiguration(*m_stateMachinePreview->GetEntityState(), definition);
+	if (Sounds* sounds = preview->GetComponent<Sounds>())
+		for (const auto& [state, events] : definition.soundEvents)
+			for (const auto& event : events)
+				sounds->Add(state, event);
+	if (auto* machine = preview->GetEntityState())
+		ApplyStateMachineConfiguration(*machine, definition);
+	m_stateMachinePreview = std::move(preview);
 	m_stateMachinePreviewName = definition.name;
 	return true;
 }
@@ -336,13 +337,17 @@ void InstanceManager::SyncStateMachineConfiguration()
 	if (!m_stateMachinePreview || m_stateMachinePreviewName.empty())
 		return;
 	InstanceDefinition* definition = Root::Current().Spawns().FindDefinition(m_stateMachinePreviewName);
-	if (!definition || !m_stateMachinePreview->GetEntityState())
+	if (!definition)
 		return;
-	const EntityStateMachine& machine = *m_stateMachinePreview->GetEntityState();
-	definition->hasEntityStateMachineConfiguration = true;
-	definition->entityStateMachineInitialState = machine.InitialState();
-	definition->entityStateMachineStates = machine.States();
-	definition->entityStateMachineTransitions = machine.Transitions();
+	if (const Sounds* sounds = m_stateMachinePreview->GetComponent<Sounds>())
+		definition->soundEvents = sounds->Events();
+	if (const EntityStateMachine* machine = m_stateMachinePreview->GetEntityState())
+	{
+		definition->hasEntityStateMachineConfiguration = true;
+		definition->entityStateMachineInitialState = machine->InitialState();
+		definition->entityStateMachineStates = machine->States();
+		definition->entityStateMachineTransitions = machine->Transitions();
+	}
 }
 
 EntityStateMachine* InstanceManager::StateMachinePreview() const
@@ -542,6 +547,8 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 					definition.hasEntityStateMachineConfiguration = previous->hasEntityStateMachineConfiguration;
 					definition.entityStateMachineInitialState = previous->entityStateMachineInitialState;
 					definition.entityStateMachineStates = previous->entityStateMachineStates;
+					if (std::find(definition.componentTypes.begin(), definition.componentTypes.end(), "Sounds") != definition.componentTypes.end())
+						definition.soundEvents = previous->soundEvents;
 					definition.entityStateMachineTransitions = previous->entityStateMachineTransitions;
 					definition.triggerRadius = m_triggerRadius;
 					definition.triggerPositionOffset = m_triggerPositionOffset;
@@ -556,6 +563,13 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 			{
 				if (!previousName.empty() && previousName != m_entityName)
 					Root::Current().Spawns().DeleteInstance(previousName);
+				if (m_stateMachinePreview
+					&& (m_stateMachinePreviewName == previousName || m_stateMachinePreviewName == m_entityName))
+				{
+					m_stateMachinePreview.reset();
+					m_stateMachinePreviewName.clear();
+					result.closeStateMachine = true;
+				}
 				m_editingDefinitionName.clear();
 				std::snprintf(m_statusMessage, sizeof(m_statusMessage), "Created %s.", m_entityName);
 			}
@@ -578,6 +592,13 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 				result.openStateMachine = true;
 			ImGui::SameLine();
 		}
+		if (std::find(entry.second.componentTypes.begin(), entry.second.componentTypes.end(), "Animations") != entry.second.componentTypes.end()
+			|| std::find(entry.second.componentTypes.begin(), entry.second.componentTypes.end(), "Sounds") != entry.second.componentTypes.end())
+		{
+			if (ImGui::SmallButton("Media") && m_stateMachinePreviewName != entry.first)
+				OpenStateMachinePreview(entry.second);
+			ImGui::SameLine();
+		}
 		if (ImGui::SmallButton("Edit"))
 			BeginInstanceEdit(entry.second, m_models, m_selectedModel, m_entityName, sizeof(m_entityName),
 				m_attachToEntityName, m_componentTypes, m_blocksCollision, m_ignoreCameraCollision,
@@ -597,6 +618,30 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 			Root::Current().Spawns().DeleteInstance(entry.first);
 			ImGui::PopID();
 			break;
+		}
+		if (m_stateMachinePreviewName == entry.first)
+		{
+			if (m_stateMachinePreview)
+			{
+				if (auto* animations = m_stateMachinePreview->GetComponent<Animations>())
+				{
+					auto* machine = m_stateMachinePreview->GetEntityState();
+					Animator* animator = machine ? machine->GetEditorPreviewAnimator() : animations->PreviewAnimator();
+					if (animator)
+						animator->Update(ImGui::GetIO().DeltaTime);
+				}
+				ImGui::Indent();
+				const bool changed = m_entityWindow.DrawEntityMedia(*m_stateMachinePreview);
+				ImGui::Unindent();
+				if (changed)
+				{
+					SyncStateMachineConfiguration();
+					ProjectManager& projects = Root::Current().Projects();
+					const auto projectPath = projects.CurrentProjectPath();
+					if (!projectPath.empty())
+						projects.SaveProject(projectPath, scenes);
+				}
+			}
 		}
 		ImGui::PopID();
 	}

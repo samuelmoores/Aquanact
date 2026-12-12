@@ -191,6 +191,7 @@ void Controller::MoveWithCollisions(Entity& owner, const glm::vec3& desiredMovem
 			resolvedMovement += remainingMovement;
 			break;
 		}
+		owner.RecordPhysicsEvent(Entity::PhysicsEvent::Collide, hitEntity);
 
 		// The character remains kinematic for reliable slope and jump control,
 		// but contact with a dynamic body transfers momentum using a normal

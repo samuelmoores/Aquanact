@@ -30,17 +30,9 @@ namespace
 	bool g_openLoadProjectPopup = false;
 	std::filesystem::path g_selectedProjectPath;
 	char g_projectPathInput[1024] = {};
-	char g_projectDirectoryInput[1024] = {};
 	std::filesystem::path g_projectExplorerDirectory;
-	std::filesystem::path g_projectExplorerSelectedDirectory;
-	std::string g_projectDirectoryError;
-	std::filesystem::path g_startupProjectDeleteDirectory;
-	std::filesystem::path g_startupSelectedProjectFile;
-	bool g_showStartupNewProjectForm = false;
-	bool g_confirmStartupProjectDelete = false;
 	bool g_startupProjectPreferenceApplied = false;
 	bool IsValidProjectPath(const std::filesystem::path& path);
-	bool IsValidProjectDirectory(const std::filesystem::path& path);
 
 	std::string UniqueEmptyEntityName(const Scene& scene)
 	{
@@ -64,11 +56,6 @@ namespace
 		return Root::Current().FileSystemRef().ExecutableDirectory() / "aquanact_last_project.txt";
 	}
 
-	std::filesystem::path ProjectsDirectoryPreferencePath()
-	{
-		return Root::Current().FileSystemRef().ExecutableDirectory() / "aquanact_projects_directory.txt";
-	}
-
 	std::filesystem::path LoadSavedProjectPath()
 	{
 		std::string savedPath = Root::Current().FileSystemRef().ReadTextFile(ProjectPreferencePath());
@@ -88,18 +75,6 @@ namespace
 		}
 	}
 
-	std::filesystem::path LoadSavedProjectsDirectory()
-	{
-		std::string savedPath = Root::Current().FileSystemRef().ReadTextFile(ProjectsDirectoryPreferencePath());
-		while (!savedPath.empty() && (savedPath.back() == '\r' || savedPath.back() == '\n'))
-		{
-			savedPath.pop_back();
-		}
-		const std::filesystem::path path(savedPath);
-		return IsValidProjectDirectory(path) ? std::filesystem::absolute(path).lexically_normal()
-			: std::filesystem::path{};
-	}
-
 	void SetProjectPathInput(const std::filesystem::path& path)
 	{
 		const std::string text = path.string();
@@ -115,46 +90,6 @@ namespace
 			std::filesystem::is_regular_file(path, error);
 	}
 
-	void SetProjectDirectoryInput(const std::filesystem::path& path)
-	{
-		const std::string text = path.string();
-		std::strncpy(g_projectDirectoryInput, text.c_str(), sizeof(g_projectDirectoryInput) - 1);
-		g_projectDirectoryInput[sizeof(g_projectDirectoryInput) - 1] = '\0';
-	}
-
-	bool IsValidProjectDirectory(const std::filesystem::path& path)
-	{
-		std::error_code error;
-		return !path.empty() && std::filesystem::is_directory(path, error);
-	}
-
-	bool SetProjectExplorerDirectory(const std::filesystem::path& path, bool createIfMissing)
-	{
-		std::error_code error;
-		if (createIfMissing && !path.empty())
-		{
-			std::filesystem::create_directories(path, error);
-			if (error)
-			{
-				return false;
-			}
-		}
-		if (!IsValidProjectDirectory(path))
-		{
-			return false;
-		}
-		const std::filesystem::path absolutePath = std::filesystem::absolute(path, error);
-		if (error)
-		{
-			return false;
-		}
-		g_projectExplorerDirectory = absolutePath.lexically_normal();
-		g_projectExplorerSelectedDirectory.clear();
-		SetProjectDirectoryInput(g_projectExplorerDirectory);
-		Root::Current().FileSystemRef().WriteTextFile(
-			ProjectsDirectoryPreferencePath(), g_projectExplorerDirectory.string() + "\n");
-		return true;
-	}
 }
 
 std::filesystem::path EngineMenuBar::DrawStartupProjectWindow(const EngineGuiFrameContext& context) const
@@ -170,23 +105,10 @@ std::filesystem::path EngineMenuBar::DrawStartupProjectWindow(const EngineGuiFra
 	if (!g_startupProjectPreferenceApplied)
 	{
 		g_startupProjectPreferenceApplied = true;
-		g_projectExplorerDirectory = LoadSavedProjectsDirectory();
-		if (g_projectExplorerDirectory.empty())
-		{
-		#ifdef _WIN32
-			g_projectExplorerDirectory = std::filesystem::path("C:/projects");
-		#else
-			g_projectExplorerDirectory = projectManager.ProjectsRoot();
-		#endif
-		}
-		if (!IsValidProjectDirectory(g_projectExplorerDirectory))
-		{
-			std::error_code createError;
-			std::filesystem::create_directories(g_projectExplorerDirectory, createError);
-		}
-		SetProjectDirectoryInput(g_projectExplorerDirectory);
+		g_projectExplorerDirectory = projectManager.ProjectsRoot();
+		std::error_code createError;
+		std::filesystem::create_directories(g_projectExplorerDirectory, createError);
 		g_selectedProjectPath.clear();
-		g_startupSelectedProjectFile.clear();
 	}
 
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -195,35 +117,12 @@ std::filesystem::path EngineMenuBar::DrawStartupProjectWindow(const EngineGuiFra
 		ImVec2(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y),
 		IM_COL32(5, 5, 7, 255));
 	ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSize(ImVec2(620.0f, 520.0f), ImGuiCond_Always);
+	ImGui::SetNextWindowSize(ImVec2(620.0f, 400.0f), ImGuiCond_Always);
 	ImGui::Begin("Projects", nullptr,
 		ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
-	ImGui::TextUnformatted("Project directory");
-	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputText("##ProjectsDirectory", g_projectDirectoryInput, sizeof(g_projectDirectoryInput));
-	if (ImGui::Button("Use Directory"))
-	{
-		if (!SetProjectExplorerDirectory(std::filesystem::path(g_projectDirectoryInput), false))
-			g_projectDirectoryError = "Choose an existing directory, or use Create & Use.";
-		else
-			g_projectDirectoryError.clear();
-	}
-	ImGui::SameLine();
-	if (ImGui::Button("Create & Use"))
-	{
-		if (!SetProjectExplorerDirectory(std::filesystem::path(g_projectDirectoryInput), true))
-			g_projectDirectoryError = "Could not create or use that directory.";
-		else
-			g_projectDirectoryError.clear();
-	}
-	if (!g_projectDirectoryError.empty())
-		ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.25f, 1.0f), "%s", g_projectDirectoryError.c_str());
-	else
-		ImGui::TextDisabled("Enter a full path. This location stores and lists your projects.");
-	ImGui::Separator();
 	std::vector<std::pair<std::filesystem::path, std::filesystem::path>> projectFolders;
 	std::error_code error;
-	if (IsValidProjectDirectory(g_projectExplorerDirectory))
+	if (std::filesystem::is_directory(g_projectExplorerDirectory, error))
 	{
 		const auto end = std::filesystem::directory_iterator();
 		for (std::filesystem::directory_iterator it(
@@ -266,8 +165,8 @@ std::filesystem::path EngineMenuBar::DrawStartupProjectWindow(const EngineGuiFra
 		return left.first.filename().string() < right.first.filename().string();
 	});
 
-	ImGui::Text("Projects in: %s", g_projectExplorerDirectory.string().c_str());
-	ImGui::BeginChild("StartupProjectFileList", ImVec2(0.0f, 300.0f), true);
+	ImGui::TextWrapped("Projects in: %s", g_projectExplorerDirectory.string().c_str());
+	ImGui::BeginChild("StartupProjectFileList", ImVec2(0.0f, 220.0f), true);
 	if (projectFolders.empty())
 	{
 		ImGui::TextDisabled("No project folders containing a .aqua file were found.");
@@ -276,94 +175,19 @@ std::filesystem::path EngineMenuBar::DrawStartupProjectWindow(const EngineGuiFra
 	{
 		for (const auto& project : projectFolders)
 		{
-			const auto& folder = project.first;
-			ImGui::PushID(folder.generic_string().c_str());
-			if (ImGui::Selectable(folder.filename().string().c_str(), g_startupSelectedProjectFile == project.second))
+			ImGui::PushID(project.second.generic_string().c_str());
+			ImGui::TextUnformatted(project.first.filename().string().c_str());
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Open") && IsValidProjectPath(project.second))
 			{
-				g_startupProjectDeleteDirectory = folder;
-				g_startupSelectedProjectFile = project.second;
+				projectToOpen = project.second;
 				g_selectedProjectPath = project.second;
-				SetProjectPathInput(project.second);
+				SaveProjectPath(projectToOpen);
 			}
 			ImGui::PopID();
 		}
 	}
 	ImGui::EndChild();
-	const bool hasSelection = !g_startupProjectDeleteDirectory.empty() &&
-		!g_startupSelectedProjectFile.empty();
-	if (hasSelection)
-	{
-		if (ImGui::Button("Open Project") && IsValidProjectPath(g_startupSelectedProjectFile))
-		{
-			projectToOpen = g_startupSelectedProjectFile;
-			SaveProjectPath(projectToOpen);
-		}
-		ImGui::SameLine();
-		if (ImGui::Button(g_confirmStartupProjectDelete ? "Confirm Delete" : "Delete Project"))
-		{
-			if (!g_confirmStartupProjectDelete)
-			{
-				g_confirmStartupProjectDelete = true;
-			}
-			else
-			{
-				std::error_code deleteError;
-				std::filesystem::remove_all(g_startupProjectDeleteDirectory, deleteError);
-				if (!deleteError)
-				{
-					g_startupProjectDeleteDirectory.clear();
-					g_startupSelectedProjectFile.clear();
-					g_selectedProjectPath.clear();
-					g_projectPathInput[0] = '\0';
-					g_confirmStartupProjectDelete = false;
-				}
-			}
-		}
-		if (g_confirmStartupProjectDelete)
-		{
-			ImGui::SameLine();
-			if (ImGui::SmallButton("Cancel"))
-			{
-				g_confirmStartupProjectDelete = false;
-			}
-			ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.25f, 1.0f), "Delete this project folder and all its files?");
-		}
-	}
-	if (!g_showStartupNewProjectForm)
-	{
-		if (ImGui::Button("New Project"))
-		{
-			std::strncpy(g_newProjectName, "NewProject", sizeof(g_newProjectName));
-			g_newProjectName[sizeof(g_newProjectName) - 1] = '\0';
-			g_showStartupNewProjectForm = true;
-		}
-	}
-	else
-	{
-		ImGui::Separator();
-		ImGui::TextUnformatted("New project name");
-		const bool submitted = ImGui::InputText("##StartupNewProjectName", g_newProjectName,
-			sizeof(g_newProjectName), ImGuiInputTextFlags_EnterReturnsTrue);
-		const std::string name(g_newProjectName);
-		const bool validName = !name.empty() && name.find_first_of("\\/:*?\"<>|") == std::string::npos;
-		const std::filesystem::path projectPath = g_projectExplorerDirectory / name / "project.aqua";
-		const bool canCreate = validName && !std::filesystem::exists(projectPath);
-		bool createPressed = false;
-		if (!canCreate) ImGui::BeginDisabled();
-		createPressed = ImGui::Button("Create");
-		if ((submitted || createPressed) && canCreate &&
-			projectManager.CreateNewProject(projectPath, sceneManager))
-		{
-			g_showStartupNewProjectForm = false;
-			g_startupProjectDeleteDirectory = projectPath.parent_path();
-			g_startupSelectedProjectFile = projectPath;
-			g_selectedProjectPath = projectPath;
-			SetProjectPathInput(projectPath);
-		}
-		if (!canCreate) ImGui::EndDisabled();
-		ImGui::SameLine();
-		if (ImGui::Button("Cancel")) g_showStartupNewProjectForm = false;
-	}
 	ImGui::End();
 	return projectToOpen;
 }
@@ -529,9 +353,7 @@ bool EngineMenuBar::DrawNewProjectDialog(
 		std::string name(g_newProjectName);
 		const bool validName = !name.empty() &&
 			name.find_first_of("\\/:*?\"<>|") == std::string::npos;
-		const std::filesystem::path projectDirectory = IsValidProjectDirectory(g_projectExplorerDirectory)
-			? g_projectExplorerDirectory
-			: projectManager.ProjectsRoot();
+		const std::filesystem::path projectDirectory = projectManager.ProjectsRoot();
 		const std::filesystem::path projectPath = projectDirectory / name / "project.aqua";
 		ImGui::Text("Location: %s", projectDirectory.string().c_str());
 		const bool alreadyExists = validName && std::filesystem::exists(projectPath);

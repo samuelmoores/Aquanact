@@ -1,6 +1,7 @@
 #include "Engine/Core/ProjectStateSerializer.h"
 #include "Engine/Core/BootLog.h"
 #include "Engine/Core/TriggerSphere.h"
+#include "Engine/Core/Pickup.h"
 #include "Engine/Core/ProjectStateFormat.h"
 
 #include "Engine/Core/EntityStateMachine.h"
@@ -435,19 +436,6 @@ namespace ProjectStateSerializer {
 							+ ";" + ProjectStateFormat::EscapeField(state.partitionBoneName)
 							+ ";" + std::to_string(state.partitionBelow ? 1 : 0);
 					}
-					contents += ";soundevents2";
-					for (const auto& state : animator->States())
-					{
-						contents += ";" + std::to_string(state.soundEvents.size());
-						for (const auto& event : state.soundEvents)
-						{
-							contents += ";" + ProjectStateFormat::EscapeField(event.soundName);
-							contents += ";" + std::to_string(event.frame);
-							contents += ";" + std::to_string(event.volume);
-							contents += ";" + std::to_string(event.randomSample ? 1 : 0);
-						}
-					}
-
 					contents += ";" + std::to_string(animator->Transitions().size());
 					for (const auto& transition : animator->Transitions())
 					{
@@ -473,6 +461,31 @@ namespace ProjectStateSerializer {
 						contents += ";" + std::to_string(static_cast<int>(condition.comparator));
 						appendOperand(condition.right);
 					}
+					}
+					if (animator->States().empty() && animator->Transitions().empty())
+						contents += ";keepempty";
+					contents += ";separatemedia\n";
+				}
+				else if (dynamic_cast<const Animations*>(component))
+				{
+					AppendComponentLine(contents, projectPath, object, "gamecomponent");
+					contents += ";Animations\n";
+				}
+				else if (const Sounds* sounds = dynamic_cast<const Sounds*>(component))
+				{
+					AppendComponentLine(contents, projectPath, object, "gamecomponent");
+					contents += ";Sounds;" + std::to_string(sounds->Events().size());
+					for (const auto& [state, events] : sounds->Events())
+					{
+						contents += ";" + ProjectStateFormat::EscapeField(state)
+							+ ";" + std::to_string(events.size());
+						for (const auto& event : events)
+						{
+							contents += ";" + ProjectStateFormat::EscapeField(event.soundName)
+								+ ";" + std::to_string(event.frame)
+								+ ";" + std::to_string(event.volume)
+								+ ";" + std::to_string(event.randomSample ? 1 : 0);
+						}
 					}
 					contents += "\n";
 				}
@@ -507,6 +520,18 @@ namespace ProjectStateSerializer {
 					contents += ";" + std::to_string(characterEditor->ShowCameraDebugSphere() ? 1 : 0);
 					contents += ";" + std::to_string(characterEditor->PreviewEnabled() ? 1 : 0) + "\n";
 				}
+				else if (const Pickup* pickup = dynamic_cast<const Pickup*>(component))
+				{
+					AppendComponentLine(contents, projectPath, object, "gamecomponent");
+					contents += ";Pickup;" + std::to_string(pickup->Enabled() ? 1 : 0);
+					contents += ";socket;" + ProjectStateFormat::EscapeField(pickup->AttachmentSocketName());
+					contents += ";offset;" + std::to_string(pickup->AttachmentPositionOffset().x);
+					contents += ";" + std::to_string(pickup->AttachmentPositionOffset().y);
+					contents += ";" + std::to_string(pickup->AttachmentPositionOffset().z);
+					contents += ";rotation;" + std::to_string(pickup->AttachmentRotationOffset().x);
+					contents += ";" + std::to_string(pickup->AttachmentRotationOffset().y);
+					contents += ";" + std::to_string(pickup->AttachmentRotationOffset().z) + "\n";
+				}
 				else if (const TriggerSphere* trigger = dynamic_cast<const TriggerSphere*>(component))
 				{
 					AppendComponentLine(contents, projectPath, object, "gamecomponent");
@@ -520,7 +545,11 @@ namespace ProjectStateSerializer {
 					contents += ";" + std::to_string(trigger->PositionOffset().y);
 					contents += ";" + std::to_string(trigger->PositionOffset().z);
 					contents += ";promptwidget;" + ProjectStateFormat::EscapeField(trigger->PromptWidgetName());
-					contents += ";triggermode;" + std::to_string(static_cast<int>(trigger->Mode()));
+					int triggerModes = 0;
+					for (TriggerSphereMode mode : trigger->Modes())
+						triggerModes |= 1 << static_cast<int>(mode);
+					contents += ";triggermodes;" + std::to_string(triggerModes);
+					contents += ";triggerattachsocket;" + ProjectStateFormat::EscapeField(trigger->AttachSocketName());
 					contents += ";triggerfilter;" + std::to_string(trigger->TriggeringActorFilterEnabled() ? 1 : 0);
 					for (const std::string& actorName : trigger->TriggeringActorNames())
 						contents += ";triggeractor;" + ProjectStateFormat::EscapeField(actorName);
@@ -1317,11 +1346,31 @@ namespace ProjectStateSerializer {
 									component.triggerPromptWidgetName = ProjectStateFormat::UnescapeField(fields[marker + 1]);
 									break;
 								}
+							bool hasTriggerModes = false;
 							for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
-								if (fields[marker] == "triggermode")
+								if (fields[marker] == "triggermodes")
 								{
-									try { component.triggerMode = std::clamp(std::stoi(fields[marker + 1]), 0, 1); }
-									catch (...) { component.triggerMode = 0; }
+									try { component.triggerModes = std::max(0, std::stoi(fields[marker + 1])); }
+									catch (...) { component.triggerModes = 0; }
+									hasTriggerModes = true;
+									break;
+								}
+							if (!hasTriggerModes)
+								for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
+									if (fields[marker] == "triggermode")
+									{
+										try
+										{
+											const int legacyMode = std::clamp(std::stoi(fields[marker + 1]), 0, 2);
+											component.triggerModes = 1 << legacyMode;
+										}
+										catch (...) { component.triggerModes = 1; }
+										break;
+									}
+							for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
+								if (fields[marker] == "triggerattachsocket")
+								{
+									component.triggerAttachSocketName = ProjectStateFormat::UnescapeField(fields[marker + 1]);
 									break;
 								}
 				for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
@@ -1333,6 +1382,25 @@ namespace ProjectStateSerializer {
 							ProjectStateFormat::UnescapeField(fields[marker + 1]));
 				}
 						}
+						else if (component.componentClassName == "Sounds")
+						{
+							std::size_t index = componentLayout.dataIndex + 1;
+							const auto stateCount = std::stoul(fields.at(index++));
+							for (std::size_t i = 0; i < stateCount; ++i)
+							{
+								const std::string state = ProjectStateFormat::UnescapeField(fields.at(index++));
+								const auto eventCount = std::stoul(fields.at(index++));
+								for (std::size_t j = 0; j < eventCount; ++j)
+								{
+									PendingComponent::EntityStateData::SoundEventData event;
+									event.soundName = ProjectStateFormat::UnescapeField(fields.at(index++));
+									event.frame = std::stof(fields.at(index++));
+									event.volume = std::stof(fields.at(index++));
+									event.randomSample = fields.at(index++) == "1";
+									component.soundEvents.emplace_back(state, std::move(event));
+								}
+							}
+						}
 						else if (component.componentClassName == "Hitbox")
 						{
 							if (fields.size() > componentLayout.dataIndex + 1) component.hitboxShape = std::stoi(fields[componentLayout.dataIndex + 1]);
@@ -1342,6 +1410,22 @@ namespace ProjectStateSerializer {
 							if (fields.size() > componentLayout.dataIndex + 5) component.hitboxDamage = std::stof(fields[componentLayout.dataIndex + 5]);
 							if (fields.size() > componentLayout.dataIndex + 6) component.hitboxActiveStart = std::stof(fields[componentLayout.dataIndex + 6]);
 							if (fields.size() > componentLayout.dataIndex + 7) component.hitboxActiveEnd = std::stof(fields[componentLayout.dataIndex + 7]);
+						}
+						else if (component.componentClassName == "Pickup")
+						{
+							if (fields.size() > componentLayout.dataIndex + 1)
+								component.pickupEnabled = fields[componentLayout.dataIndex + 1] == "1";
+							for (std::size_t marker = componentLayout.dataIndex + 2; marker + 1 < fields.size(); ++marker)
+							{
+								if (fields[marker] == "socket")
+									component.pickupSocketName = ProjectStateFormat::UnescapeField(fields[marker + 1]);
+								else if (fields[marker] == "offset" && marker + 3 < fields.size())
+									component.pickupPositionOffset = glm::vec3(std::stof(fields[marker + 1]),
+										std::stof(fields[marker + 2]), std::stof(fields[marker + 3]));
+								else if (fields[marker] == "rotation" && marker + 3 < fields.size())
+									component.pickupRotationOffset = glm::vec3(std::stof(fields[marker + 1]),
+										std::stof(fields[marker + 2]), std::stof(fields[marker + 3]));
+							}
 						}
 						else if (component.componentClassName == "Health")
 						{
@@ -1433,6 +1517,11 @@ namespace ProjectStateSerializer {
 
 						component.entityStateStates = std::move(parsed.states);
 						component.entityStateTransitions = std::move(parsed.transitions);
+						for (std::size_t i = parsed.nextIndex; i < fields.size(); ++i)
+						{
+							if (fields[i] == "keepempty") component.keepEmptyEntityStateMachine = true;
+							if (fields[i] == "separatemedia") component.hasSeparateMedia = true;
+						}
 						pendingComponents.push_back(std::move(component));
 						continue;
 					}
@@ -1581,6 +1670,68 @@ namespace ProjectStateSerializer {
 				}
 				for (std::size_t marker = 0; marker + 2 < fields.size(); ++marker)
 				{
+					if (fields[marker] == "skeletalsockets" || fields[marker] == "skeletalsocketsv2"
+						|| fields[marker] == "skeletalsocketsv3")
+					{
+						try
+						{
+							const std::size_t savedCount = std::stoul(fields[marker + 1]);
+							const std::size_t availableFields = fields.size() - marker - 2;
+							const bool hasWorldAndLocalOffsets = fields[marker] == "skeletalsocketsv2" || fields[marker] == "skeletalsocketsv3";
+							const bool hasRotationGizmo = fields[marker] == "skeletalsocketsv3";
+							const std::size_t stride = hasRotationGizmo ? 19 : hasWorldAndLocalOffsets ? 18
+								: savedCount > 0 && availableFields >= savedCount * 12 ? 12
+								: savedCount > 0 && availableFields >= savedCount * 10 ? 10 : 9;
+							const std::size_t count = std::min<std::size_t>(savedCount, availableFields / stride);
+							for (std::size_t index = 0; index < count; ++index)
+							{
+								const std::size_t offset = marker + 2 + index * stride;
+								ProjectStateData::PendingLevel::PendingObject::SkeletalSocketData socket;
+								socket.name = ProjectStateFormat::UnescapeField(fields[offset]);
+								socket.boneName = ProjectStateFormat::UnescapeField(fields[offset + 1]);
+								const glm::vec3 legacyPosition(std::stof(fields[offset + 2]), std::stof(fields[offset + 3]), std::stof(fields[offset + 4]));
+								const glm::vec3 legacyRotation(std::stof(fields[offset + 5]), std::stof(fields[offset + 6]), std::stof(fields[offset + 7]));
+								if (stride == 18)
+								{
+									socket.localPosition = legacyPosition;
+									socket.localRotation = legacyRotation;
+									socket.worldPosition = glm::vec3(std::stof(fields[offset + 8]), std::stof(fields[offset + 9]), std::stof(fields[offset + 10]));
+									socket.worldRotation = glm::vec3(std::stof(fields[offset + 11]), std::stof(fields[offset + 12]), std::stof(fields[offset + 13]));
+									socket.previewAssetPath = ProjectStateFormat::UnescapeField(fields[offset + 14]);
+									socket.previewPickupEntityId = static_cast<unsigned int>(std::stoul(fields[offset + 15]));
+									socket.gizmoEnabled = std::stoi(fields[offset + 16]) != 0;
+									socket.worldSpace = std::stoi(fields[offset + 17]) != 0;
+									if (stride == 19)
+										socket.rotationGizmoEnabled = std::stoi(fields[offset + 18]) != 0;
+								}
+								else
+								{
+									socket.previewAssetPath = ProjectStateFormat::UnescapeField(fields[offset + 8]);
+									if (stride == 10)
+										socket.previewPickupEntityId = static_cast<unsigned int>(std::stoul(fields[offset + 9]));
+									if (stride == 12)
+									{
+										socket.previewPickupEntityId = static_cast<unsigned int>(std::stoul(fields[offset + 9]));
+										socket.gizmoEnabled = std::stoi(fields[offset + 10]) != 0;
+										socket.worldSpace = std::stoi(fields[offset + 11]) != 0;
+									}
+									if (socket.worldSpace)
+									{
+										socket.worldPosition = legacyPosition;
+										socket.worldRotation = legacyRotation;
+									}
+									else
+									{
+										socket.localPosition = legacyPosition;
+										socket.localRotation = legacyRotation;
+									}
+								}
+								object.skeletalSockets.push_back(std::move(socket));
+							}
+						}
+						catch (...) { object.skeletalSockets.clear(); }
+						continue;
+					}
 					if (fields[marker] == "submeshcomponent")
 					{
 						try

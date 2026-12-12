@@ -5,14 +5,12 @@
 
 void TriggerSphereBallFbx::OnEntityEnter(Entity& triggerOwner, Entity& enteringEntity)
 {
-	(void)triggerOwner;
 	if (PlayerController* player = enteringEntity.GetComponent<PlayerController>())
-		player->SetBallInRange(true);
+		player->SetPickupInRange(triggerOwner, true);
 }
 
 void TriggerSphereBallFbx::OnEntityExit(Entity& triggerOwner, Entity& leavingEntity)
 {
-	(void)triggerOwner;
 	if (PlayerController* player = leavingEntity.GetComponent<PlayerController>())
-		player->SetBallInRange(false);
+		player->SetPickupInRange(triggerOwner, false);
 }

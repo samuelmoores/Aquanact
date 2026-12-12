@@ -208,35 +208,24 @@ void EngineGUI::DrawBootImage() const
 	const std::vector<std::string> lines = BootLog::RecentLines();
 	if (!lines.empty() && !Root::Current().Debugger().HasProjectLoadData())
 	{
-		const float panelWidth = std::max(0.0f, std::min({ displaySize.x - 48.0f, 760.0f, displaySize.x - 364.0f }));
-		const float panelHeight = 38.0f + static_cast<float>(lines.size()) * 20.0f;
-		const ImVec2 panelMin(24.0f, 24.0f);
+		const float panelWidth = std::max(0.0f, std::min(displaySize.x - 32.0f, 620.0f));
+		const float panelHeight = 34.0f + static_cast<float>(lines.size()) * 17.0f;
+		const ImVec2 panelMin(16.0f, 16.0f);
 		const ImVec2 panelMax(panelMin.x + panelWidth, panelMin.y + panelHeight);
 		drawList->AddRectFilled(panelMin, panelMax, IM_COL32(12, 14, 18, 225), 8.0f);
-		drawList->AddText(ImVec2(panelMin.x + 16.0f, panelMin.y + 10.0f),
-			IM_COL32(110, 205, 255, 255), FitTextToWidth("STARTUP LOG  |  Current activity", panelWidth - 32.0f).c_str());
+		char timerText[32] = {};
+		std::snprintf(timerText, sizeof(timerText), "%.1f s", BootLog::ElapsedMilliseconds() / 1000.0);
+		const float timerFontSize = 12.0f;
+		drawList->AddText(ImGui::GetFont(), timerFontSize,
+			ImVec2(panelMin.x + 12.0f, panelMin.y + 9.0f), IM_COL32(110, 205, 255, 255), timerText);
 		for (std::size_t index = 0; index < lines.size(); ++index)
 		{
-			const float y = panelMin.y + 32.0f + static_cast<float>(index) * 20.0f;
-			const std::string displayLine = FitTextToWidth(BootLog::FormatDisplayLine(lines[index]), panelWidth - 32.0f);
+			const float y = panelMin.y + 28.0f + static_cast<float>(index) * 17.0f;
+			const std::string displayLine = FitTextToWidth(BootLog::FormatDisplayLine(lines[index]), panelWidth - 24.0f);
 			drawList->AddText(ImVec2(panelMin.x + 16.0f, y),
 				IM_COL32(225, 230, 238, 255), displayLine.c_str());
 		}
 	}
-	const float timerWidth = std::max(0.0f, std::min(300.0f, displaySize.x - 48.0f));
-	const ImVec2 timerMin(std::max(24.0f, displaySize.x - timerWidth - 24.0f), 24.0f);
-	const ImVec2 timerMax(timerMin.x + timerWidth, timerMin.y + 72.0f);
-	drawList->AddRectFilled(timerMin, timerMax, IM_COL32(12, 14, 18, 225), 8.0f);
-	drawList->AddRect(timerMin, timerMax, IM_COL32(80, 100, 120, 230), 8.0f);
-	drawList->AddText(ImVec2(timerMin.x + 12.0f, timerMin.y + 7.0f),
-		IM_COL32(110, 205, 255, 255), "BOOT TIMER");
-	char timerText[48] = {};
-	std::snprintf(timerText, sizeof(timerText), "%.2f s", BootLog::ElapsedMilliseconds() / 1000.0);
-	drawList->AddText(ImVec2(timerMin.x + 12.0f, timerMin.y + 27.0f),
-		IM_COL32(225, 230, 238, 255), FitTextToWidth(timerText, timerWidth - 24.0f).c_str());
-	const std::string status = std::string("Status: ") + BootLog::CurrentStage();
-	drawList->AddText(ImVec2(timerMin.x + 12.0f, timerMin.y + 51.0f),
-		IM_COL32(165, 175, 190, 255), FitTextToWidth(status, timerWidth - 24.0f).c_str());
 	Root::Current().Debugger().DrawProjectLoadOverlay();
 }
 

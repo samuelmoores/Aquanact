@@ -121,6 +121,7 @@ namespace {
 		for (const auto& pendingLevel : pendingLevels)
 		{
 			BootLog::PumpDisplay();
+			Root::Current().Debugger().LogProjectLoadStatus("Creating scene '" + pendingLevel.name + "'");
 			BootLog::WriteProfiler("Project boot profiler: creating scene '" + pendingLevel.name + "'");
 			const auto sceneMaterializationStart = std::chrono::steady_clock::now();
 			Root::Current().Debugger().LogTagged("ProjectLoad", "Materializing scene: " + pendingLevel.name);
@@ -211,7 +212,9 @@ namespace {
 				}
 
 				const std::string objectLabel = pendingObject.name.empty()
-					? pendingObject.sourcePath.string() : pendingObject.name;
+					? pendingObject.sourcePath.filename().string() : pendingObject.name;
+				Root::Current().Debugger().LogProjectLoadStatus(
+					"Creating entity '" + objectLabel + "' in scene '" + pendingLevel.name + "'");
 				BootLog::WriteProfiler("Project boot profiler: constructing entity '" + objectLabel + "'");
 				const auto entityConstructionStart = std::chrono::steady_clock::now();
 				Root::Current().Debugger().LogTagged("ProjectLoad", "Creating object from source: " + pendingObject.sourcePath.string() + " in scene: " + pendingLevel.name);
@@ -256,6 +259,22 @@ namespace {
 				object->SetUseBaseMeshCollider(pendingObject.useBaseMeshCollider);
 				object->SetCapsuleRadiusOverride(pendingObject.capsuleRadiusOverride);
 				object->SetSphereRadiusOverride(pendingObject.sphereRadiusOverride);
+				for (const auto& savedSocket : pendingObject.skeletalSockets)
+				{
+					SkeletalMeshSocket socket;
+					socket.name = savedSocket.name;
+					socket.boneName = savedSocket.boneName;
+					socket.localPosition = savedSocket.localPosition;
+					socket.localRotation = savedSocket.localRotation;
+					socket.worldPosition = savedSocket.worldPosition;
+					socket.worldRotation = savedSocket.worldRotation;
+					socket.previewAssetPath = savedSocket.previewAssetPath;
+					socket.previewPickupEntityId = savedSocket.previewPickupEntityId;
+					socket.gizmoEnabled = savedSocket.gizmoEnabled;
+					socket.rotationGizmoEnabled = savedSocket.rotationGizmoEnabled;
+					socket.worldSpace = savedSocket.worldSpace;
+					object->SkeletalSockets().push_back(std::move(socket));
+				}
 				if (pendingObject.isSubmeshComponentEntity)
 					object->SetSubmeshComponentOwner(pendingObject.submeshComponentParentId,
 						pendingObject.submeshComponentIndex);
@@ -496,6 +515,7 @@ bool ProjectManager::SaveProject(const std::filesystem::path& path, const SceneM
 
 bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager& SceneManager)
 {
+	BootLog::StartProjectTimer();
 	Root::Current().Debugger().BeginProjectLoadLog(path);
 	if (!m_fileSystem)
 	{

@@ -6,6 +6,7 @@
 #include "Engine/Core/PathedCamera.h"
 #include "Engine/Core/PhysicsWorld.h"
 #include "Engine/Core/ComponentFactory.h"
+#include "Engine/Core/TriggerSphere.h"
 
 #include <iostream>
 #include <algorithm>
@@ -181,6 +182,19 @@ bool Scene::RemoveObject(Entity* entity)
 	// transform links before destroying the object.
 	for (const auto& candidate : m_entities)
 	{
+		if (candidate && candidate->GetComponent<TriggerSphere>())
+		{
+			for (Component* component : candidate->Components())
+			{
+				if (auto* trigger = dynamic_cast<TriggerSphere*>(component))
+				{
+					if (candidate.get() == entity)
+						trigger->ClearOverlaps(*entity, true);
+					else
+						trigger->ForgetOverlappingActor(*candidate, *entity);
+				}
+			}
+		}
 		if (candidate && candidate->Parent() == entity)
 			candidate->Detach(true);
 	}

@@ -12,7 +12,8 @@ class Entity;
 enum class TriggerSphereMode : int
 {
 	UI = 0,
-	Gameplay = 1
+	Gameplay = 1,
+	Attach = 2
 };
 
 class TriggerSphere : public Component {
@@ -20,6 +21,8 @@ public:
 	const char* Name() const override { return "TriggerSphere"; }
 	void startUp(Entity& owner) override;
 	void Update(Entity& owner, float deltaTime) override;
+	void ClearOverlaps(Entity& owner, bool reportEnd);
+	void ForgetOverlappingActor(Entity& owner, Entity& actor);
 
 	void SetRadius(float radius);
 	float Radius() const { return m_radius; }
@@ -29,8 +32,14 @@ public:
 
 	void SetEnabled(bool enabled) { m_enabled = enabled; }
 	bool Enabled() const { return m_enabled; }
-	TriggerSphereMode Mode() const { return m_mode; }
+	bool HasMode(TriggerSphereMode mode) const;
+	const std::vector<TriggerSphereMode>& Modes() const { return m_modes; }
+	void AddMode(Entity& owner, TriggerSphereMode mode);
+	void RemoveMode(Entity& owner, TriggerSphereMode mode);
+	void SetModes(Entity& owner, std::vector<TriggerSphereMode> modes);
 	void SetMode(Entity& owner, TriggerSphereMode mode);
+	const std::string& AttachSocketName() const { return m_attachSocketName; }
+	void SetAttachSocketName(Entity& owner, std::string socketName);
 	bool Triggered() const { return m_triggered; }
 	const std::string& PromptWidgetName() const { return m_promptWidgetName; }
 	void SetPromptWidgetName(Entity& owner, std::string widgetName);
@@ -53,13 +62,17 @@ public:
 	#undef TRIGGER_SPHERE_BINDABLES
 
 private:
+	void AttachOverlappingActors(Entity& owner);
+	void DetachSocketAttachedActors(Entity& owner);
 	float m_radius = 90.0f;
 	glm::vec3 m_positionOffset{0.0f};
 	bool m_enabled = true;
-	TriggerSphereMode m_mode = TriggerSphereMode::UI;
+	std::vector<TriggerSphereMode> m_modes;
 	bool m_triggered = false;
 	std::string m_promptWidgetName = "interact";
+	std::string m_attachSocketName;
 	bool m_triggeringActorFilterEnabled = false;
 	std::vector<std::string> m_triggeringActorNames;
 	std::unordered_set<Entity*> m_overlapping;
+	std::unordered_set<unsigned int> m_socketAttachedActorIds;
 };

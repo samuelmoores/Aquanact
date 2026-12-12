@@ -50,7 +50,8 @@ namespace
 
 void TriggerSphere::startUp(Entity& owner)
 {
-	(void)owner;
+	ClearOverlaps(owner, false);
+	m_triggered = false;
 }
 
 void TriggerSphere::OnEntityEnter(Entity& triggerOwner, Entity& enteringEntity)
@@ -74,16 +75,38 @@ glm::vec3 TriggerSphere::WorldPosition(Entity& owner) const
 	return owner.WorldCenterPosition() + worldOffset;
 }
 
+void TriggerSphere::ClearOverlaps(Entity& owner, bool reportEnd)
+{
+	for (Entity* actor : m_overlapping)
+	{
+		if (!actor)
+			continue;
+		if (reportEnd)
+			owner.RecordPhysicsEvent(Entity::PhysicsEvent::OverlapEnd, actor);
+		if (HasMode(TriggerSphereMode::UI))
+			SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *actor), false);
+	}
+	DetachSocketAttachedActors(owner);
+	m_overlapping.clear();
+}
+
+void TriggerSphere::ForgetOverlappingActor(Entity& owner, Entity& actor)
+{
+	if (!m_overlapping.erase(&actor))
+		return;
+	owner.RecordPhysicsEvent(Entity::PhysicsEvent::OverlapEnd);
+	if (HasMode(TriggerSphereMode::UI))
+		SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, actor), false);
+	m_socketAttachedActorIds.erase(actor.Id());
+}
+
 void TriggerSphere::Update(Entity& owner, float deltaTime)
 {
 	// A disabled trigger should not retain stale occupants. If it is enabled
 	// again later, entities already inside must be treated as fresh entries.
 	if (!m_enabled)
 	{
-		for (Entity* entity : m_overlapping)
-			if (entity && m_mode == TriggerSphereMode::UI)
-				SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *entity), false);
-		m_overlapping.clear();
+		ClearOverlaps(owner, true);
 		if (m_triggered)
 		{
 			m_triggered = false;
@@ -109,38 +132,49 @@ void TriggerSphere::Update(Entity& owner, float deltaTime)
 	// and each entity can produce at most one enter callback per update.
 	std::unordered_set<Entity*> currentSet(current.begin(), current.end());
 
-	// An entity is entering when it is present now but was absent last update.
-	for (Entity* entity : currentSet)
+	// Gather changes before invoking callbacks, which may despawn occupants.
+	std::vector<Entity*> entering;
+	std::vector<Entity*> leaving;
+	for (Entity* entity : m_overlapping)
+		if (!currentSet.contains(entity))
+			leaving.push_back(entity);
+	for (Entity* entity : current)
+		if (m_overlapping.insert(entity).second)
+			entering.push_back(entity);
+
+	for (Entity* entity : entering)
 	{
 		if (!m_overlapping.contains(entity))
-		{
-			if (m_mode == TriggerSphereMode::UI)
-				SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *entity), true);
-			OnEntityEnter(owner, *entity);
+			continue;
+		owner.RecordPhysicsEvent(Entity::PhysicsEvent::Overlap, entity);
+		if (HasMode(TriggerSphereMode::UI))
+			SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *entity), true);
+		if (HasMode(TriggerSphereMode::Attach)
+			&& entity->AttachToSocket(owner, m_attachSocketName))
+			m_socketAttachedActorIds.insert(entity->Id());
+		OnEntityEnter(owner, *entity);
+		if (m_overlapping.contains(entity))
 			entity->OnTriggerEnter(owner);
-		}
 	}
-	for (Entity* entity : m_overlapping)
+	for (Entity* entity : leaving)
 	{
-		if (!currentSet.contains(entity))
-		{
-			if (m_mode == TriggerSphereMode::UI)
-				SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *entity), false);
-			OnEntityExit(owner, *entity);
+		if (!m_overlapping.contains(entity))
+			continue;
+		owner.RecordPhysicsEvent(Entity::PhysicsEvent::OverlapEnd, entity);
+		if (HasMode(TriggerSphereMode::UI))
+			SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *entity), false);
+		OnEntityExit(owner, *entity);
+		if (m_overlapping.erase(entity))
 			entity->OnTriggerExit(owner);
-		}
 	}
 
-	const bool triggered = !currentSet.empty();
+	const bool triggered = !m_overlapping.empty();
 	if (triggered != m_triggered)
 	{
 		m_triggered = triggered;
 		DispatchBindableValueChanged("Triggered");
 	}
 
-	// Replace the previous frame's occupants so exits are naturally forgotten
-	// and a later re-entry can fire the callback again.
-	m_overlapping = std::move(currentSet);
 	(void)deltaTime;
 }
 
@@ -152,25 +186,94 @@ void TriggerSphere::SetRadius(float radius)
 	}
 }
 
-void TriggerSphere::SetMode(Entity& owner, TriggerSphereMode mode)
+bool TriggerSphere::HasMode(TriggerSphereMode mode) const
 {
-	if (mode != TriggerSphereMode::UI && mode != TriggerSphereMode::Gameplay)
-		mode = TriggerSphereMode::UI;
-	if (mode == m_mode)
+	return std::find(m_modes.begin(), m_modes.end(), mode) != m_modes.end();
+}
+
+void TriggerSphere::AddMode(Entity& owner, TriggerSphereMode mode)
+{
+	if (mode != TriggerSphereMode::UI && mode != TriggerSphereMode::Gameplay
+		&& mode != TriggerSphereMode::Attach)
 		return;
-	if (m_mode == TriggerSphereMode::UI)
-	{
-		for (Entity* actor : m_overlapping)
-			if (actor)
-				SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *actor), false);
-	}
-	m_mode = mode;
-	if (m_mode == TriggerSphereMode::UI)
+	if (HasMode(mode))
+		return;
+	m_modes.push_back(mode);
+	if (mode == TriggerSphereMode::UI)
 	{
 		for (Entity* actor : m_overlapping)
 			if (actor)
 				SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *actor), true);
 	}
+	else if (mode == TriggerSphereMode::Attach)
+		AttachOverlappingActors(owner);
+}
+
+void TriggerSphere::RemoveMode(Entity& owner, TriggerSphereMode mode)
+{
+	const auto found = std::find(m_modes.begin(), m_modes.end(), mode);
+	if (found == m_modes.end())
+		return;
+	if (mode == TriggerSphereMode::UI)
+	{
+		for (Entity* actor : m_overlapping)
+			if (actor)
+				SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *actor), false);
+	}
+	else if (mode == TriggerSphereMode::Attach)
+		DetachSocketAttachedActors(owner);
+	m_modes.erase(found);
+}
+
+void TriggerSphere::SetModes(Entity& owner, std::vector<TriggerSphereMode> modes)
+{
+	for (TriggerSphereMode mode : m_modes)
+	{
+		if (mode == TriggerSphereMode::UI)
+			for (Entity* actor : m_overlapping)
+				if (actor)
+					SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *actor), false);
+		if (mode == TriggerSphereMode::Attach)
+			DetachSocketAttachedActors(owner);
+	}
+	m_modes.clear();
+	for (TriggerSphereMode mode : modes)
+		AddMode(owner, mode);
+}
+
+void TriggerSphere::SetMode(Entity& owner, TriggerSphereMode mode)
+{
+	SetModes(owner, { mode });
+}
+
+void TriggerSphere::SetAttachSocketName(Entity& owner, std::string socketName)
+{
+	if (socketName == m_attachSocketName)
+		return;
+	if (HasMode(TriggerSphereMode::Attach))
+		DetachSocketAttachedActors(owner);
+	m_attachSocketName = std::move(socketName);
+	if (HasMode(TriggerSphereMode::Attach))
+		AttachOverlappingActors(owner);
+}
+
+void TriggerSphere::AttachOverlappingActors(Entity& owner)
+{
+	if (m_attachSocketName.empty())
+		return;
+	for (Entity* actor : m_overlapping)
+		if (actor && actor->AttachToSocket(owner, m_attachSocketName))
+			m_socketAttachedActorIds.insert(actor->Id());
+}
+
+void TriggerSphere::DetachSocketAttachedActors(Entity& owner)
+{
+	const std::vector<Entity*> children = owner.Children();
+	for (Entity* child : children)
+		if (child && m_socketAttachedActorIds.contains(child->Id())
+			&& child->ParentSocketName() == m_attachSocketName)
+			child->Detach(true);
+	m_socketAttachedActorIds.clear();
 }
 
 void TriggerSphere::SetPromptWidgetName(Entity& owner, std::string widgetName)
@@ -181,7 +284,7 @@ void TriggerSphere::SetPromptWidgetName(Entity& owner, std::string widgetName)
 		if (actor)
 			SetPrompt(owner, m_promptWidgetName, InteractionSource(owner, *actor), false);
 	m_promptWidgetName = std::move(widgetName);
-	if (m_mode == TriggerSphereMode::UI)
+	if (HasMode(TriggerSphereMode::UI))
 	{
 		for (Entity* actor : m_overlapping)
 			if (actor)

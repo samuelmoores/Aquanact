@@ -49,6 +49,21 @@ struct SubmeshColliderSettings
 	bool useEntityDefaultShape = true;
 };
 
+struct SkeletalMeshSocket
+{
+	std::string name = "Socket";
+	std::string boneName;
+	glm::vec3 localPosition{ 0.0f };
+	glm::vec3 localRotation{ 0.0f };
+	glm::vec3 worldPosition{ 0.0f };
+	glm::vec3 worldRotation{ 0.0f };
+	bool gizmoEnabled = false;
+	bool rotationGizmoEnabled = false;
+	bool worldSpace = false;
+	std::string previewAssetPath;
+	unsigned int previewPickupEntityId = 0;
+};
+
 class Entity
 {
 public:
@@ -68,6 +83,12 @@ public:
 	virtual const char* TypeName() const { return "Entity"; }
 	virtual std::vector<BindableMember> GetBindableMembers() const { return {}; }
 	virtual bool TryGetBindableValue(const std::string&, float&) const { return false; }
+	enum class PhysicsEvent : unsigned int { Collide = 1, Overlap = 2, OverlapEnd = 4 };
+	static constexpr const char* PhysicsBindingSource = "Physics";
+	static const std::vector<BindableMember>& PhysicsBindableMembers();
+	bool TryGetPhysicsBindableValue(const std::string& name, float& value) const;
+	void RecordPhysicsEvent(PhysicsEvent event, Entity* other = nullptr);
+	void SnapshotPhysicsEvents();
 	virtual std::vector<BindableEvent> GetBindableEvents() const { return {}; }
 	virtual void startUp();
 	virtual void FirstFrame() {}
@@ -79,6 +100,7 @@ public:
 	bool RefreshAnimationsFromDisk();
 	ShaderProgram* GetShader();
 	EntityStateMachine* GetEntityState();
+	const Skeleton* EditorPreviewSkeleton() const;
 	CutsceneAnimator* GetCutsceneAnimator();
 	Controller* GetController();
 	// These return snapshots so callers can iterate safely while other code may
@@ -111,6 +133,8 @@ public:
 	void Translate(glm::vec3 delta);
 	void Scale(glm::vec3 delta);
 	void SetScale(glm::vec3 scale);
+	const std::vector<SkeletalMeshSocket>& SkeletalSockets() const { return m_skeletalSockets; }
+	std::vector<SkeletalMeshSocket>& SkeletalSockets() { return m_skeletalSockets; }
 	void updateMeshAABB(glm::vec3 delta);
 	bool intersectsRayMesh(glm::vec3 origin, glm::vec3& direction);
 	bool skinned();
@@ -131,11 +155,17 @@ public:
 	// The default local transform places the child at the parent's origin.
 	bool AttachTo(Entity& parent, glm::vec3 localPosition = glm::vec3(0.0f),
 		glm::vec3 localRotation = glm::vec3(0.0f));
+	bool AttachToSocket(Entity& parent, const std::string& socketName,
+		glm::vec3 localPosition = glm::vec3(0.0f), glm::vec3 localRotation = glm::vec3(0.0f));
+	bool SkeletalSocketTransform(const std::string& socketName, glm::mat4& transform,
+		const glm::mat4* entityWorldTransform = nullptr) const;
 	// Detaching normally preserves the child's current world transform, which is
 	// useful for releasing a projectile without a visible teleport.
 	void Detach(bool preserveWorldTransform = true);
 	bool IsAttached() const { return m_parent != nullptr; }
 	Entity* Parent() const { return m_parent; }
+	const std::string& ParentSocketName() const { return m_parentSocketName; }
+	const std::vector<Entity*>& Children() const { return m_children; }
 	const Entity* TransformRoot() const
 	{
 		const Entity* root = this;
@@ -294,6 +324,8 @@ protected:
 	bool m_ignoreCameraCollision = false;
 	bool m_blocksCameraView = true;
 	bool m_rigidBody = false;
+	unsigned int m_pendingPhysicsEvents = 0;
+	unsigned int m_physicsEvents = 0;
 	RigidBodyPreset m_rigidBodyPreset = RigidBodyPreset::Default;
 	RollingPreset m_rollingPreset = RollingPreset::Natural;
 	glm::vec3 m_linearVelocity{ 0.0f };
@@ -309,9 +341,11 @@ protected:
 	unsigned int m_id = 0;
 	std::vector<std::unique_ptr<Component>> m_components;
 	Entity* m_parent = nullptr;
+	std::string m_parentSocketName;
 	unsigned int m_submeshComponentParentId = 0;
 	int m_submeshComponentIndex = -1;
 	std::vector<Entity*> m_children;
+	std::vector<SkeletalMeshSocket> m_skeletalSockets;
 
 public:
 	static inline std::vector<Vertex3D> cubeVertices = {

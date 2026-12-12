@@ -532,6 +532,7 @@ void Animator::Traverse(float timeTicks, const aiNode* node, const aiMatrix4x4& 
 	{
 		int idx = it->second;
 		m_skeleton->finalTransformations[idx] = global * m_skeleton->boneOffsetMatrices[idx];
+		m_skeleton->animatedBoneTransforms[idx] = global;
 	}
 
 	for (unsigned int i = 0; i < node->mNumChildren; i++)
@@ -586,6 +587,7 @@ void Animator::TraverseBlend(float ticksA, float ticksB, float blend,
 	{
 		int idx = it->second;
 		m_skeleton->finalTransformations[idx] = global * m_skeleton->boneOffsetMatrices[idx];
+		m_skeleton->animatedBoneTransforms[idx] = global;
 	}
 
 	for (unsigned int i = 0; i < node->mNumChildren; i++)
@@ -677,6 +679,7 @@ void Animator::TraversePartition(float baseTicksA, float baseTicksB, float baseB
 	{
 		const int index = bone->second;
 		m_skeleton->finalTransformations[index] = global * m_skeleton->boneOffsetMatrices[index];
+		m_skeleton->animatedBoneTransforms[index] = global;
 	}
 	for (unsigned int index = 0; index < node->mNumChildren; ++index)
 		TraversePartition(baseTicksA, baseTicksB, baseBlend, sourcePartitionTicks,

@@ -8,6 +8,7 @@
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/ComponentFactory.h"
 #include "Engine/Core/TriggerSphere.h"
+#include "Engine/Core/Pickup.h"
 #include "Engine/Core/Hitbox.h"
 #include "Engine/Core/SceneManager.h"
 #include "Engine/Core/Scene.h"
@@ -41,17 +42,6 @@
 
 namespace
 {
-	void DrawSectionDivider()
-	{
-		ImGui::Dummy(ImVec2(0.0f, 6.0f));
-		const ImVec2 dividerStart = ImGui::GetCursorScreenPos();
-		const float dividerWidth = ImGui::GetContentRegionAvail().x;
-		ImGui::GetWindowDrawList()->AddLine(dividerStart,
-			ImVec2(dividerStart.x + dividerWidth, dividerStart.y),
-			ImGui::GetColorU32(ImGuiCol_SeparatorHovered), 2.0f);
-		ImGui::Dummy(ImVec2(0.0f, 10.0f));
-	}
-
 	std::string TriggerSphereClassName(Entity& entity)
 	{
 		std::string entityName = entity.Name();
@@ -94,6 +84,7 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 	EntityWindowResult result;
 	if (!context.sceneManager || !context.selection)
 		return result;
+	context.selection->skeletalSocketIndex = -1;
 
 	SceneManager& sceneManager = *context.sceneManager;
 	Scene* activeScene = sceneManager.ActiveLevel();
@@ -253,11 +244,13 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 						break;
 					}
 			const bool cutscene = sceneManager.SceneKindFor(activeScene->Name()) == SceneManager::SceneKind::Cutscene;
+			// Animations belong to the model, even while a submesh is selected.
+			Entity& animationOwner = object.GetMesh() ? object : *componentOwner;
 			if (!cutscene)
 			{
-				if (EntityStateMachine* stateMachine = componentOwner->GetEntityState())
+				result.stateMachineToDraw = animationOwner.GetEntityState();
+				if (result.stateMachineToDraw)
 				{
-					result.stateMachineToDraw = stateMachine;
 					if (DrawStateMachineButton())
 						result.openStateMachine = true;
 				}
@@ -276,39 +269,52 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 				selectedEntityId = 0;
 				context.selection->submeshIndex = -1;
 				context.selection->submeshComponentEntityId = 0;
+				result.stateMachineToDraw = nullptr;
+				result.openStateMachine = false;
 				result.entityDeleted = true;
 			}
 			else
 			{
-				DrawSectionDivider();
+				ImGui::Spacing();
 				if (!isGameManager)
 					DrawTransform(object);
+				if (!cutscene)
+				{
+					ImGui::Spacing();
+					DrawPhysics(object, *componentOwner);
+				}
 				const Mesh* selectedMesh = object.GetMesh();
 				const bool hasSingleMesh = selectedMesh && selectedMesh->NumBuffers() == 1;
 				if (context.selection->submeshIndex >= 0 || hasSingleMesh)
-					DrawSectionDivider();
-				DrawSelectedSubmesh(object, context.selection->submeshIndex);
-				if (!cutscene)
+					ImGui::Spacing();
+				DrawSelectedSubmesh(object, context.selection->submeshIndex, context);
+				if (!cutscene && DrawEntityMedia(animationOwner, true))
 				{
-					DrawSectionDivider();
-					DrawPhysics(object, *componentOwner);
+					ProjectManager& projects = Root::Current().Projects();
+					const auto projectPath = projects.CurrentProjectPath();
+					if (!projectPath.empty())
+						projects.SaveProject(projectPath, sceneManager);
 				}
-				DrawSectionDivider();
-				ImGui::SeparatorText("Components");
+				ImGui::Spacing();
 				const std::vector<Component*> components = componentOwner->Components();
 				bool hasPreviousComponent = false;
-				for (std::size_t componentIndex = 0; componentIndex < components.size(); ++componentIndex)
+				for (Component* component : components)
 				{
-					Component* component = components[componentIndex];
-					if (!component || dynamic_cast<EntityStateMachine*>(component)) continue;
+					if (!component || dynamic_cast<EntityStateMachine*>(component)
+						|| dynamic_cast<Animations*>(component) || dynamic_cast<Sounds*>(component)) continue;
 					if (hasPreviousComponent)
-						DrawSectionDivider();
+						ImGui::Spacing();
 					hasPreviousComponent = true;
 					ImGui::PushID(component);
 					const std::string popupId = "Remove Component##Confirm_" + std::to_string(reinterpret_cast<std::uintptr_t>(component));
 					const EntityComponentHeaderResult header = DrawComponentHeader(*component);
 					if (header.removeRequested) ImGui::OpenPopup(popupId.c_str());
-					if (header.expanded) DrawComponentControls(*component);
+					if (header.expanded)
+					{
+						ImGui::Indent(28.0f);
+						DrawComponentControls(*component);
+						ImGui::Unindent(28.0f);
+					}
 					if (DrawRemoveComponentPopup(*componentOwner, *component, popupId.c_str()))
 					{
 						componentOwner->RemoveComponent(component);
@@ -317,8 +323,8 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 					}
 					ImGui::PopID();
 				}
-				DrawAddComponent(*componentOwner, cutscene, context);
-				DrawSectionDivider();
+				DrawAddComponent(*componentOwner, animationOwner, cutscene, context);
+				ImGui::Spacing();
 				if (!isGameManager && ImGui::Button("Delete"))
 					ImGui::OpenPopup("Delete Entity##Confirm");
 			}
@@ -328,18 +334,28 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 	return result;
 }
 
-void EntityWindow::DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex) const
+void EntityWindow::DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex, const EngineGuiFrameContext& context) const
 {
 	Mesh* mesh = entity.GetMesh();
 	if (!mesh || mesh->NumBuffers() <= 0)
 		return;
 	const bool singleMesh = mesh->NumBuffers() == 1;
-	if (!singleMesh && (selectedSubmeshIndex < 0 || selectedSubmeshIndex >= mesh->NumBuffers()))
+	const bool hasSelectedSubmesh = singleMesh
+		|| (selectedSubmeshIndex >= 0 && selectedSubmeshIndex < mesh->NumBuffers());
+	if (!hasSelectedSubmesh && !mesh->HasSkeleton())
 		return;
 	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
-	if (!ImGui::CollapsingHeader("Mesh"))
+	if (!ImGui::CollapsingHeader(mesh->HasSkeleton() ? "Skeletal Mesh" : "Mesh"))
 		return;
 
+	ImGui::Indent();
+	if (mesh->HasSkeleton())
+		DrawSkeletalSockets(entity, *mesh, context);
+	if (!hasSelectedSubmesh)
+	{
+		ImGui::Unindent();
+		return;
+	}
 	const int selectedIndex = singleMesh ? 0 : selectedSubmeshIndex;
 	const SubMeshMaterial& material = mesh->GetMaterial(selectedIndex);
 	if (m_materialPathMesh != mesh || m_materialPathSubmesh != selectedIndex)
@@ -354,7 +370,6 @@ void EntityWindow::DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex)
 		std::memcpy(m_baseColorPathInput.data(), basePath.data(), std::min(basePath.size(), m_baseColorPathInput.size() - 1));
 		std::memcpy(m_roughnessPathInput.data(), roughnessPath.data(), std::min(roughnessPath.size(), m_roughnessPathInput.size() - 1));
 	}
-	ImGui::Indent();
 	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
 	if (ImGui::CollapsingHeader("Material"))
 	{
@@ -443,11 +458,173 @@ void EntityWindow::DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex)
 	ImGui::Unindent();
 }
 
+void EntityWindow::DrawSkeletalSockets(Entity& entity, Mesh& mesh, const EngineGuiFrameContext& context) const
+{
+	ImGui::PushID(&entity);
+	if (!ImGui::TreeNode("Sockets"))
+	{
+		ImGui::PopID();
+		return;
+	}
+
+	const std::vector<std::string> boneNames = mesh.BoneNames();
+	const auto drawBoneCombo = [&boneNames](const char* label, std::string& selectedBone)
+	{
+		if (!boneNames.empty() && std::find(boneNames.begin(), boneNames.end(), selectedBone) == boneNames.end())
+			selectedBone = boneNames.front();
+		if (!ImGui::BeginCombo(label, selectedBone.c_str()))
+			return;
+		for (const std::string& boneName : boneNames)
+		{
+			const bool selected = boneName == selectedBone;
+			if (ImGui::Selectable(boneName.c_str(), selected))
+				selectedBone = boneName;
+			if (selected)
+				ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndCombo();
+	};
+
+	auto& sockets = entity.SkeletalSockets();
+	if (sockets.empty())
+		ImGui::TextDisabled("No sockets.");
+	std::size_t socketToRemove = sockets.size();
+	for (std::size_t socketIndex = 0; socketIndex < sockets.size(); ++socketIndex)
+	{
+		SkeletalMeshSocket& socket = sockets[socketIndex];
+		ImGui::PushID(static_cast<int>(socketIndex));
+		if (ImGui::TreeNode("SocketSettings", "%s", socket.name.empty() ? "Socket" : socket.name.c_str()))
+		{
+			glm::vec3& position = socket.worldSpace ? socket.worldPosition : socket.localPosition;
+			glm::vec3& rotation = socket.worldSpace ? socket.worldRotation : socket.localRotation;
+			ImGui::DragFloat3(socket.worldSpace ? "World Position" : "Local Position",
+				&position.x, 0.1f, -FLT_MAX, FLT_MAX, "%.2f");
+			glm::vec3 rotationDegrees = glm::degrees(rotation);
+			if (ImGui::DragFloat3(socket.worldSpace ? "World Rotation" : "Local Rotation",
+				&rotationDegrees.x, 0.5f, -360.0f, 360.0f, "%.1f"))
+				rotation = glm::radians(rotationDegrees);
+
+			int offsetSpace = socket.worldSpace ? 1 : 0;
+			if (ImGui::Combo("Offset Space", &offsetSpace, "Object\0World\0"))
+				socket.worldSpace = offsetSpace == 1;
+
+			ImGui::Checkbox("Position Gizmo", &socket.gizmoEnabled);
+			ImGui::SameLine();
+			ImGui::Checkbox("Rotation Gizmo", &socket.rotationGizmoEnabled);
+
+			Entity* selectedPreview = nullptr;
+			if (Scene* scene = Root::Current().Scenes().ActiveLevel())
+				for (const std::unique_ptr<Entity>& candidate : scene->Objects())
+					if (candidate && candidate->Id() == socket.previewPickupEntityId
+						&& candidate->GetComponent<Pickup>())
+					{
+						selectedPreview = candidate.get();
+						break;
+					}
+			const std::string previewLabel = selectedPreview
+				? selectedPreview->Name()
+				: (socket.previewPickupEntityId != 0 ? "Missing Pickup Preview" : "<no pickup preview>");
+			if (ImGui::BeginCombo("Pickup Preview", previewLabel.c_str()))
+			{
+				if (ImGui::Selectable("<no pickup preview>", socket.previewPickupEntityId == 0))
+				{
+					socket.previewPickupEntityId = 0;
+					socket.previewAssetPath.clear();
+				}
+				if (Scene* scene = Root::Current().Scenes().ActiveLevel())
+					for (const std::unique_ptr<Entity>& candidate : scene->Objects())
+					{
+						if (!candidate || !candidate->GetComponent<Pickup>() || !candidate->GetMesh())
+							continue;
+						ImGui::PushID(candidate->Id());
+						const bool isSelected = socket.previewPickupEntityId == candidate->Id();
+						if (ImGui::Selectable(candidate->Name().c_str(), isSelected))
+						{
+							socket.previewPickupEntityId = candidate->Id();
+							socket.previewAssetPath.clear();
+						}
+						if (isSelected)
+							ImGui::SetItemDefaultFocus();
+						ImGui::PopID();
+					}
+				ImGui::EndCombo();
+			}
+			ImGui::BeginDisabled(socket.previewPickupEntityId == 0 && socket.previewAssetPath.empty());
+			if (ImGui::SmallButton("Clear Preview"))
+			{
+				socket.previewPickupEntityId = 0;
+				socket.previewAssetPath.clear();
+			}
+			ImGui::EndDisabled();
+
+			if (ImGui::TreeNode("Name and Bone"))
+			{
+				std::array<char, 128> socketName{};
+				std::memcpy(socketName.data(), socket.name.data(), std::min(socket.name.size(), socketName.size() - 1));
+				if (ImGui::InputText("Name", socketName.data(), socketName.size()))
+					socket.name = socketName.data();
+				drawBoneCombo("Bone", socket.boneName);
+				ImGui::TreePop();
+			}
+
+			if (ImGui::SmallButton("Remove Socket"))
+				socketToRemove = socketIndex;
+			else if (context.selection && (socket.gizmoEnabled || socket.rotationGizmoEnabled))
+				context.selection->skeletalSocketIndex = static_cast<int>(socketIndex);
+			ImGui::TreePop();
+		}
+		ImGui::PopID();
+	}
+	if (socketToRemove < sockets.size())
+	{
+		sockets.erase(sockets.begin() + socketToRemove);
+		if (context.selection && context.selection->skeletalSocketIndex > static_cast<int>(socketToRemove))
+			--context.selection->skeletalSocketIndex;
+	}
+
+	ImGui::BeginDisabled(boneNames.empty());
+	if (ImGui::Button("Add Socket"))
+	{
+		m_newSocketName.fill('\0');
+		std::memcpy(m_newSocketName.data(), "Socket", sizeof("Socket"));
+		m_newSocketBoneName = boneNames.front();
+		ImGui::OpenPopup("Add Socket##CreateSkeletalSocket");
+	}
+	ImGui::EndDisabled();
+
+	if (ImGui::BeginPopupModal("Add Socket##CreateSkeletalSocket", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		ImGui::SetNextItemWidth(200.0f);
+		ImGui::InputText("Name", m_newSocketName.data(), m_newSocketName.size());
+		ImGui::SetNextItemWidth(200.0f);
+		drawBoneCombo("Bone", m_newSocketBoneName);
+
+		ImGui::BeginDisabled(boneNames.empty());
+		if (ImGui::Button("Add Socket"))
+		{
+			SkeletalMeshSocket socket;
+			socket.name = m_newSocketName[0] ? m_newSocketName.data() : "Socket";
+			socket.boneName = m_newSocketBoneName;
+			sockets.push_back(std::move(socket));
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel"))
+			ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+	}
+
+	ImGui::TreePop();
+	ImGui::PopID();
+}
+
 void EntityWindow::DrawTransform(Entity& entity) const
 {
 	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
 	if (!ImGui::CollapsingHeader("Transform"))
 		return;
+	ImGui::Indent(28.0f);
 
 	bool transformChanged = false;
 	ImGui::TextUnformatted("Position");
@@ -518,6 +695,7 @@ void EntityWindow::DrawTransform(Entity& entity) const
 	}
 	if (transformChanged)
 		PhysicsWorld::Instance().Update(entity);
+	ImGui::Unindent(28.0f);
 }
 
 void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) const
@@ -531,6 +709,7 @@ void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) c
 	{
 		return;
 	}
+	ImGui::Indent(28.0f);
 
 	// Mesh selections are component proxies, not independent physics bodies.
 	// Their model parent's body owns the mesh colliders and blocking behavior.
@@ -538,10 +717,11 @@ void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) c
 	if (submeshSelected)
 		ImGui::TextDisabled("Physics is owned by the model object; meshes use its rigid body.");
 	bool rigidBody = entity.IsRigidBody();
+	const Mesh* mesh = entity.GetMesh();
 	const bool hasController = entity.GetController() != nullptr;
 	if (hasController)
 		ImGui::BeginDisabled();
-	if (ImGui::Checkbox("Rigid Body Simulation", &rigidBody))
+	if ((!mesh || !mesh->HasSkeleton()) && ImGui::Checkbox("Rigid Body Simulation", &rigidBody))
 	{
 		entity.SetRigidBody(rigidBody);
 		PhysicsWorld::Instance().Update(entity);
@@ -629,12 +809,21 @@ void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) c
 		entity.SetBlocksCollision(blocksCollision);
 		PhysicsWorld::Instance().Update(entity);
 	}
+	ImGui::Unindent(28.0f);
+}
+
+bool EntityWindow::DrawEntityMedia(Entity& owner, bool allowRemoval) const
+{
+	return EntityStateMachineWindow::DrawMedia(owner, m_stateMachineMedia, allowRemoval);
 }
 
 bool EntityWindow::DrawStateMachineButton() const
 {
 	ImGui::Separator();
-	return ImGui::Button("Entity State Machine");
+	const bool openRequested = ImGui::Button("State Machine");
+	ImGui::Separator();
+	ImGui::Spacing();
+	return openRequested;
 }
 
 void EntityWindow::DrawComponentControls(Component& component) const
@@ -883,6 +1072,22 @@ void EntityWindow::DrawComponentControls(Component& component) const
 		ImGui::SetNextItemWidth(140.0f);
 		if (ImGui::DragFloat("Max Slope Angle", &slope, 0.5f, 0.0f, 89.0f, "%.1f degrees")) player->SetMaxSlopeAngle(slope);
 	}
+	else if (Pickup* pickup = dynamic_cast<Pickup*>(&component))
+	{
+		bool enabled = pickup->Enabled();
+		if (ImGui::Checkbox("Enabled", &enabled)) pickup->SetEnabled(enabled);
+		char socketName[256]{};
+		std::strncpy(socketName, pickup->AttachmentSocketName().c_str(), sizeof(socketName) - 1);
+		if (ImGui::InputText("Holder Socket", socketName, sizeof(socketName)))
+			pickup->SetAttachmentSocketName(socketName);
+		glm::vec3 position = pickup->AttachmentPositionOffset();
+		if (ImGui::DragFloat3("Position Offset", &position.x, 0.5f))
+			pickup->SetAttachmentPositionOffset(position);
+		glm::vec3 rotation = pickup->AttachmentRotationOffset();
+		if (ImGui::DragFloat3("Rotation Offset", &rotation.x, 0.01f))
+			pickup->SetAttachmentRotationOffset(rotation);
+		ImGui::TextDisabled("The holder's skeletal mesh must have this socket.");
+	}
 	else if (AIController* ai = dynamic_cast<AIController*>(&component))
 	{
 		float detectionRange = ai->DetectionRange();
@@ -903,13 +1108,27 @@ void EntityWindow::DrawComponentControls(Component& component) const
 	}
 	else if (TriggerSphere* trigger = dynamic_cast<TriggerSphere*>(&component))
 	{
-		const char* triggerTypes[] = { "UI", "Gameplay" };
-		int triggerType = static_cast<int>(trigger->Mode());
-		if (ImGui::Combo("Mode", &triggerType, triggerTypes, IM_ARRAYSIZE(triggerTypes)))
-			if (Entity* owner = component.Owner())
-				trigger->SetMode(*owner, static_cast<TriggerSphereMode>(triggerType));
-		if (trigger->Mode() == TriggerSphereMode::UI)
+		Entity* owner = component.Owner();
+		if (ImGui::Button("Add Mode"))
+			ImGui::OpenPopup("Add Trigger Mode");
+		if (ImGui::BeginPopup("Add Trigger Mode"))
 		{
+			const auto addMode = [trigger, owner](const char* label, TriggerSphereMode mode)
+			{
+				if (!trigger->HasMode(mode) && ImGui::MenuItem(label) && owner)
+					trigger->AddMode(*owner, mode);
+			};
+			addMode("UI", TriggerSphereMode::UI);
+			addMode("Gameplay", TriggerSphereMode::Gameplay);
+			addMode("Attach", TriggerSphereMode::Attach);
+			ImGui::EndPopup();
+		}
+		if (trigger->HasMode(TriggerSphereMode::UI)
+			&& ImGui::CollapsingHeader("UI Mode"))
+		{
+			ImGui::Indent();
+			if (ImGui::Button("Remove UI Mode") && owner)
+				trigger->RemoveMode(*owner, TriggerSphereMode::UI);
 			const std::vector<std::string> widgetNames = Root::Current().FrontEnd().Creator().HUDWidgetNames();
 			const std::string& selectedWidget = trigger->PromptWidgetName();
 			const char* preview = selectedWidget.empty() ? "Select HUD widget" : selectedWidget.c_str();
@@ -937,6 +1156,45 @@ void EntityWindow::DrawComponentControls(Component& component) const
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("When enabled, this widget follows the active trigger in world space. When disabled, it uses its configured world position if World Anchored is on; otherwise it stays at its UI Creator position.");
 			}
+			ImGui::Unindent();
+		}
+		if (trigger->HasMode(TriggerSphereMode::Gameplay)
+			&& ImGui::CollapsingHeader("Gameplay Mode"))
+		{
+			ImGui::Indent();
+			ImGui::TextDisabled("Gameplay callbacks run when actors enter or leave this trigger.");
+			if (ImGui::Button("Remove Gameplay Mode") && owner)
+				trigger->RemoveMode(*owner, TriggerSphereMode::Gameplay);
+			ImGui::Unindent();
+		}
+		if (trigger->HasMode(TriggerSphereMode::Attach)
+			&& ImGui::CollapsingHeader("Attach Mode"))
+		{
+			ImGui::Indent();
+			if (owner)
+			{
+				const auto& sockets = owner->SkeletalSockets();
+				const std::string& selectedSocket = trigger->AttachSocketName();
+				const char* preview = selectedSocket.empty() ? "Select socket" : selectedSocket.c_str();
+				if (sockets.empty())
+					ImGui::TextDisabled("Add a socket to this entity's Skeletal Mesh first.");
+				else if (ImGui::BeginCombo("Attach Socket", preview))
+				{
+					for (const SkeletalMeshSocket& socket : sockets)
+					{
+						const bool isSelected = selectedSocket == socket.name;
+						if (ImGui::Selectable(socket.name.c_str(), isSelected))
+							trigger->SetAttachSocketName(*owner, socket.name);
+						if (isSelected)
+							ImGui::SetItemDefaultFocus();
+					}
+					ImGui::EndCombo();
+				}
+				ImGui::TextDisabled("Actors attach when they enter. Disable the trigger or remove Attach Mode to release them.");
+			}
+			if (ImGui::Button("Remove Attach Mode") && owner)
+				trigger->RemoveMode(*owner, TriggerSphereMode::Attach);
+			ImGui::Unindent();
 		}
 		bool actorFilterEnabled = trigger->TriggeringActorFilterEnabled();
 		if (ImGui::Checkbox("Restrict Triggering Actors", &actorFilterEnabled))
@@ -1072,7 +1330,7 @@ EntityComponentHeaderResult EntityWindow::DrawComponentHeader(Component& compone
 }
 
 void EntityWindow::DrawAddComponent(
-	Entity& entity, bool cutscene, const EngineGuiFrameContext& context) const
+	Entity& entity, Entity& animationOwner, bool cutscene, const EngineGuiFrameContext& context) const
 {
 	ImGui::SetNextItemWidth(120.0f);
 	if (!ImGui::BeginCombo("##AddComponent", "Add Component"))
@@ -1093,9 +1351,11 @@ void EntityWindow::DrawAddComponent(
 
 	for (const std::string& name : names)
 	{
-		const bool alreadyAttached = std::find(attached.begin(), attached.end(), name) != attached.end();
-		const bool validAnimator = name != "EntityStateMachine"
-			|| (entity.GetMesh() != nullptr && entity.GetMesh()->Skinned());
+		const bool isMediaOrGraph = name == "Animations" || name == "Sounds" || name == "EntityStateMachine";
+		Entity& owner = isMediaOrGraph ? animationOwner : entity;
+		const bool alreadyAttached = isMediaOrGraph ? owner.GetComponentByName(name) != nullptr
+			: std::find(attached.begin(), attached.end(), name) != attached.end();
+		const bool validAnimator = name != "Animations" || owner.GetMesh();
 		ImGui::BeginDisabled(cutscene || alreadyAttached || !validAnimator);
 		if (ImGui::Selectable(name.c_str()))
 		{
@@ -1120,8 +1380,8 @@ void EntityWindow::DrawAddComponent(
 			}
 			else
 			{
-				std::unique_ptr<Component> component = ComponentFactory::Instance().Create(name, entity);
-				if (component) entity.AddComponent(std::move(component));
+				std::unique_ptr<Component> component = ComponentFactory::Instance().Create(name, owner);
+				if (component) owner.AddComponent(std::move(component));
 			}
 		}
 		ImGui::EndDisabled();
@@ -1285,7 +1545,7 @@ bool EntityWindow::DrawDeletePopup(const Entity& entity) const
 }
 
 bool EntityWindow::DrawRemoveComponentPopup(
-	const Entity& entity, const Component& component, const char* popupId) const
+	const Entity& entity, const Component& component, const char* popupId)
 {
 	bool confirmed = false;
 	if (ImGui::BeginPopupModal(popupId, nullptr, ImGuiWindowFlags_AlwaysAutoResize))

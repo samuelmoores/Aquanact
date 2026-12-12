@@ -3,6 +3,7 @@
 #include "Engine/Core/Controller.h"
 
 #include <algorithm>
+#include <vector>
 
 class Input;
 class InputManager;
@@ -29,7 +30,9 @@ public:
 	bool WantsToMove() const { return m_wantsToMove; }
 	bool IsHolding() const { return m_isHolding; }
 	void SetHolding(bool holding) { m_isHolding = holding; }
-	void SetBallInRange(bool inRange) { m_ballInRange = inRange; }
+	void SetPickupInRange(Entity& pickup, bool inRange);
+	void OnTriggerEnter(Entity& triggerOwner) override;
+	void OnTriggerExit(Entity& triggerOwner) override;
 	bool MovementLocked() const { return m_movementLocked; }
 	void SetMovementLocked(bool locked) { m_movementLocked = locked; }
 
@@ -69,7 +72,8 @@ private:
 	EntityStateMachine* m_entityState = nullptr;
 	bool m_wantsToMove = false;
 	bool m_isHolding = false;
-	bool m_ballInRange = false;
+	std::vector<unsigned int> m_pickupsInRangeEntityIds;
+	unsigned int m_heldPickupEntityId = 0;
 	bool m_movementLocked = false;
 	glm::vec3 m_cameraDirectionOverride{0.0f};
 	bool m_hasCameraDirectionOverride = false;

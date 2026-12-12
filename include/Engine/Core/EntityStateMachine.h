@@ -10,13 +10,13 @@
 
 #include "Engine/Core/Animator.h"
 #include "Engine/Core/Component.h"
+#include "Engine/Core/EntityMedia.h"
 #include "Engine/Core/Mesh.h"
 
 class Entity;
 
 // EntityStateMachine owns the runtime animation state machine for an entity.
-// It loads animation clips from the entity mesh, exposes named states and
-// transitions, and drives playback by evaluating conditions each frame.
+// It evaluates states and transitions and requests playback from its owner's media components.
 class EntityStateMachine : public Component {
 public:
 	// Comparison operators used by transition conditions.
@@ -52,12 +52,6 @@ public:
 
 	// A sound scheduled against a frame in the state's animation clip.
 	// Playback is intentionally handled separately from this data model.
-	struct SoundEvent {
-		std::string soundName;
-		float frame = 0.0f;
-		float volume = 100.0f;
-		bool randomSample = false;
-	};
 
 	// A named animation state owned by the machine.
 	struct State {
@@ -83,7 +77,6 @@ public:
 		glm::vec3 transformStartScale{1.0f};
 		glm::vec3 transformEndScale{1.0f};
 		float transformDuration = 1.0f;
-		std::vector<SoundEvent> soundEvents;
 	};
 
 	// A transition between states. Multiple conditions are supported.
@@ -97,8 +90,6 @@ public:
 	};
 
 	// Construction and lifecycle.
-	EntityStateMachine(Mesh* mesh);
-	void ReloadAnimations(Mesh* mesh);
 
 	const char* Name() const override;
 	void startUp(Entity& owner) override;
@@ -106,8 +97,7 @@ public:
 	void Update(Entity& owner, float dt) override;
 	// Advances only the selected animation clip for editor visualization. State
 	// transitions remain a gameplay concern and are not evaluated in this path.
-	void UpdateEditorPreview(float dt);
-	void SetEditorPreviewAnimationEnabled(bool enabled) { m_editorPreviewAnimationEnabled = enabled; }
+	Animator* GetEditorPreviewAnimator();
 
 	// State editing.
 	void SetInitialState(const std::string& stateName);
@@ -128,9 +118,6 @@ public:
 	bool SetStateTransform(std::size_t index, std::string animationName);
 	bool SetStateAnimationPartition(std::size_t index, bool enabled,
 		std::string boneName, bool below);
-	bool AddStateSoundEvent(const std::string& stateName, SoundEvent event);
-	bool UpdateStateSoundEvent(const std::string& stateName, std::size_t eventIndex, SoundEvent event);
-	bool RemoveStateSoundEvent(const std::string& stateName, std::size_t eventIndex);
 
 	// Transition editing.
 	bool AddTransition(std::string from, std::string to, float blendSeconds, bool waitForCurrentStateComplete);
@@ -195,10 +182,6 @@ private:
 	void PlayBaseAnimation(int clipIndex, float blendSeconds);
 	void PlayPartitionAnimation(const State& state, int clipIndex, float blendSeconds);
 	void ApplyTransformAnimation(Entity& owner);
-	void PlaySoundEventsAtStateStart(const State& state);
-	void PlaySoundEvent(const SoundEvent& event);
-	void PlaySoundEventsCrossed(const State& state, float previousTicks,
-		float currentTicks, float duration, int frameCount);
 	int ResolveAnimationClipIndex(const State& state) const;
 	int ResolveAnimationClipForEntry(const State& state);
 	bool CanonicalizeAnimationReference(std::string& animationName) const;
@@ -215,8 +198,6 @@ private:
 
 	// Owned runtime data, grouped by how the update loop and editor use it.
 
-	// Core animation driver. Without this, the machine is inert.
-	std::unique_ptr<Animator> m_animator;
 
 	// Active state selection. These drive which clip is playing and what the
 	// machine is trying to reach next.
@@ -232,8 +213,6 @@ private:
 	std::unordered_map<std::string, std::size_t> m_animationSequenceIndices;
 	std::vector<Transition> m_transitions;
 
-	// Animation source names pulled from the mesh. Used to resolve state clips.
-	std::vector<std::string> m_animationNames;
 
 	// Timing and transition gating. These gate when transitions are allowed.
 	float m_transitionCooldown = 0.0f;
@@ -243,7 +222,6 @@ private:
 	bool m_currentStateLockedUntilComplete = false;
 	glm::vec3 m_transformAnimationOffset{0.0f};
 	bool m_transformAnimationEnabled = true;
-	bool m_editorPreviewAnimationEnabled = true;
 
 	// Last comparator used by the UI when inspecting a transition.
 	Comparator m_lastTransitionComparator = Comparator::Equal;

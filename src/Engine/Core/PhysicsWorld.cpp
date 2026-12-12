@@ -2123,6 +2123,7 @@ void PhysicsWorld::SimulateRigidBody(Entity& entity, float dt)
 			break;
 		}
 
+		entity.RecordPhysicsEvent(Entity::PhysicsEvent::Collide, hitEntity);
 		const glm::vec3 normal = glm::normalize(collision.normal);
 		const float hitTime = glm::clamp(collision.time, 0.0f, 1.0f);
 		const float timeToImpact = remainingTime * hitTime;

@@ -26,6 +26,7 @@ struct Skeleton {
 	std::map<std::string, int> boneMapping;
 	std::vector<aiMatrix4x4> boneOffsetMatrices;
 	std::vector<aiMatrix4x4> finalTransformations;
+	std::vector<aiMatrix4x4> animatedBoneTransforms;
 };
 
 struct SubMeshMaterial {
@@ -104,7 +105,8 @@ class Mesh {
 		const glm::vec3& SubMeshMinBounds(int index) const;
 		const glm::vec3& SubMeshMaxBounds(int index) const;
 		void SetAmbientColor(int index, glm::vec3 color);
-		bool Skinned();
+		bool Skinned() const;
+		bool HasSkeleton() const;
 		int NumBuffers() const;
 		const std::string& SubMeshName(int index) const;
 
@@ -116,6 +118,7 @@ class Mesh {
 	const aiNode* GetRootNode() const;
 	std::vector<std::string> BoneNames() const;
 	glm::vec3 BonePosition(const std::string& boneName) const;
+		bool BoneTransform(const std::string& boneName, glm::mat4& transform, const Skeleton* pose = nullptr) const;
 
 
 

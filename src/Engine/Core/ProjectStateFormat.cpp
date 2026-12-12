@@ -279,6 +279,32 @@ namespace ProjectStateFormat {
 					contents += ";submeshcomponent;"
 						+ std::to_string(object->SubmeshComponentParentId())
 						+ ";" + std::to_string(object->SubmeshComponentIndex());
+				if (!object->SkeletalSockets().empty())
+				{
+					contents += ";skeletalsocketsv3;" + std::to_string(object->SkeletalSockets().size());
+					for (const SkeletalMeshSocket& socket : object->SkeletalSockets())
+					{
+						contents += ";" + EscapeField(socket.name)
+							+ ";" + EscapeField(socket.boneName)
+							+ ";" + std::to_string(socket.localPosition.x)
+							+ ";" + std::to_string(socket.localPosition.y)
+							+ ";" + std::to_string(socket.localPosition.z)
+							+ ";" + std::to_string(socket.localRotation.x)
+							+ ";" + std::to_string(socket.localRotation.y)
+							+ ";" + std::to_string(socket.localRotation.z)
+							+ ";" + std::to_string(socket.worldPosition.x)
+							+ ";" + std::to_string(socket.worldPosition.y)
+							+ ";" + std::to_string(socket.worldPosition.z)
+							+ ";" + std::to_string(socket.worldRotation.x)
+							+ ";" + std::to_string(socket.worldRotation.y)
+							+ ";" + std::to_string(socket.worldRotation.z)
+							+ ";" + EscapeField(socket.previewAssetPath);
+						contents += ";" + std::to_string(socket.previewPickupEntityId);
+						contents += ";" + std::to_string(socket.gizmoEnabled ? 1 : 0)
+							+ ";" + std::to_string(socket.worldSpace ? 1 : 0)
+							+ ";" + std::to_string(socket.rotationGizmoEnabled ? 1 : 0);
+					}
+				}
 				contents += "\n";
 			}
 			for (const auto& collider : Scene->LevelColliders())

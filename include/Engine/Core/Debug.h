@@ -301,10 +301,7 @@ private:
 	std::ofstream m_runtimeLog;
 	std::ofstream m_rigidBodyMotionLog;
 	std::ofstream m_projectLoadLog;
-	std::vector<std::string> m_projectLoadMessages;
-	mutable std::size_t m_projectLoadProfilerScroll = 0;
-	mutable std::size_t m_projectLoadProfilerLastMaxScroll = 0;
-	bool m_projectLoadActive = false;
+	std::string m_projectLoadStatus;
 	std::ofstream m_convexCollisionLog;
 };
 

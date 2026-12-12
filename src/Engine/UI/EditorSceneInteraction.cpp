@@ -18,6 +18,7 @@
 #ifndef GLM_ENABLE_EXPERIMENTAL
 #define GLM_ENABLE_EXPERIMENTAL
 #endif
+#include <glm/gtx/euler_angles.hpp>
 #include <glm/gtx/quaternion.hpp>
 #endif
 
@@ -350,6 +351,14 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 			return;
 		}
 	Entity* selectedEntity = FindSelectedEntity(context);
+	SkeletalMeshSocket* selectedSocket = nullptr;
+	if (selectedEntity && context.selection && context.selection->skeletalSocketIndex >= 0
+		&& static_cast<std::size_t>(context.selection->skeletalSocketIndex) < selectedEntity->SkeletalSockets().size())
+	{
+		SkeletalMeshSocket& candidate = selectedEntity->SkeletalSockets()[static_cast<std::size_t>(context.selection->skeletalSocketIndex)];
+		if (candidate.gizmoEnabled || candidate.rotationGizmoEnabled)
+			selectedSocket = &candidate;
+	}
 	if (selectedEntity && context.sceneManager->ActiveLevel()
 		&& context.sceneManager->ActiveLevel()->IsGameManagerEntity(*selectedEntity))
 		selectedEntity = nullptr;
@@ -432,6 +441,31 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 			// orientation and scale for the axis display.
 			gizmoMatrix[3] = glm::vec4(selectedEntity->WorldCenterPosition(), 1.0f);
 		}
+		glm::mat4 socketParentTransform(1.0f);
+		if (selectedSocket && selectedEntity->GetMesh())
+		{
+			glm::mat4 boneTransform(1.0f);
+			if (selectedEntity->GetMesh()->BoneTransform(selectedSocket->boneName, boneTransform,
+				selectedEntity->EditorPreviewSkeleton()))
+			{
+				socketParentTransform = selectedEntity->BuildModelMatrix() * boneTransform;
+				if (selectedSocket->worldSpace)
+				{
+					gizmoMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(socketParentTransform[3]) + selectedSocket->worldPosition);
+					gizmoMatrix = glm::rotate(gizmoMatrix, selectedSocket->worldRotation.y, glm::vec3(0,1,0));
+					gizmoMatrix = glm::rotate(gizmoMatrix, selectedSocket->worldRotation.x, glm::vec3(1,0,0));
+					gizmoMatrix = glm::rotate(gizmoMatrix, selectedSocket->worldRotation.z, glm::vec3(0,0,1));
+				}
+				else
+				{
+					gizmoMatrix = socketParentTransform * glm::translate(glm::mat4(1.0f), selectedSocket->localPosition);
+					gizmoMatrix = glm::rotate(gizmoMatrix, selectedSocket->localRotation.y, glm::vec3(0,1,0));
+					gizmoMatrix = glm::rotate(gizmoMatrix, selectedSocket->localRotation.x, glm::vec3(1,0,0));
+					gizmoMatrix = glm::rotate(gizmoMatrix, selectedSocket->localRotation.z, glm::vec3(0,0,1));
+				}
+			}
+			else selectedSocket = nullptr;
+		}
 
 		const bool wasUsingGizmo = ImGuizmo::IsUsing();
 		// Keep the gizmo rendered and hittable while the cursor passes over editor
@@ -440,20 +474,46 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 		const glm::mat4 viewMatrix = context.camera->GetViewMatrix();
 		const glm::mat4 projectionMatrix = context.camera->GetProjectionMatrix();
 		int gizmoOperationFlags = 0;
-		if (!context.gizmoTranslate || *context.gizmoTranslate) gizmoOperationFlags |= ImGuizmo::TRANSLATE;
-		if (!selectedCameraPathPoint && !selectedPointLight && context.gizmoRotate && *context.gizmoRotate) gizmoOperationFlags |= ImGuizmo::ROTATE;
-		if (!selectedCameraPathPoint && !selectedPointLight && !selectedSpotLight && context.gizmoScale && *context.gizmoScale) gizmoOperationFlags |= ImGuizmo::SCALE;
+		if (selectedSocket)
+		{
+			if (selectedSocket->gizmoEnabled) gizmoOperationFlags |= ImGuizmo::TRANSLATE;
+			if (selectedSocket->rotationGizmoEnabled) gizmoOperationFlags |= ImGuizmo::ROTATE;
+		}
+		else
+		{
+			if (!context.gizmoTranslate || *context.gizmoTranslate) gizmoOperationFlags |= ImGuizmo::TRANSLATE;
+			if (!selectedCameraPathPoint && !selectedPointLight && context.gizmoRotate && *context.gizmoRotate) gizmoOperationFlags |= ImGuizmo::ROTATE;
+		}
+		if (!selectedSocket && !selectedCameraPathPoint && !selectedPointLight && !selectedSpotLight && context.gizmoScale && *context.gizmoScale) gizmoOperationFlags |= ImGuizmo::SCALE;
 		const bool gizmoEnabled = gizmoOperationFlags != 0;
 		const bool manipulated = gizmoEnabled && ImGuizmo::Manipulate(
 			glm::value_ptr(viewMatrix),
 			glm::value_ptr(projectionMatrix),
 			static_cast<ImGuizmo::OPERATION>(gizmoOperationFlags),
-			ImGuizmo::WORLD,
+			selectedSocket && !selectedSocket->worldSpace ? ImGuizmo::LOCAL : ImGuizmo::WORLD,
 			glm::value_ptr(gizmoMatrix));
 
 		if (manipulated)
 		{
-			if (selectedEntity)
+			if (selectedSocket)
+			{
+				if (selectedSocket->worldSpace)
+				{
+					selectedSocket->worldPosition = glm::vec3(gizmoMatrix[3]) - glm::vec3(socketParentTransform[3]);
+					if (selectedSocket->rotationGizmoEnabled)
+						glm::extractEulerAngleYXZ(gizmoMatrix,
+							selectedSocket->worldRotation.y, selectedSocket->worldRotation.x, selectedSocket->worldRotation.z);
+				}
+				else
+				{
+					const glm::mat4 localSocketTransform = glm::inverse(socketParentTransform) * gizmoMatrix;
+					selectedSocket->localPosition = glm::vec3(localSocketTransform[3]);
+					if (selectedSocket->rotationGizmoEnabled)
+						glm::extractEulerAngleYXZ(localSocketTransform,
+							selectedSocket->localRotation.y, selectedSocket->localRotation.x, selectedSocket->localRotation.z);
+				}
+			}
+			else if (selectedEntity)
 			{
 				const glm::vec3 translation = glm::vec3(gizmoMatrix[3]);
 				const glm::vec3 delta = translation - selectedEntity->WorldCenterPosition();

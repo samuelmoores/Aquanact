@@ -18,6 +18,7 @@
 #include "Engine/Core/RenderManager.h"
 #include "Engine/Core/PathedCamera.h"
 #include "Engine/Core/TriggerSphere.h"
+#include "Engine/Core/Pickup.h"
 #include "Engine/Core/SpawnManager.h"
 #include "AIController.h"
 #include "PlayerAttack.h"
@@ -160,16 +161,15 @@ namespace
 
 	std::string ResolveSavedAnimationSource(Entity& entity, const std::string& savedAnimationSource)
 	{
-		const Mesh* mesh = entity.GetMesh();
-		if (!mesh || savedAnimationSource.empty())
+		const Animations* animations = entity.GetComponent<Animations>();
+		if (!animations || savedAnimationSource.empty())
 		{
 			return savedAnimationSource;
 		}
 
 		const std::string portableSavedSource = PortableAnimationPathKey(savedAnimationSource);
-		for (int animationIndex = 0; animationIndex < mesh->NumAnimations(); ++animationIndex)
+		for (const std::string& animationSource : animations->Names())
 		{
-			const std::string& animationSource = mesh->GetAnimationSource(animationIndex);
 			if (animationSource == savedAnimationSource ||
 				PortableAnimationPathKey(animationSource) == portableSavedSource ||
 				WithoutPathSeparators(animationSource) == WithoutPathSeparators(savedAnimationSource))
@@ -192,6 +192,7 @@ namespace
 			if (object && object->GetMesh() && object->GetMesh()->Skinned())
 			{
 				object->RemoveComponent<EntityStateMachine>();
+				object->RemoveComponent<Animations>();
 				if (!object->GetCutsceneAnimator())
 					object->AddComponent<CutsceneAnimator>(object->GetMesh());
 			}
@@ -629,6 +630,7 @@ void SceneManager::ApplyProjectState(
 			if (object && object->GetMesh() && object->GetMesh()->Skinned())
 			{
 				object->RemoveComponent<EntityStateMachine>();
+				object->RemoveComponent<Animations>();
 				if (!object->GetCutsceneAnimator())
 					object->AddComponent<CutsceneAnimator>(object->GetMesh());
 			}
@@ -636,6 +638,19 @@ void SceneManager::ApplyProjectState(
 	}
 
 	BootLog::WriteProfiler("Project boot profiler: cutscene animators attached");
+	// Graphs resolve their clip references against the independently saved component.
+	for (const auto& pending : pendingComponents)
+	{
+		if (pending.type != "gamecomponent" || pending.componentClassName != "Animations")
+			continue;
+		Scene* level = findOrCreateLevel(pending.levelName);
+		if (!level || SceneKindFor(level->Name()) == SceneKind::Cutscene)
+			continue;
+		for (const auto& object : level->Objects())
+			if (object && MatchesComponentOwner(*object, pending.entityId, pending.sourcePath)
+				&& !object->GetComponent<Animations>())
+				object->AddComponent<Animations>(object->GetMesh());
+	}
 	for (const ProjectStateData::PendingComponent& pendingComponent : pendingComponents)
 	{
 		BootLog::PumpDisplay();
@@ -671,13 +686,23 @@ void SceneManager::ApplyProjectState(
 					std::unique_ptr<Component> component = ComponentFactory::Instance().Create(pendingComponent.componentClassName, *object);
 					if (component)
 					{
+						if (auto* sounds = dynamic_cast<Sounds*>(component.get()))
+						{
+							for (const auto& [state, event] : pendingComponent.soundEvents)
+								sounds->Add(state, { event.soundName, event.frame, event.volume, event.randomSample });
+						}
 						if (auto* trigger = dynamic_cast<TriggerSphere*>(component.get()))
 						{
 							if (pendingComponent.triggerRadius >= 0.0f) trigger->SetRadius(pendingComponent.triggerRadius);
 							trigger->SetEnabled(pendingComponent.triggerEnabled);
 							trigger->SetPositionOffset(pendingComponent.triggerPositionOffset);
 							trigger->SetPromptWidgetName(*object, pendingComponent.triggerPromptWidgetName);
-							trigger->SetMode(*object, static_cast<TriggerSphereMode>(pendingComponent.triggerMode));
+							trigger->SetAttachSocketName(*object, pendingComponent.triggerAttachSocketName);
+							std::vector<TriggerSphereMode> triggerModes;
+							for (int mode = 0; mode <= static_cast<int>(TriggerSphereMode::Attach); ++mode)
+								if (pendingComponent.triggerModes & (1 << mode))
+									triggerModes.push_back(static_cast<TriggerSphereMode>(mode));
+							trigger->SetModes(*object, std::move(triggerModes));
 							trigger->SetTriggeringActorFilterEnabled(pendingComponent.triggerActorFilterEnabled);
 							trigger->SetTriggeringActorNames(pendingComponent.triggerActorNames);
 						}
@@ -690,6 +715,13 @@ void SceneManager::ApplyProjectState(
 							hitbox->SetDamage(pendingComponent.hitboxDamage);
 							hitbox->SetActiveStart(pendingComponent.hitboxActiveStart);
 							hitbox->SetActiveEnd(pendingComponent.hitboxActiveEnd);
+						}
+						if (auto* pickup = dynamic_cast<Pickup*>(component.get()))
+						{
+							pickup->SetEnabled(pendingComponent.pickupEnabled);
+							pickup->SetAttachmentSocketName(pendingComponent.pickupSocketName);
+							pickup->SetAttachmentPositionOffset(pendingComponent.pickupPositionOffset);
+							pickup->SetAttachmentRotationOffset(pendingComponent.pickupRotationOffset);
 						}
 						if (auto* health = dynamic_cast<Health*>(component.get()))
 						{
@@ -742,9 +774,18 @@ void SceneManager::ApplyProjectState(
 			}
 			else if (pendingComponent.type == "entitystate")
 			{
+				const Mesh* mesh = object->GetMesh();
+				// Older projects saved empty state machines that were added automatically.
+				if (!pendingComponent.hasSeparateMedia && mesh && !mesh->HasSkeleton() && !pendingComponent.keepEmptyEntityStateMachine
+					&& pendingComponent.initialState.empty() && pendingComponent.entityStateStates.empty()
+					&& pendingComponent.entityStateTransitions.empty())
+					continue;
+
+				if (!pendingComponent.hasSeparateMedia && mesh && !object->GetComponent<Animations>())
+					object->AddComponent<Animations>(object->GetMesh());
 				if (!object->GetComponent<EntityStateMachine>())
 				{
-					object->AddComponent<EntityStateMachine>(object->GetMesh());
+					object->AddComponent<EntityStateMachine>();
 				}
 
 				if (EntityStateMachine* entityStateMachine = object->GetComponent<EntityStateMachine>())
@@ -788,9 +829,10 @@ void SceneManager::ApplyProjectState(
 						}
 						for (const auto& event : state.soundEvents)
 						{
-							entityStateMachine->AddStateSoundEvent(
-								state.name,
-								{ event.soundName, event.frame, event.volume, event.randomSample });
+							Sounds* sounds = object->GetComponent<Sounds>();
+							if (!sounds)
+								sounds = object->AddComponent<Sounds>();
+							sounds->Add(state.name, { event.soundName, event.frame, event.volume, event.randomSample });
 						}
 					}
 					const bool hasHurtState = std::any_of(
@@ -874,9 +916,12 @@ void SceneManager::ApplyProjectState(
 		for (const std::unique_ptr<Entity>& object : scene->Objects())
 		{
 			BootLog::PumpDisplay();
-			if (object && !object->GetComponent<EntityStateMachine>())
+			Mesh* mesh = object ? object->GetMesh() : nullptr;
+			if (mesh && mesh->HasSkeleton() && !object->GetComponent<Animations>()
+				&& !object->GetComponent<EntityStateMachine>())
 			{
-				object->AddComponent<EntityStateMachine>(object->GetMesh());
+				object->AddComponent<Animations>(mesh);
+				object->AddComponent<EntityStateMachine>();
 			}
 		}
 	}

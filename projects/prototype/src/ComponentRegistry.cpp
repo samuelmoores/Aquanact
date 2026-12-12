@@ -5,6 +5,7 @@
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/EntityStateMachine.h"
 #include "Engine/Core/ParticleSystem.h"
+#include "Engine/Core/Pickup.h"
 #include "Engine/Core/TriggerSphere.h"
 #include "AIController.h"
 #include "AttackSphere.h"
@@ -24,9 +25,9 @@
 
 void RegisterGameComponents()
 {
-	ComponentFactory::Instance().Register("EntityStateMachine", [](Entity& owner) -> std::unique_ptr<Component>
+	ComponentFactory::Instance().Register("EntityStateMachine", [](Entity&) -> std::unique_ptr<Component>
 	{
-		return std::make_unique<EntityStateMachine>(owner.GetMesh());
+		return std::make_unique<EntityStateMachine>();
 	});
 	ComponentFactory::Instance().Register("Controller", [](Entity&) -> std::unique_ptr<Component>
 	{
@@ -39,6 +40,10 @@ void RegisterGameComponents()
 	ComponentFactory::Instance().Register("TriggerSphere", [](Entity&) -> std::unique_ptr<Component>
 	{
 		return std::make_unique<TriggerSphere>();
+	});
+	ComponentFactory::Instance().Register("Pickup", [](Entity&) -> std::unique_ptr<Component>
+	{
+		return std::make_unique<Pickup>();
 	});
 	ComponentFactory::Instance().Register("AIController", [](Entity&) -> std::unique_ptr<Component>
 	{

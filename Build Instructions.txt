@@ -19,7 +19,7 @@ find cl.exe but fail to find these headers, causing C1083 errors:
 
     set VCPKG_ROOT=C:\path\to\vcpkg
     cmake --preset x64-debug
-    cmake --build out/build/x64-debug
+    cmake --build --preset x64-debug --target AquanactEngine
 
 If a build reports that standard headers such as 'filesystem', 'cmath', or
 'string' cannot be opened, rerun it from the x64 Native Tools Command Prompt.

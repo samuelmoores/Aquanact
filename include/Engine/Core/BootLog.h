@@ -8,6 +8,7 @@ class BootLog
 {
 public:
 	static void Initialize(const char* executablePath);
+	static void StartProjectTimer();
 	static void SetStage(const char* stage);
 	static void Write(const std::string& message);
 	static void WriteProfiler(const std::string& message);

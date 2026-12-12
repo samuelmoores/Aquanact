@@ -72,10 +72,15 @@ namespace ProjectStateData {
 		float triggerRadius = 90.0f;
 		bool triggerEnabled = true;
 		std::string triggerPromptWidgetName = "interact";
-		int triggerMode = 0;
+		int triggerModes = 0;
+		std::string triggerAttachSocketName;
 		glm::vec3 triggerPositionOffset{0.0f};
 		bool triggerActorFilterEnabled = false;
 		std::vector<std::string> triggerActorNames;
+		bool pickupEnabled = true;
+		std::string pickupSocketName = "RightHandSocket";
+		glm::vec3 pickupPositionOffset{0.0f};
+		glm::vec3 pickupRotationOffset{0.0f};
 		int hitboxShape = 3;
 		float hitboxRadius = 25.0f;
 		std::string hitboxBoneName;
@@ -175,6 +180,9 @@ namespace ProjectStateData {
 			};
 		std::vector<EntityStateData> entityStateStates;
 		std::vector<EntityStateTransitionData> entityStateTransitions;
+		bool keepEmptyEntityStateMachine = false;
+		bool hasSeparateMedia = false;
+		std::vector<std::pair<std::string, EntityStateData::SoundEventData>> soundEvents;
 		int value1 = 0;
 		int value2 = 0;
 		bool hasValue1 = false;
@@ -196,6 +204,19 @@ namespace ProjectStateData {
 		std::vector<SpotLightData> spotLights;
 		struct PendingObject {
 			struct SubmeshColliderData { bool enabled = true; int shape = 0; bool useEntityDefaultShape = true; std::string name; };
+			struct SkeletalSocketData {
+				std::string name;
+				std::string boneName;
+				glm::vec3 localPosition{ 0.0f };
+				glm::vec3 localRotation{ 0.0f };
+				glm::vec3 worldPosition{ 0.0f };
+				glm::vec3 worldRotation{ 0.0f };
+				std::string previewAssetPath;
+				unsigned int previewPickupEntityId = 0;
+				bool gizmoEnabled = false;
+				bool rotationGizmoEnabled = false;
+				bool worldSpace = false;
+			};
 			struct SubmeshMaterialData {
 				bool emissiveEnabled = false;
 				glm::vec3 emissiveColor{ 0.0f };
@@ -233,6 +254,7 @@ namespace ProjectStateData {
 			int submeshComponentIndex = -1;
 			std::vector<SubmeshColliderData> submeshColliderSettings;
 			std::vector<SubmeshMaterialData> submeshMaterialSettings;
+			std::vector<SkeletalSocketData> skeletalSockets;
 		};
 		std::vector<PendingObject> objects;
 		struct PendingLevelCollider {

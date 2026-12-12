@@ -29,7 +29,7 @@ Configure:
   cmake --preset x64-debug
 
 Build the editor:
-  cmake --build out/build/x64-debug --config Debug --target AquanactEngine
+  cmake --build --preset x64-debug --target AquanactEngine
 
 Run the editor:
   .\out\build\x64-debug\AquanactEngine.exe
@@ -37,6 +37,8 @@ Run the editor:
 Notes
 -----
 - These commands build the editor target used to open projects.
+- Use the Windows build preset so the x64 MSVC library and include paths from
+  the configure preset are inherited during the build.
 - The Windows configure preset depends on Visual Studio and Ninja paths listed
   in CMakePresets.json. If Visual Studio is installed elsewhere, those preset
   paths need to be adjusted first.

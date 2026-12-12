@@ -1,10 +1,18 @@
 #include "Engine/Core/ComponentFactory.h"
 
 #include "Engine/Core/Entity.h"
+#include "Engine/Core/EntityMedia.h"
+#include "Engine/Core/EntityStateMachine.h"
 
 ComponentFactory& ComponentFactory::Instance()
 {
 	static ComponentFactory instance;
+	static const bool registered = [] {
+		instance.Register("Animations", [](Entity& owner) { return std::make_unique<Animations>(owner.GetMesh()); });
+		instance.Register("Sounds", [](Entity&) { return std::make_unique<Sounds>(); });
+		instance.Register("EntityStateMachine", [](Entity&) { return std::make_unique<EntityStateMachine>(); });
+		return true;
+	}();
 	return instance;
 }
 

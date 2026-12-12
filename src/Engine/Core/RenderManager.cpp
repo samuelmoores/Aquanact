@@ -8,6 +8,7 @@
 #include "Engine/Core/ProjectManager.h"
 #include "Engine/Core/Window.h"
 #include "Engine/Core/Entity.h"
+#include "Engine/Core/Pickup.h"
 #include "Engine/Core/EntityStateMachine.h"
 #include "Engine/Core/Input.h"
 #include "Engine/Core/Scene.h"
@@ -24,6 +25,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <filesystem>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace
 {
@@ -696,12 +699,68 @@ void RenderManager::BuildRenderCommands(FrontEndManager& frontEndManager, SceneM
 		}
 		else
 		{
+			const Skeleton* previewPose = object->EditorPreviewSkeleton();
 			glm::vec3 worldBoundsMin(0.0f);
 			glm::vec3 worldBoundsMax(0.0f);
 			const bool hasWorldBounds = object->WorldAABB(worldBoundsMin, worldBoundsMax);
 			Submit(RenderCommand{ mesh, shader,
 				modelMatrix, object->skinned(), object->Id(),
-				worldBoundsMin, worldBoundsMax, hasWorldBounds, -1 });
+				worldBoundsMin, worldBoundsMax, hasWorldBounds, -1, previewPose });
+
+#ifdef AQUANACT_EDITOR
+			if (mesh->HasSkeleton() && engineState.IsEditorMode())
+			{
+				for (const SkeletalMeshSocket& socket : object->SkeletalSockets())
+				{
+					if (socket.previewPickupEntityId == 0)
+						continue;
+					Entity* previewEntity = nullptr;
+					if (Scene* scene = Root::Current().Scenes().ActiveLevel())
+						for (const std::unique_ptr<Entity>& candidate : scene->Objects())
+							if (candidate && candidate->Id() == socket.previewPickupEntityId
+								&& candidate->GetComponent<Pickup>())
+							{
+								previewEntity = candidate.get();
+								break;
+							}
+					if (!previewEntity || !previewEntity->GetMesh() || !previewEntity->GetShader())
+						continue;
+
+					glm::mat4 boneTransform(1.0f);
+					if (!mesh->BoneTransform(socket.boneName, boneTransform, previewPose))
+						continue;
+					glm::mat4 socketTransform(1.0f);
+					if (socket.worldSpace)
+					{
+						const glm::mat4 boneWorldTransform = modelMatrix * boneTransform;
+						socketTransform = glm::translate(glm::mat4(1.0f),
+							glm::vec3(boneWorldTransform[3]) + socket.worldPosition);
+						socketTransform = glm::rotate(socketTransform, socket.worldRotation.y, glm::vec3(0.0f, 1.0f, 0.0f));
+						socketTransform = glm::rotate(socketTransform, socket.worldRotation.x, glm::vec3(1.0f, 0.0f, 0.0f));
+						socketTransform = glm::rotate(socketTransform, socket.worldRotation.z, glm::vec3(0.0f, 0.0f, 1.0f));
+						socketTransform = glm::inverse(boneWorldTransform) * socketTransform;
+					}
+					else
+					{
+						socketTransform = glm::translate(glm::mat4(1.0f), socket.localPosition);
+						socketTransform = glm::rotate(socketTransform, socket.localRotation.y, glm::vec3(0.0f, 1.0f, 0.0f));
+						socketTransform = glm::rotate(socketTransform, socket.localRotation.x, glm::vec3(1.0f, 0.0f, 0.0f));
+						socketTransform = glm::rotate(socketTransform, socket.localRotation.z, glm::vec3(0.0f, 0.0f, 1.0f));
+					}
+					const Pickup* pickup = previewEntity->GetComponent<Pickup>();
+					if (!pickup)
+						continue;
+					glm::mat4 pickupTransform = glm::translate(glm::mat4(1.0f), pickup->AttachmentPositionOffset());
+					pickupTransform = glm::rotate(pickupTransform, pickup->AttachmentRotationOffset().y, glm::vec3(0.0f, 1.0f, 0.0f));
+					pickupTransform = glm::rotate(pickupTransform, pickup->AttachmentRotationOffset().x, glm::vec3(1.0f, 0.0f, 0.0f));
+					pickupTransform = glm::rotate(pickupTransform, pickup->AttachmentRotationOffset().z, glm::vec3(0.0f, 0.0f, 1.0f));
+					pickupTransform = glm::scale(pickupTransform, previewEntity->Scale());
+					Submit(RenderCommand{ previewEntity->GetMesh(), previewEntity->GetShader(),
+						modelMatrix * boneTransform * socketTransform * pickupTransform, false, 0,
+						glm::vec3(0.0f), glm::vec3(0.0f), false, -1 });
+				}
+			}
+#endif
 		}
 
 		if (hasParticles)
@@ -944,12 +1003,11 @@ void RenderManager::Loop(FrontEndManager& frontEndManager, FileManager& fileMana
 	const auto buildStart = std::chrono::high_resolution_clock::now();
 	BeginFrame();
 
-	// Editor scenes do not run gameplay components, but their selected initial
-	// animation still needs to advance. Previewing only the animator keeps Griff
-	// in Idle without applying gravity, input, or state transitions in the editor.
+	// Advance editor poses independently of the gameplay state machines.
 	if (engineState.IsEditorMode() && !ShouldPreviewMainMenu(frontEndManager, engineState))
 	{
-		bool animationDiagnosticsPublished = false;
+		Root::Current().Debugger().SetAnimationDiagnostics(
+			{}, {}, {}, {}, {}, {}, {}, {}, 0.0f, 0.0f, false, {}, -1, false, {});
 		if (Scene* activeLevel = SceneManager.ActiveLevel())
 		{
 			for (const std::unique_ptr<Entity>& object : activeLevel->Objects())
@@ -961,36 +1019,13 @@ void RenderManager::Loop(FrontEndManager& frontEndManager, FileManager& fileMana
 					if (ParticleSystem* particles = object->GetComponent<ParticleSystem>())
 						particles->Update(*object, input.Frame().deltaTime);
 
-					if (EntityStateMachine* stateMachine = object->GetEntityState())
+					if (Animations* animations = object->GetComponent<Animations>();
+						animations && !object->GetCutsceneAnimator())
 					{
-						if (animationDiagnosticsPublished || stateMachine->States().empty() || stateMachine->CurrentState().empty())
-							continue;
-						stateMachine->UpdateEditorPreview(input.Frame().deltaTime);
-						std::string stateListText;
-						for (const auto& state : stateMachine->States())
-						{
-							const std::string animationLabel = state.animationName.empty()
-								? "<none>"
-								: std::filesystem::path(state.animationName).filename().string();
-							stateListText += state.name + " -> animation " + animationLabel + "\n";
-						}
-						Root::Current().Debugger().SetAnimationDiagnostics(
-							stateMachine->CurrentState(),
-							stateMachine->DesiredState(),
-							stateMachine->LastTransitionDebug(),
-							stateMachine->LastTransitionFrom(),
-							stateMachine->LastTransitionTo(),
-							stateMachine->LastTransitionLeftOperandText(),
-							stateMachine->LastTransitionComparatorText(),
-							stateMachine->LastTransitionRightOperandText(),
-							stateMachine->LastTransitionLeftValue(),
-							stateMachine->LastTransitionRightValue(),
-							stateMachine->LastTransitionPassed(),
-							stateMachine->LastResolvedTargetState(),
-							stateMachine->LastResolvedTargetClipIndex(),
-							stateMachine->LastResolvedTargetFound(),
-							stateListText);
-						animationDiagnosticsPublished = true;
+						EntityStateMachine* stateMachine = object->GetEntityState();
+						Animator* preview = stateMachine ? stateMachine->GetEditorPreviewAnimator() : animations->PreviewAnimator();
+						if (preview)
+							preview->Update(input.Frame().deltaTime);
 					}
 				}
 			}

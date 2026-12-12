@@ -39,6 +39,7 @@ struct InstanceDefinition
 	float sphereRadiusOverride = 0.0f;
 	bool useBaseMeshCollider = false;
 	std::vector<SubmeshColliderSetting> submeshColliderSettings;
+	Sounds::EventMap soundEvents;
 	bool hasEntityStateMachineConfiguration = false;
 	std::string entityStateMachineInitialState;
 	std::vector<EntityStateMachine::State> entityStateMachineStates;

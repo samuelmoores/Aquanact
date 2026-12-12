@@ -19,6 +19,29 @@ struct EntityStateBindingSource
 	std::vector<BindableMember> members;
 };
 
+struct EntityStateMachineMediaUiState
+{
+	const Entity* entity = nullptr;
+	unsigned int entityId = 0;
+	std::string initialState;
+	int previewStateIndex = -1;
+	int previewFrame = 0;
+	bool previewPlaying = false;
+	int previewPlaybackBaseClip = -1;
+	int previewPlaybackOverlayClip = -1;
+	bool previewPartitionEnabled = false;
+	std::string previewPartitionStateName;
+	std::string previewPartitionBaseAnimation;
+	std::string previewAnimationName;
+	bool soundEventPopupRequested = false;
+	int selectedSoundEventIndex = -1;
+	int soundEventFrame = 0;
+	float soundEventVolume = 100.0f;
+	std::string soundEventSoundPath;
+	bool soundEventRandomSample = false;
+	int selectedSoundStateIndex = -1;
+};
+
 struct EntityStateMachineUiState
 {
 	bool initialized = false;
@@ -33,7 +56,6 @@ struct EntityStateMachineUiState
 	bool transitionWaitForCurrentStateComplete = false;
 	bool addStatePopupInitialized = false;
 	bool editStatePopupRequested = false;
-	bool soundEventPopupRequested = false;
 	int editingStateIndex = -1;
 	char stateEditName[64] = "";
 	char stateEditAnimationName[64] = "";
@@ -45,14 +67,6 @@ struct EntityStateMachineUiState
 	bool stateEditUseAnimationPartition = false;
 	std::string stateEditPartitionBoneName;
 	bool stateEditPartitionBelow = true;
-	int previewStateIndex = -1;
-	int previewFrame = 0;
-	bool previewPlaying = false;
-	int previewPlaybackBaseClip = -1;
-	int previewPlaybackOverlayClip = -1;
-	bool previewPartitionEnabled = false;
-	std::string previewPartitionStateName;
-	std::string previewPartitionBaseAnimation;
 	std::string stateEditTransformAnimationName;
 	bool stateEditUseTransformAnimation = false;
 	glm::vec3 stateEditTransformStartPosition{0.0f};
@@ -64,12 +78,6 @@ struct EntityStateMachineUiState
 	float stateEditTransformDuration = 1.0f;
 	std::vector<std::string> stateEditAnimationSequence;
 	std::string stateEditError;
-	int selectedSoundEventIndex = -1;
-	int soundEventFrame = 0;
-	float soundEventVolume = 100.0f;
-	std::string soundEventSoundPath;
-	bool soundEventRandomSample = false;
-	int selectedSoundStateIndex = -1;
 	bool addTransitionPopupInitialized = false;
 	bool editTransitionPopupRequested = false;
 	bool transitionListNeedsRefresh = false;
@@ -93,17 +101,17 @@ public:
 		const std::vector<EntityStateMachine::Transition>& transitions,
 		const std::vector<EntityStateBindingSource>& bindingSources,
 		EntityStateMachineUiState& ui);
-	void DrawSoundEventOverview(
+	static void DrawSoundEventOverview(const Sounds& sounds,
 		const std::vector<EntityStateMachine::State>& states,
-		EntityStateMachineUiState& ui);
+		EntityStateMachineMediaUiState& ui);
 	void DrawStateOverview(
 		EntityStateMachine& machine,
 		const std::vector<EntityStateMachine::State>& states,
 		EntityStateMachineUiState& ui);
-	void DrawAnimationOverview(
-		EntityStateMachine& machine,
+	static void DrawAnimationOverview(
+		Animations& animations, EntityStateMachine* machine,
 		const std::vector<EntityStateMachine::State>& states,
-		EntityStateMachineUiState& ui);
+		EntityStateMachineMediaUiState& ui);
 	void DrawTransitionEndpoints(
 		const std::vector<EntityStateMachine::State>& states,
 		EntityStateMachineUiState& ui);
@@ -137,6 +145,7 @@ public:
 	bool BeginPopup(EntityStateMachine& machine);
 	void EndPopup(EntityStateMachine& machine);
 	void Draw(EntityStateMachine& machine);
+	static bool DrawMedia(Entity& owner, EntityStateMachineMediaUiState& ui, bool allowRemoval);
 
 	static void CopyStateName(char* destination, std::size_t destinationSize, const std::string& value)
 	{

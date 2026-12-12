@@ -80,7 +80,8 @@ namespace {
 			return;
 		}
 
-		const auto& assimpTransforms = command.mesh->GetSkeleton().finalTransformations;
+		const Skeleton& pose = command.skinningPose ? *command.skinningPose : command.mesh->GetSkeleton();
+		const auto& assimpTransforms = pose.finalTransformations;
 		std::vector<glm::mat4> glmTransforms;
 		glmTransforms.reserve(assimpTransforms.size());
 		for (const aiMatrix4x4& aiMat : assimpTransforms)

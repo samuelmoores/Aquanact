@@ -36,7 +36,7 @@ namespace
 {
 	std::filesystem::path g_logPath;
 	std::chrono::steady_clock::time_point g_bootStart;
-	std::atomic<double> g_elapsedMilliseconds = 0.0;
+	std::atomic<std::int64_t> g_projectTimerStartTicks = 0;
 	std::atomic<bool> g_displayRefreshRequested = false;
 	std::jthread g_timerThread;
 	std::thread::id g_mainThreadId;
@@ -207,8 +207,8 @@ namespace
 void BootLog::Initialize(const char* executablePath)
 {
 	g_bootStart = std::chrono::steady_clock::now();
+	g_projectTimerStartTicks.store(g_bootStart.time_since_epoch().count(), std::memory_order_relaxed);
 	g_mainThreadId = std::this_thread::get_id();
-	g_elapsedMilliseconds.store(0.0, std::memory_order_relaxed);
 	g_displayRefreshRequested.store(false, std::memory_order_relaxed);
 	g_timerThread = std::jthread([](std::stop_token stopToken)
 	{
@@ -217,9 +217,6 @@ void BootLog::Initialize(const char* executablePath)
 		while (!stopToken.stop_requested())
 		{
 			nextTick += 16ms;
-			const double elapsed = std::chrono::duration<double, std::milli>(
-				std::chrono::steady_clock::now() - g_bootStart).count();
-			g_elapsedMilliseconds.store(elapsed, std::memory_order_relaxed);
 			g_displayRefreshRequested.store(true, std::memory_order_release);
 			std::this_thread::sleep_until(nextTick);
 		}
@@ -308,6 +305,13 @@ void BootLog::Initialize(const char* executablePath)
 	SetStage("process entry");
 }
 
+void BootLog::StartProjectTimer()
+{
+	const auto now = std::chrono::steady_clock::now();
+	g_projectTimerStartTicks.store(now.time_since_epoch().count(), std::memory_order_relaxed);
+	g_displayRefreshRequested.store(true, std::memory_order_release);
+}
+
 void BootLog::SetStage(const char* stage)
 {
 	std::size_t index = 0;
@@ -368,83 +372,61 @@ std::string BootLog::FormatDisplayLine(const std::string& line)
 {
 	const std::size_t timeStart = line.rfind('[');
 	std::string message = timeStart == std::string::npos ? line : line.substr(0, timeStart);
+	if (message == "Aquanact boot log") return "Starting Aquanact.";
+	if (message.rfind("Executable directory:", 0) == 0) return "Checking application files.";
+	if (message.rfind("Working directory:", 0) == 0) return "Checking project files.";
+	if (const std::size_t stage = message.find(" (boot stage '"); stage != std::string::npos)
+		message.resize(stage);
+	if (const std::size_t stage = message.find(" at boot stage '"); stage != std::string::npos)
+		message.resize(stage);
 	if (message.compare(0, 6, "BOOT: ") == 0) message.erase(0, 6);
-	if (message.rfind("Executable directory:", 0) == 0) message = "Checking executable folder";
-	else if (message.rfind("Working directory:", 0) == 0) message = "Checking working folder";
 
-	std::string module = "Engine";
-	std::string process = message;
-	const std::size_t colon = message.find(':');
-	if (colon != std::string::npos)
+	for (const char* prefix : { "Project boot profiler: ", "Physics boot profiler: ", "Model import: " })
 	{
-		module = message.substr(0, colon);
-		process = message.substr(colon + 1);
-		while (!process.empty() && process.front() == ' ') process.erase(process.begin());
-		if (module == "Project boot profiler") module = "Project";
-		else if (module == "Physics boot profiler") module = "Physics";
-		else if (module == "Model import") module = "Model";
-	}
-
-	for (const char* timingField : { "durationMs=", "durationNs=", "elapsedMs=" })
-	{
-		std::size_t timingStart = process.find(timingField);
-		while (timingStart != std::string::npos)
+		if (message.rfind(prefix, 0) == 0)
 		{
-			const std::size_t valueEnd = process.find_first_of(" ,|)", timingStart);
-			process.erase(timingStart, valueEnd == std::string::npos ? std::string::npos : valueEnd - timingStart);
-			timingStart = process.find(timingField);
+			message.erase(0, std::strlen(prefix));
+			break;
 		}
 	}
 
-	std::string data = "-";
-	for (const char* key : { "model", "entity", "scene", "name", "object" })
+	const std::size_t detailStart = message.find(" model='");
+	const std::size_t entityStart = message.find(" entity='");
+	const std::size_t sceneStart = message.find(" scene='");
+	const std::size_t nameStart = message.find(" name='");
+	const std::size_t objectStart = message.find(" object='");
+	const std::size_t timingStart = message.find(" durationMs=");
+	const std::size_t nanosecondTimingStart = message.find(" durationNs=");
+	const std::size_t elapsedTimingStart = message.find(" elapsedMs=");
+	const std::size_t byteCountStart = message.find(" bytes=");
+	for (const std::size_t position : { detailStart, entityStart, sceneStart, nameStart, objectStart,
+		timingStart, nanosecondTimingStart, elapsedTimingStart, byteCountStart })
 	{
-		const std::string marker = std::string(key) + "='";
-		const std::size_t valueStart = process.find(marker);
-		if (valueStart == std::string::npos) continue;
-		const std::size_t contentStart = valueStart + marker.size();
-		const std::size_t contentEnd = process.find('\'', contentStart);
-		if (contentEnd == std::string::npos) continue;
-		data = process.substr(contentStart, contentEnd - contentStart);
-		if (std::string(key) == "model") data = std::filesystem::path(data).filename().string();
-		process.erase(valueStart);
-		while (!process.empty() && (process.back() == ' ' || process.back() == ',')) process.pop_back();
-		break;
+		if (position != std::string::npos && position < message.size())
+			message.resize(position);
 	}
-	if (data == "-")
-	{
-		const std::size_t quoteStart = process.find('\'');
-		if (quoteStart != std::string::npos)
-		{
-			const std::size_t quoteEnd = process.find('\'', quoteStart + 1);
-			if (quoteEnd != std::string::npos)
-			{
-				data = process.substr(quoteStart + 1, quoteEnd - quoteStart - 1);
-				process.erase(quoteStart);
-				while (!process.empty() && (process.back() == ' ' || process.back() == ':' || process.back() == ',')) process.pop_back();
-			}
-		}
-	}
-
-	const auto shorten = [](std::string& value, std::size_t maxLength)
-	{
-		for (char& character : value) if (character == ',' || character == '\n' || character == '\r') character = ' ';
-		while (value.find("  ") != std::string::npos) value.replace(value.find("  "), 2, " ");
-		if (value.size() > maxLength) value = value.substr(0, maxLength - 3) + "...";
-	};
-	shorten(module, 16);
-	shorten(process, 52);
-	shorten(data, 32);
-	std::string description = process;
-	if (module != "Engine" && !module.empty()) description = module + ": " + description;
-	if (data != "-") description += " (" + data + ")";
-	shorten(description, 104);
-	return description;
+	if (const std::size_t quote = message.find(" '"); quote != std::string::npos)
+		message.resize(quote);
+	while (!message.empty() && (message.back() == ' ' || message.back() == ',' || message.back() == ':'))
+		message.pop_back();
+	while (!message.empty() && message.front() == ' ')
+		message.erase(message.begin());
+	if (message.empty()) return "Starting project.";
+	if (message.front() >= 'a' && message.front() <= 'z')
+		message.front() = static_cast<char>(message.front() - 'a' + 'A');
+	if (message.back() != '.' && message.back() != '!' && message.back() != '?')
+		message.push_back('.');
+	if (message.size() > 84)
+		message = message.substr(0, 81) + "...";
+	return message;
 }
 
 double BootLog::ElapsedMilliseconds()
 {
-	return g_elapsedMilliseconds.load(std::memory_order_relaxed);
+	const auto startTicks = g_projectTimerStartTicks.load(std::memory_order_relaxed);
+	const auto elapsedTicks = std::chrono::steady_clock::now().time_since_epoch()
+		- std::chrono::steady_clock::duration(startTicks);
+	return std::chrono::duration<double, std::milli>(elapsedTicks).count();
 }
 
 const char* BootLog::CurrentStage()

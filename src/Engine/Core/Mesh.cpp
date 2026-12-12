@@ -645,9 +645,33 @@ void Mesh::SetAmbientColor(int index, glm::vec3 color)
 		m_materials[index].ambientColor = color;
 }
 
-bool Mesh::Skinned()
+bool Mesh::Skinned() const
 {
 	return m_skinned;
+}
+
+bool Mesh::HasSkeleton() const
+{
+	return m_skinned && !m_skeleton.boneMapping.empty();
+}
+
+bool Mesh::BoneTransform(const std::string& boneName, glm::mat4& transform, const Skeleton* pose) const
+{
+	const Skeleton& skeleton = pose ? *pose : m_skeleton;
+	const auto found = skeleton.boneMapping.find(boneName);
+	if (found == skeleton.boneMapping.end()
+		|| found->second < 0
+		|| found->second >= static_cast<int>(skeleton.animatedBoneTransforms.size()))
+	{
+		return false;
+	}
+
+	const aiMatrix4x4& matrix = skeleton.animatedBoneTransforms[found->second];
+	transform[0][0] = matrix.a1; transform[1][0] = matrix.a2; transform[2][0] = matrix.a3; transform[3][0] = matrix.a4;
+	transform[0][1] = matrix.b1; transform[1][1] = matrix.b2; transform[2][1] = matrix.b3; transform[3][1] = matrix.b4;
+	transform[0][2] = matrix.c1; transform[1][2] = matrix.c2; transform[2][2] = matrix.c3; transform[3][2] = matrix.c4;
+	transform[0][3] = matrix.d1; transform[1][3] = matrix.d2; transform[2][3] = matrix.d3; transform[3][3] = matrix.d4;
+	return true;
 }
 
 int Mesh::NumBuffers() const

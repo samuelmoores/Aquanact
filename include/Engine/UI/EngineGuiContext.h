@@ -12,6 +12,7 @@ struct EngineGuiSelection
 	// Entity IDs remain stable when the scene vector is reordered or an earlier
 	// object is removed. Zero is reserved for no selection.
 	unsigned int entityId = 0;
+	int skeletalSocketIndex = -1;
 	// Imported mesh child selected in the scene hierarchy; -1 selects the entity.
 	int submeshIndex = -1;
 	// Runtime entity that owns components for the selected submesh child.

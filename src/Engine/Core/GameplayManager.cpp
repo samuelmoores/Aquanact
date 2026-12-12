@@ -414,6 +414,12 @@ void GameplayManager::Update(float dt, FrontEndManager& frontEndManager, Debug& 
 		return;
 	}
 
+	// Publish hits from the previous step before any entity evaluates its graph.
+	// Contacts between entities are visible together regardless of update order.
+	for (const auto& object : activeLevel->Objects())
+		if (object)
+			object->SnapshotPhysicsEvents();
+
 	if (!m_levelWon)
 	{
 		if (Root::Current().InputActions().WasPressed("Attack"))

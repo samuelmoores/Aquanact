@@ -93,6 +93,8 @@ namespace
 				definition.triggerRadius = trigger->Radius();
 				definition.triggerPositionOffset = trigger->PositionOffset();
 			}
+			if (const auto* sounds = dynamic_cast<const Sounds*>(component))
+				definition.soundEvents = sounds->Events();
 			if (const auto* machine = dynamic_cast<const EntityStateMachine*>(component))
 			{
 				definition.hasEntityStateMachineConfiguration = true;
@@ -233,13 +235,7 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 			contents += ";partition1;" + std::to_string(state.useAnimationPartition ? 1 : 0)
 				+ ";" + ProjectStateSerializer::EscapeField(state.partitionBoneName)
 				+ ";" + std::to_string(state.partitionBelow ? 1 : 0);
-			contents += ";" + std::to_string(state.soundEvents.size());
-			for (const auto& event : state.soundEvents)
-			{
-				contents += ";" + ProjectStateSerializer::EscapeField(event.soundName);
-				contents += ";" + std::to_string(event.frame) + ";" + std::to_string(event.volume);
-				contents += ";" + std::to_string(event.randomSample ? 1 : 0);
-			}
+			contents += ";0"; // Legacy per-state sound count.
 		}
 		contents += ";" + std::to_string(definition.entityStateMachineTransitions.size());
 		for (const auto& transition : definition.entityStateMachineTransitions)
@@ -284,6 +280,17 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 		contents += ";basecollider;" + std::to_string(definition.useBaseMeshCollider ? 1 : 0);
 		contents += ";capsuleradius;" + std::to_string(definition.capsuleRadiusOverride);
 		contents += ";sphereradius;" + std::to_string(definition.sphereRadiusOverride);
+		contents += ";separatemedia;" + std::to_string(definition.soundEvents.size());
+		for (const auto& [state, events] : definition.soundEvents)
+		{
+			contents += ";" + ProjectStateSerializer::EscapeField(state) + ";" + std::to_string(events.size());
+			for (const auto& event : events)
+			{
+				contents += ";" + ProjectStateSerializer::EscapeField(event.soundName)
+					+ ";" + std::to_string(event.frame) + ";" + std::to_string(event.volume)
+					+ ";" + std::to_string(event.randomSample ? 1 : 0);
+			}
+		}
 		contents += "\n";
 	}
 }
@@ -369,12 +376,12 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 				const int soundCount = std::stoi(fields.at(index++));
 				for (int soundIndex = 0; soundIndex < soundCount; ++soundIndex)
 				{
-					EntityStateMachine::SoundEvent event;
+					Sounds::Event event;
 					event.soundName = ProjectStateSerializer::UnescapeField(fields.at(index++));
 					event.frame = std::stof(fields.at(index++));
 					event.volume = std::stof(fields.at(index++));
 					event.randomSample = std::stoi(fields.at(index++)) != 0;
-					state.soundEvents.push_back(std::move(event));
+					definition.soundEvents[state.name].push_back(std::move(event));
 				}
 				definition.entityStateMachineStates.push_back(std::move(state));
 			}
@@ -477,6 +484,39 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 				++index;
 				definition.sphereRadiusOverride = std::max(0.0f, std::stof(fields.at(index++)));
 			}
+			const auto addComponentType = [&definition](const std::string& type)
+			{
+				if (std::find(definition.componentTypes.begin(), definition.componentTypes.end(), type)
+					== definition.componentTypes.end())
+					definition.componentTypes.push_back(type);
+			};
+			if (index < fields.size() && fields[index] == "separatemedia")
+			{
+				++index;
+				const auto stateCount = std::stoul(fields.at(index++));
+				for (std::size_t i = 0; i < stateCount; ++i)
+				{
+					const std::string state = ProjectStateSerializer::UnescapeField(fields.at(index++));
+					const auto eventCount = std::stoul(fields.at(index++));
+					for (std::size_t j = 0; j < eventCount; ++j)
+					{
+						Sounds::Event event;
+						event.soundName = ProjectStateSerializer::UnescapeField(fields.at(index++));
+						event.frame = std::stof(fields.at(index++));
+						event.volume = std::stof(fields.at(index++));
+						event.randomSample = fields.at(index++) == "1";
+						definition.soundEvents[state].push_back(std::move(event));
+					}
+				}
+			}
+			else
+			{
+				if (!definition.modelPath.empty() && std::find(definition.componentTypes.begin(),
+					definition.componentTypes.end(), "EntityStateMachine") != definition.componentTypes.end())
+					addComponentType("Animations");
+				if (!definition.soundEvents.empty())
+					addComponentType("Sounds");
+			}
 			if (!definition.name.empty() && (!definition.modelPath.empty() || definition.triggerVolume))
 				m_definitions[definition.name] = std::move(definition);
 		}
@@ -562,6 +602,10 @@ Entity* SpawnManager::SpawnInstance(Scene& scene, const std::string& definitionN
 		trigger->SetRadius(definition->second.triggerRadius);
 		trigger->SetPositionOffset(definition->second.triggerPositionOffset);
 	}
+	if (Sounds* sounds = instance->GetComponent<Sounds>())
+		for (const auto& [state, events] : definition->second.soundEvents)
+			for (const auto& event : events)
+				sounds->Add(state, event);
 	if (EntityStateMachine* stateMachine = instance->GetEntityState())
 	{
 		const InstanceDefinition& source = definition->second;
@@ -600,8 +644,6 @@ Entity* SpawnManager::SpawnInstance(Scene& scene, const std::string& definitionN
 						state.transformStartPosition, state.transformEndPosition, state.transformStartRotation,
 						state.transformEndRotation, state.transformStartScale, state.transformEndScale,
 						state.transformDuration);
-				for (const EntityStateMachine::SoundEvent& event : state.soundEvents)
-					stateMachine->AddStateSoundEvent(state.name, event);
 			}
 			stateMachine->SetInitialState(source.entityStateMachineInitialState);
 			for (const EntityStateMachine::Transition& transition : source.entityStateMachineTransitions)

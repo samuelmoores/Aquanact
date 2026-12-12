@@ -2,6 +2,9 @@
 
 #include "Engine/Core/EntityStateMachine.h"
 #include "Engine/Core/Entity.h"
+#include "Engine/Core/Pickup.h"
+#include "Engine/Core/Scene.h"
+#include "Engine/Core/SceneManager.h"
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/Root.h"
 #include "Engine/Core/Input.h"
@@ -14,6 +17,19 @@
 
 namespace
 {
+	Entity* FindSceneEntity(unsigned int entityId)
+	{
+		if (entityId == 0)
+			return nullptr;
+		Scene* scene = Root::Current().Scenes().ActiveLevel();
+		if (!scene)
+			return nullptr;
+		for (const std::unique_ptr<Entity>& entity : scene->Objects())
+			if (entity && entity->Id() == entityId)
+				return entity.get();
+		return nullptr;
+	}
+
 	// Build a normalized camera-relative movement basis. If the camera is in a
 	// degenerate orientation, fall back to world axes so movement still works.
 	glm::vec3 CameraForwardVector()
@@ -64,6 +80,32 @@ namespace
 
 }
 
+void PlayerController::SetPickupInRange(Entity& pickup, bool inRange)
+{
+	const Pickup* pickupComponent = pickup.GetComponent<Pickup>();
+	if (inRange)
+	{
+		if (!pickupComponent || !pickupComponent->Enabled())
+			return;
+		if (std::find(m_pickupsInRangeEntityIds.begin(), m_pickupsInRangeEntityIds.end(), pickup.Id())
+			== m_pickupsInRangeEntityIds.end())
+			m_pickupsInRangeEntityIds.push_back(pickup.Id());
+	}
+	else
+		m_pickupsInRangeEntityIds.erase(std::remove(m_pickupsInRangeEntityIds.begin(),
+			m_pickupsInRangeEntityIds.end(), pickup.Id()), m_pickupsInRangeEntityIds.end());
+}
+
+void PlayerController::OnTriggerEnter(Entity& triggerOwner)
+{
+	SetPickupInRange(triggerOwner, true);
+}
+
+void PlayerController::OnTriggerExit(Entity& triggerOwner)
+{
+	SetPickupInRange(triggerOwner, false);
+}
+
 void PlayerController::PreserveCameraDirection(const glm::vec3& direction)
 {
 	glm::vec3 horizontalDirection = direction;
@@ -107,7 +149,8 @@ void PlayerController::startUp(Entity& owner)
 	Controller::startUp(owner);
 	m_wantsToMove = false;
 	m_isHolding = false;
-	m_ballInRange = false;
+	m_pickupsInRangeEntityIds.clear();
+	m_heldPickupEntityId = 0;
 	m_movementLocked = false;
 	m_inputActions = &Root::Current().InputActions();
 }
@@ -159,8 +202,44 @@ void PlayerController::Move(Entity& owner, const glm::vec2& move2D, float dt)
 void PlayerController::Update(Entity& owner, float dt)
 {
 	const InputManager& input = m_inputActions ? *m_inputActions : Root::Current().InputActions();
-	if (m_ballInRange && input.WasPressed("Interact"))
-		m_isHolding = !m_isHolding;
+	if (input.WasPressed("Interact"))
+	{
+		if (m_heldPickupEntityId != 0)
+		{
+			const std::vector<Entity*> children = owner.Children();
+			for (Entity* child : children)
+				if (child && child->Id() == m_heldPickupEntityId)
+				{
+					child->Detach(true);
+					break;
+				}
+			m_heldPickupEntityId = 0;
+			m_isHolding = false;
+		}
+		else
+		{
+			Entity* pickupEntity = nullptr;
+			const Pickup* pickup = nullptr;
+			for (unsigned int pickupId : m_pickupsInRangeEntityIds)
+			{
+				Entity* candidate = FindSceneEntity(pickupId);
+				const Pickup* candidatePickup = candidate ? candidate->GetComponent<Pickup>() : nullptr;
+				if (candidatePickup && candidatePickup->Enabled())
+				{
+					pickupEntity = candidate;
+					pickup = candidatePickup;
+					break;
+				}
+			}
+			if (pickupEntity && pickup
+				&& pickupEntity->AttachToSocket(owner, pickup->AttachmentSocketName(),
+					pickup->AttachmentPositionOffset(), pickup->AttachmentRotationOffset()))
+			{
+				m_heldPickupEntityId = pickupEntity->Id();
+				m_isHolding = true;
+			}
+		}
+	}
 	const glm::vec2 move2D = input.VectorValue("Move");
 	m_wantsToMove = glm::length(move2D) > 0.0001f;
 	if (!m_wantsToMove)

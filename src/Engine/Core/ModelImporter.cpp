@@ -339,6 +339,12 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 	}
 
 	model.skeleton.finalTransformations.resize(model.skeleton.boneOffsetMatrices.size());
+	model.skeleton.animatedBoneTransforms.resize(model.skeleton.boneOffsetMatrices.size());
+	for (std::size_t boneIndex = 0; boneIndex < model.skeleton.boneOffsetMatrices.size(); ++boneIndex)
+	{
+		model.skeleton.animatedBoneTransforms[boneIndex] = model.skeleton.boneOffsetMatrices[boneIndex];
+		model.skeleton.animatedBoneTransforms[boneIndex].Inverse();
+	}
 	model.vertices = std::move(vertices);
 	model.faces = std::move(faces);
 

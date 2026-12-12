@@ -25,6 +25,17 @@ namespace
 {
 	unsigned int g_nextEntityId = 1;
 
+	struct PhysicsBinding
+	{
+		const char* name;
+		Entity::PhysicsEvent event;
+	};
+	constexpr PhysicsBinding physicsBindings[] = {
+		{ "OnCollide", Entity::PhysicsEvent::Collide },
+		{ "OnOverlap", Entity::PhysicsEvent::Overlap },
+		{ "OnOverlapEnd", Entity::PhysicsEvent::OverlapEnd }
+	};
+
 	std::vector<Component*> OrderedComponents(Entity& entity)
 	{
 		// Take a snapshot before sorting so update order is deterministic even if
@@ -46,7 +57,7 @@ Entity::Entity(std::string name, bool addDefaultComponents)
 	m_id = g_nextEntityId++;
 	if (addDefaultComponents)
 	{
-		AddComponent<EntityStateMachine>(m_mesh);
+		AddComponent<EntityStateMachine>();
 	}
 }
 
@@ -56,7 +67,6 @@ Entity::Entity(std::vector<Vertex3D> vertices, std::vector<uint32_t> faces)
 	m_skinned = false;
 	m_mesh = new Mesh(vertices, faces);
 	SyncSubmeshColliderSettings();
-	AddComponent<EntityStateMachine>(m_mesh);
 	m_shader.load("shaders/texture_perspective.vert", "shaders/texturing.frag");
 	m_shader.activate();
 	m_position = glm::vec3(0);
@@ -96,7 +106,7 @@ Entity::Entity(const char* modelFile, bool addDefaultComponents, bool loadAnimat
 			"Model is unavailable; keeping meshless scene entity: " + m_sourcePath);
 		if (addDefaultComponents)
 		{
-			AddComponent<EntityStateMachine>(nullptr);
+			AddComponent<EntityStateMachine>();
 		}
 		m_shader.load("shaders/phong.vert", "shaders/phong.frag");
 		return;
@@ -104,9 +114,10 @@ Entity::Entity(const char* modelFile, bool addDefaultComponents, bool loadAnimat
 	m_mesh = new Mesh(std::move(model));
 	SyncSubmeshColliderSettings();
 	m_skinned = m_mesh->Skinned();
-	if (addDefaultComponents)
+	if (addDefaultComponents && m_mesh->HasSkeleton())
 	{
-		AddComponent<EntityStateMachine>(m_mesh);
+		AddComponent<Animations>(m_mesh);
+		AddComponent<EntityStateMachine>();
 	}
 	m_shader.load("shaders/phong.vert", "shaders/phong.frag");
 	if (m_mesh)
@@ -239,14 +250,22 @@ bool Entity::RefreshAnimationsFromDisk()
 {
 	if (!m_mesh || !m_mesh->RefreshAnimationsFromDisk())
 		return false;
-	if (EntityStateMachine* stateMachine = GetEntityState())
-		stateMachine->ReloadAnimations(m_mesh);
+	if (Animations* animations = GetComponent<Animations>())
+		animations->Reload(m_mesh);
 	if (CutsceneAnimator* cutsceneAnimator = GetCutsceneAnimator())
 		cutsceneAnimator->ReloadAnimations(m_mesh);
 	return true;
 }
 ShaderProgram* Entity::GetShader() { return &m_shader; }
 EntityStateMachine* Entity::GetEntityState() { return GetComponent<EntityStateMachine>(); }
+
+const Skeleton* Entity::EditorPreviewSkeleton() const
+{
+	if (!Root::HasCurrent() || !Root::Current().State().IsEditorMode() || GetComponent<CutsceneAnimator>())
+		return nullptr;
+	const Animations* animations = GetComponent<Animations>();
+	return animations ? animations->PreviewSkeleton() : nullptr;
+}
 CutsceneAnimator* Entity::GetCutsceneAnimator() { return GetComponent<CutsceneAnimator>(); }
 Controller* Entity::GetController() { return GetComponent<Controller>(); }
 std::vector<Component*> Entity::Components()
@@ -378,12 +397,59 @@ void Entity::UpdateNonControllerComponents(float dt)
 
 void Entity::FirstFrameComponents()
 {
+	m_pendingPhysicsEvents = 0;
+	m_physicsEvents = 0;
 	// First-frame hooks are dispatched after startup so components can do any
 	// initialization that depends on the rest of the entity being present.
 	for (Component* component : OrderedComponents(*this))
 	{
 		component->FirstFrame(*this);
 	}
+}
+
+const std::vector<BindableMember>& Entity::PhysicsBindableMembers()
+{
+	static const auto members = []
+	{
+		std::vector<BindableMember> result;
+		for (const auto& binding : physicsBindings)
+			result.push_back({ binding.name, binding.name, "bool" });
+		return result;
+	}();
+	return members;
+}
+
+bool Entity::TryGetPhysicsBindableValue(const std::string& name, float& value) const
+{
+	for (const auto& binding : physicsBindings)
+	{
+		if (name == binding.name)
+		{
+			value = (m_physicsEvents & static_cast<unsigned int>(binding.event)) ? 1.0f : 0.0f;
+			return true;
+		}
+	}
+	return false;
+}
+
+void Entity::RecordPhysicsEvent(PhysicsEvent event, Entity* other)
+{
+	const unsigned int flag = static_cast<unsigned int>(event);
+	const auto record = [flag](Entity& entity)
+	{
+		entity.m_pendingPhysicsEvents |= flag;
+		if (entity.IsSubmeshComponentOwner() && entity.Parent())
+			entity.Parent()->m_pendingPhysicsEvents |= flag;
+	};
+	record(*this);
+	if (other && other != this)
+		record(*other);
+}
+
+void Entity::SnapshotPhysicsEvents()
+{
+	m_physicsEvents = m_pendingPhysicsEvents;
+	m_pendingPhysicsEvents = 0;
 }
 void Entity::startUp()
 {
@@ -424,7 +490,17 @@ glm::mat4 Entity::BuildModelMatrix()
 	m = glm::rotate(m, m_rotation[0], glm::vec3(1, 0, 0));
 	m = glm::rotate(m, m_rotation[2], glm::vec3(0, 0, 1));
 	m = glm::scale(m, m_scale);
-	return m_parent ? m_parent->BuildModelMatrix() * m : m;
+	if (!m_parent)
+		return m;
+
+	glm::mat4 parentTransform = m_parent->BuildModelMatrix();
+	glm::mat4 socketTransform(1.0f);
+	if (!m_parentSocketName.empty()
+		&& m_parent->SkeletalSocketTransform(m_parentSocketName, socketTransform, &parentTransform))
+	{
+		parentTransform = socketTransform;
+	}
+	return parentTransform * m;
 }
 
 void Entity::Rotate(glm::vec3 delta) { m_rotation += delta; }
@@ -458,7 +534,7 @@ bool Entity::intersectsRayMesh(glm::vec3 origin, glm::vec3& direction) { return 
 bool Entity::skinned()
 {
 	return m_skinned &&
-		(GetComponent<EntityStateMachine>() != nullptr || GetComponent<CutsceneAnimator>() != nullptr);
+		(GetComponent<Animations>() != nullptr || GetComponent<CutsceneAnimator>() != nullptr);
 }
 std::string Entity::SourcePath() const { return m_sourcePath; }
 glm::vec3 Entity::Position() const { return m_position; }
@@ -520,9 +596,59 @@ bool Entity::AttachTo(Entity& parent, glm::vec3 localPosition, glm::vec3 localRo
 
 	Detach(false);
 	m_parent = &parent;
+	m_parentSocketName.clear();
 	m_position = localPosition;
 	m_rotation = localRotation;
 	parent.m_children.push_back(this);
+	return true;
+}
+
+bool Entity::AttachToSocket(Entity& parent, const std::string& socketName,
+	glm::vec3 localPosition, glm::vec3 localRotation)
+{
+	const glm::mat4 parentWorldTransform = parent.BuildModelMatrix();
+	glm::mat4 socketTransform(1.0f);
+	if (socketName.empty() || !parent.SkeletalSocketTransform(socketName, socketTransform, &parentWorldTransform))
+		return false;
+	if (!AttachTo(parent, localPosition, localRotation))
+		return false;
+	m_parentSocketName = socketName;
+	return true;
+}
+
+bool Entity::SkeletalSocketTransform(const std::string& socketName, glm::mat4& transform,
+	const glm::mat4* entityWorldTransform) const
+{
+	if (!m_mesh)
+		return false;
+	const auto socket = std::find_if(m_skeletalSockets.begin(), m_skeletalSockets.end(),
+		[&socketName](const SkeletalMeshSocket& candidate) { return candidate.name == socketName; });
+	if (socket == m_skeletalSockets.end())
+		return false;
+
+	glm::mat4 boneTransform(1.0f);
+	if (!m_mesh->BoneTransform(socket->boneName, boneTransform, EditorPreviewSkeleton()))
+		return false;
+	glm::mat4 offset = glm::translate(glm::mat4(1.0f), socket->localPosition);
+	offset = glm::rotate(offset, socket->localRotation.y, glm::vec3(0.0f, 1.0f, 0.0f));
+	offset = glm::rotate(offset, socket->localRotation.x, glm::vec3(1.0f, 0.0f, 0.0f));
+	offset = glm::rotate(offset, socket->localRotation.z, glm::vec3(0.0f, 0.0f, 1.0f));
+	if (!entityWorldTransform)
+		return false;
+	const glm::mat4 boneWorldTransform = *entityWorldTransform * boneTransform;
+	if (socket->worldSpace)
+	{
+		glm::mat4 worldOffset = glm::translate(glm::mat4(1.0f),
+			glm::vec3(boneWorldTransform[3]) + socket->worldPosition);
+		worldOffset = glm::rotate(worldOffset, socket->worldRotation.y, glm::vec3(0.0f, 1.0f, 0.0f));
+		worldOffset = glm::rotate(worldOffset, socket->worldRotation.x, glm::vec3(1.0f, 0.0f, 0.0f));
+		worldOffset = glm::rotate(worldOffset, socket->worldRotation.z, glm::vec3(0.0f, 0.0f, 1.0f));
+		transform = worldOffset;
+	}
+	else
+	{
+		transform = boneWorldTransform * offset;
+	}
 	return true;
 }
 
@@ -537,6 +663,7 @@ void Entity::Detach(bool preserveWorldTransform)
 
 	Entity* oldParent = m_parent;
 	m_parent = nullptr;
+	m_parentSocketName.clear();
 	const auto child = std::find(oldParent->m_children.begin(), oldParent->m_children.end(), this);
 	if (child != oldParent->m_children.end())
 		oldParent->m_children.erase(child);

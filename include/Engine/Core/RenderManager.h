@@ -14,6 +14,7 @@
 #include "Engine/Core/ProjectStateData.h"
 
 class Window;
+class Entity;
 class SceneManager;
 class FrontEndManager;
 class FileManager;

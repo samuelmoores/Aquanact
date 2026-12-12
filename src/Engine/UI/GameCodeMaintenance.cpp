@@ -147,7 +147,6 @@ std::string GameCodeMaintenance::MakeComponentRegistryTemplate()
 	}
 	for (const std::string& name : names) result += "#include \"" + name + ".h\"\n";
 	result += "\n#include <memory>\n\nvoid RegisterGameComponents()\n{\n";
-	result += "\tComponentFactory::Instance().Register(\"EntityStateMachine\", [](Entity& owner) -> std::unique_ptr<Component>\n\t{\n\t\treturn std::make_unique<EntityStateMachine>(owner.GetMesh());\n\t});\n";
 	result += "\tComponentFactory::Instance().Register(\"Controller\", [](Entity&) -> std::unique_ptr<Component>\n\t{\n\t\treturn std::make_unique<Controller>();\n\t});\n";
 	result += "\tComponentFactory::Instance().Register(\"ParticleSystem\", [](Entity&) -> std::unique_ptr<Component>\n\t{\n\t\treturn std::make_unique<ParticleSystem>();\n\t});\n";
 	result += "\tComponentFactory::Instance().Register(\"TriggerSphere\", [](Entity&) -> std::unique_ptr<Component>\n\t{\n\t\treturn std::make_unique<TriggerSphere>();\n\t});\n";

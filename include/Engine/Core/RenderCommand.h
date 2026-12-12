@@ -15,6 +15,7 @@ struct RenderCommand {
 	bool hasWorldBounds = false;
 	// -1 draws every imported submesh; otherwise only this buffer is submitted.
 	int subMeshIndex = -1;
+	const Skeleton* skinningPose = nullptr;
 };
 
 struct ParticleRenderCommand
