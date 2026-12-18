@@ -227,17 +227,34 @@ add_dependencies(AquanactEngine AquanactGame)
 
 if (EMSCRIPTEN)
     target_compile_definitions(AquanactGame PRIVATE AQUANACT_WEB)
+    # Startup and asset loading use try/catch to recover from optional resource
+    # failures. Emscripten disables exception catching by default, which turns
+    # those recoverable errors into an unconditional browser abort.
+    target_compile_options(AquanactGame PRIVATE -fexceptions)
     if (NOT AQUANACT_WEB_ASSET_ROOT)
         set(AQUANACT_WEB_ASSET_ROOT "${AQUANACT_PROJECT_ROOT}/assets")
     endif()
     if (NOT AQUANACT_WEB_PROJECT_FILE)
         set(AQUANACT_WEB_PROJECT_FILE "${AQUANACT_PROJECT_ROOT}/project.aqua")
     endif()
+    set(AQUANACT_WEB_SHELL "${CMAKE_SOURCE_DIR}/scripts/web_shell.html")
+    set_property(TARGET AquanactGame APPEND PROPERTY LINK_DEPENDS "${AQUANACT_WEB_SHELL}")
+    configure_file("${CMAKE_SOURCE_DIR}/resources/bootImage/aquanact_transparent.png"
+        "${CMAKE_BINARY_DIR}/aquanact-boot.png" COPYONLY)
     target_link_options(AquanactGame PRIVATE
+        "-fexceptions"
         "-sUSE_GLFW=3"
         "-sMAX_WEBGL_VERSION=2"
+		"-sEXPORTED_RUNTIME_METHODS=HEAPF32"
+        "--shell-file=${AQUANACT_WEB_SHELL}"
+		"-sFULL_ES3=1"
+		"-sASSERTIONS=2"
         "-sALLOW_MEMORY_GROWTH=1"
-		"--preload-file=${CMAKE_SOURCE_DIR}/resources@/resources"
+		# This build-tree folder combines engine resources with the MyGUI media
+		# copied by the target's resource-sync dependencies.
+		"--preload-file=${CMAKE_BINARY_DIR}/resources@/resources"
+		"--preload-file=${CMAKE_SOURCE_DIR}/shaders@/shaders"
+		"--preload-file=${CMAKE_SOURCE_DIR}/spritesheets@/spritesheets"
 		"--preload-file=${AQUANACT_WEB_PROJECT_FILE}@/project.aqua"
         "--preload-file=${AQUANACT_WEB_ASSET_ROOT}@/assets"
     )
@@ -272,7 +289,7 @@ if (MSVC)
     )
 endif()
 
-if (WIN32)
+if (WIN32 AND NOT EMSCRIPTEN)
     target_link_libraries(AquanactEngine PRIVATE Psapi)
     target_link_libraries(AquanactGame PRIVATE Psapi)
 endif()
@@ -295,9 +312,11 @@ find_package(glad CONFIG REQUIRED)
 target_link_libraries(AquanactEngine PRIVATE glad::glad)
 target_link_libraries(AquanactGame PRIVATE glad::glad)
 
-find_package(OpenGL REQUIRED)
-target_link_libraries(AquanactEngine PRIVATE OpenGL::GL)
-target_link_libraries(AquanactGame PRIVATE OpenGL::GL)
+if (NOT EMSCRIPTEN)
+    find_package(OpenGL REQUIRED)
+    target_link_libraries(AquanactEngine PRIVATE OpenGL::GL)
+    target_link_libraries(AquanactGame PRIVATE OpenGL::GL)
+endif()
 
 find_package(imgui CONFIG REQUIRED)
 target_link_libraries(AquanactEngine PRIVATE imgui::imgui)
@@ -330,11 +349,11 @@ if (VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
         PATHS "${_AQUANACT_VCPKG_MYGUI_RELEASE_LIB_DIR}"
         NO_DEFAULT_PATH REQUIRED)
     find_library(AQUANACT_MYGUI_OPENGL_LIBRARY_DEBUG
-        NAMES MyGUI.OpenGLPlatform_d MyGUI.OpenGLPlatform
+        NAMES MyGUI.OpenGLESPlatform_d MyGUI.OpenGLESPlatform MyGUI.OpenGLPlatform_d MyGUI.OpenGLPlatform
         PATHS "${_AQUANACT_VCPKG_MYGUI_DEBUG_LIB_DIR}"
         NO_DEFAULT_PATH REQUIRED)
     find_library(AQUANACT_MYGUI_OPENGL_LIBRARY_RELEASE
-        NAMES MyGUI.OpenGLPlatform
+        NAMES MyGUI.OpenGLESPlatform MyGUI.OpenGLPlatform
         PATHS "${_AQUANACT_VCPKG_MYGUI_RELEASE_LIB_DIR}"
         NO_DEFAULT_PATH REQUIRED)
 else()

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Aquanact</title>
+    <link rel="icon" href="aquanact-boot.png">
+    <style>
+        body { margin: 0; background: #050507; color: #e1e6ee; font: 16px system-ui, sans-serif; }
+        main { position: fixed; inset: 0; display: grid; place-items: center; }
+        canvas { display: block; max-width: 100vw; max-height: 100vh; object-fit: contain; }
+        #boot { position: absolute; inset: 0; display: grid; place-content: center; gap: 1rem; text-align: center; background: #050507; }
+        #boot[hidden] { display: none; }
+        #boot img { width: min(250px, 55vw); height: auto; margin-inline: auto; }
+    </style>
+</head>
+<body>
+    <main>
+        <canvas id="canvas" tabindex="-1" aria-label="Aquanact game"></canvas>
+        <div id="boot">
+            <img src="aquanact-boot.png" alt="Aquanact">
+            <div id="status" role="status">Loading Aquanact…</div>
+        </div>
+    </main>
+    <script>
+        const boot = document.getElementById('boot');
+        const statusText = document.getElementById('status');
+        const canvas = document.getElementById('canvas');
+        canvas.addEventListener('contextmenu', event => event.preventDefault());
+
+        function showBootFailure() {
+            boot.hidden = false;
+            statusText.textContent = 'Aquanact stopped. See the browser console for details.';
+        }
+
+        var Module = {
+            canvas,
+            onAbort: showBootFailure,
+            onBootFailure: showBootFailure,
+            onFirstGameFrame() { boot.hidden = true; }
+        };
+        window.addEventListener('error', event => {
+            if (event.target instanceof HTMLScriptElement) showBootFailure();
+        }, true);
+    </script>
+    {{{ SCRIPT }}}
+</body>
+</html>

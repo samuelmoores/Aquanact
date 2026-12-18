@@ -14,6 +14,7 @@ vcpkg_from_github(
         opengl.patch
         core-profile.patch
         sdl2-static.patch
+        emscripten-sdl-image.patch
 )
 
 if(VCPKG_TARGET_ARCHITECTURE STREQUAL "wasm32")

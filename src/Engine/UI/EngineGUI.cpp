@@ -81,7 +81,13 @@ void EngineGUI::startUp(Window& window)
 
 	ImGui::StyleColorsDark();
 	ImGui_ImplGlfw_InitForOpenGL(window.GLFW(), true);
+#ifdef __EMSCRIPTEN__
+	// The bundled ImGui backend selects its ES 2.0 shader path on Emscripten.
+	// WebGL 2 accepts these GLSL ES 1.00 shaders, but not the desktop 3.30 path.
+	ImGui_ImplOpenGL3_Init("#version 100");
+#else
 	ImGui_ImplOpenGL3_Init("#version 330");
+#endif
 	m_initialized = true;
 	m_waitingForStartupProject = Root::Current().State().IsEditorMode();
 	m_bootImageTimeRemaining = 0.0f;

@@ -39,12 +39,21 @@
 #include <MYGUI/MyGUI_FontManager.h>
 #include <MYGUI/MyGUI_IFont.h>
 #include <MYGUI/MyGUI_ITexture.h>
+#if defined(AQUANACT_WEB)
+#include <MYGUI/MyGUI_OpenGLESTexture.h>
+#include <MYGUI/MyGUI_OpenGLESDataManager.h>
+#include <MYGUI/MyGUI_OpenGLESPlatform.h>
+using GameGUITexture = MyGUI::OpenGLESTexture;
+using GameGUIDataManager = MyGUI::OpenGLESDataManager;
+#else
 #include <MYGUI/MyGUI_OpenGLTexture.h>
 #include <MYGUI/MyGUI_OpenGLDataManager.h>
 #include <MYGUI/MyGUI_OpenGLPlatform.h>
+using GameGUITexture = MyGUI::OpenGLTexture;
+using GameGUIDataManager = MyGUI::OpenGLDataManager;
+#endif
 #include <MYGUI/MyGUI_LayerManager.h>
 #include <MYGUI/MyGUI_PointerManager.h>
-#include <MYGUI/MyGUI_OpenGLImageLoader.h>
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
@@ -120,7 +129,7 @@ namespace {
 
 	std::string InspectFontAtlasOnGPU(MyGUI::ITexture* atlas, const MyGUI::GlyphInfo* glyph)
 	{
-		const auto* glAtlas = dynamic_cast<MyGUI::OpenGLTexture*>(atlas);
+		const auto* glAtlas = dynamic_cast<GameGUITexture*>(atlas);
 		if (!glAtlas)
 		{
 			return "gpuAtlas=not-an-OpenGL-texture";
@@ -956,17 +965,12 @@ void GameGUI::startUp(Window& window)
 	// before the platform and resource paths were ready.
 	try
 	{
-		m_platform = new MyGUI::OpenGLPlatform();
-		m_platform->initialise(&m_imageLoader);
-		int framebufferWidth = 0;
-		int framebufferHeight = 0;
-		window.GetFramebufferSize(framebufferWidth, framebufferHeight);
-		m_platform->getRenderManagerPtr()->setViewSize(framebufferWidth, framebufferHeight);
+		m_platform = new GameGUIPlatform();
 		// MyGUI resolves XML resources through its data manager. Register the build
 		// output root without recursion so it can find the copied XML/PNG skin files
 		// without scanning nested build-tree copies under vcpkg.
 		const std::filesystem::path resourceRoot = Root::Current().FileSystemRef().ExecutableDirectory();
-		MyGUI::OpenGLDataManager& dataManager = MyGUI::OpenGLDataManager::getInstance();
+		GameGUIDataManager& dataManager = GameGUIDataManager::getInstance();
 		const auto logDirectory = [&resourceRoot](const std::filesystem::path& path)
 		{
 			std::error_code error;
@@ -1002,6 +1006,13 @@ void GameGUI::startUp(Window& window)
 			dataManager.addResourceLocation(Root::Current().Projects().ProjectAssetsDirectory().string(), true);
 			Root::Current().Debugger().LogTagged("MyGUI", "registered project asset location: '" + Root::Current().Projects().ProjectAssetsDirectory().string() + "'");
 		}
+		// OpenGLESPlatform compiles its default shader during initialise(), so its
+		// shader files must be resolvable before the platform starts.
+		m_platform->initialise(&m_imageLoader);
+		int framebufferWidth = 0;
+		int framebufferHeight = 0;
+		window.GetFramebufferSize(framebufferWidth, framebufferHeight);
+		m_platform->getRenderManagerPtr()->setViewSize(framebufferWidth, framebufferHeight);
 		// Gui has to exist only after the platform and resources are available. That
 		// ordering fixed the runtime exceptions we saw during the first integration pass.
 		m_gui = new MyGUI::Gui();
@@ -1346,7 +1357,7 @@ void GameGUI::DrawCreatorDiagnosticsWindow(bool* open) const
 								<< ", format=" << atlas->getFormat().getValue()
 								<< ", usage=" << atlas->getUsage().getValue()
 								<< ", locked=" << (atlas->isLocked() ? "yes" : "no");
-							if (const auto* glAtlas = dynamic_cast<MyGUI::OpenGLTexture*>(atlas))
+							if (const auto* glAtlas = dynamic_cast<GameGUITexture*>(atlas))
 							{
 								details << ", glTextureId=" << glAtlas->getTextureId()
 									<< ", glTextureObject=" << (glIsTexture(glAtlas->getTextureId()) ? "yes" : "no");
@@ -1434,7 +1445,7 @@ void GameGUI::DrawCreatorDiagnosticsWindow(bool* open) const
 							ImGui::Text("Font atlas: %s | %d x %d | format %d | usage %d | locked %s",
 								atlas->getName().c_str(), atlas->getWidth(), atlas->getHeight(),
 								atlas->getFormat().getValue(), atlas->getUsage().getValue(), atlas->isLocked() ? "yes" : "no");
-							if (const auto* glAtlas = dynamic_cast<MyGUI::OpenGLTexture*>(atlas))
+							if (const auto* glAtlas = dynamic_cast<GameGUITexture*>(atlas))
 							{
 								ImGui::Text("Font atlas GL texture: id %u | object %s",
 									glAtlas->getTextureId(), glIsTexture(glAtlas->getTextureId()) ? "valid" : "MISSING");

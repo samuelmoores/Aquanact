@@ -139,6 +139,7 @@ private:
 	GLFWmousebuttonfun m_previousMouseButtonCallback = nullptr;
 	GLFWcursorposfun m_previousCursorPosCallback = nullptr;
 	bool m_windowFocused = false;
+	bool m_audioResumeRequested = false;
 
 	// -------------------------------------------------------------------------
 	// Published frame and input-context state

@@ -17,6 +17,10 @@
 #include <utility>
 #include <vector>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -38,7 +42,9 @@ namespace
 	std::chrono::steady_clock::time_point g_bootStart;
 	std::atomic<std::int64_t> g_projectTimerStartTicks = 0;
 	std::atomic<bool> g_displayRefreshRequested = false;
+#ifndef __EMSCRIPTEN__
 	std::jthread g_timerThread;
+#endif
 	std::thread::id g_mainThreadId;
 	std::chrono::steady_clock::time_point g_lastProfilerDisplayUpdate;
 	std::mutex g_logMutex;
@@ -210,6 +216,7 @@ void BootLog::Initialize(const char* executablePath)
 	g_projectTimerStartTicks.store(g_bootStart.time_since_epoch().count(), std::memory_order_relaxed);
 	g_mainThreadId = std::this_thread::get_id();
 	g_displayRefreshRequested.store(false, std::memory_order_relaxed);
+#ifndef __EMSCRIPTEN__
 	g_timerThread = std::jthread([](std::stop_token stopToken)
 	{
 		using namespace std::chrono_literals;
@@ -221,6 +228,7 @@ void BootLog::Initialize(const char* executablePath)
 			std::this_thread::sleep_until(nextTick);
 		}
 	});
+#endif
 	{
 		std::lock_guard<std::mutex> lock(g_profilerDisplayMutex);
 		g_lastProfilerDisplayUpdate = {};
@@ -455,5 +463,9 @@ void BootLog::WriteException(const char* context, const char* message)
 		context ? context : "unhandled exception",
 		message ? message : "no exception detail",
 		g_stages[static_cast<std::size_t>(g_stageIndex)]);
-	AppendTimedLine(line);
+#ifdef __EMSCRIPTEN__
+	std::fprintf(stderr, "%s\n", line);
+	EM_ASM({ if (Module['onBootFailure']) Module['onBootFailure'](); });
+#endif
+	AppendTimedLine(line, false);
 }

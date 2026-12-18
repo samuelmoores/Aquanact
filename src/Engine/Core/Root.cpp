@@ -141,7 +141,7 @@ void Root::startUp(int argc, char** argv)
 	BootLog::SetStage("FrontEndManager startup");
 	m_frontEndManager->startUp(*m_window);
 
-#ifdef AQUANACT_GAME
+#if defined(AQUANACT_GAME) && !defined(__EMSCRIPTEN__)
 	// Present the packaged splash before initializing the remaining runtime
 	// systems or loading project state. This gives the user visible feedback
 	// during model, animation, and GUI asset loading.
@@ -337,7 +337,12 @@ void Root::RunFrame()
 		{
 			BootLog::SetStage(m_firstFrame ? "first frame complete" : "startup frame complete");
 			if (m_firstFrame)
+			{
 				m_firstFrame = false;
+			#ifdef __EMSCRIPTEN__
+				EM_ASM({ if (Module['onFirstGameFrame']) Module['onFirstGameFrame'](); });
+			#endif
+			}
 			--m_bootDiagnosticFramesRemaining;
 			if (m_bootDiagnosticFramesRemaining == 0)
 				BootLog::SetDisplayCallback({});

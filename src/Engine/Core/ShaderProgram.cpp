@@ -20,6 +20,45 @@ namespace
 		return requested;
 #endif
 	}
+
+	bool ReadShaderFile(const std::string& requestedPath, std::string& contents)
+	{
+		const std::filesystem::path resolvedPath = ResolveShaderPath(requestedPath);
+		std::ifstream file(resolvedPath);
+		if (!file.is_open())
+		{
+			std::cerr << "Could not open shader file: " << resolvedPath.generic_string() << '\n';
+			return false;
+		}
+
+		std::stringstream stream;
+		stream << file.rdbuf();
+		if (file.bad())
+		{
+			std::cerr << "Could not read shader file: " << resolvedPath.generic_string() << '\n';
+			return false;
+		}
+		contents = stream.str();
+	#ifdef __EMSCRIPTEN__
+		// WebGL 2 accepts GLSL ES 3.00, while the shared desktop shader files use
+		// GLSL 3.30/4.10. Adapt the version and add ES precision defaults at load.
+		const std::size_t versionStart = contents.find("#version");
+		if (versionStart != std::string::npos)
+		{
+			const std::size_t versionEnd = contents.find_first_of("\r\n", versionStart);
+			contents.replace(versionStart,
+				versionEnd == std::string::npos ? std::string::npos : versionEnd - versionStart,
+				"#version 300 es");
+			const std::size_t lineEnd = contents.find('\n', versionStart);
+			if (lineEnd != std::string::npos)
+				contents.insert(lineEnd + 1,
+					"precision highp float;\n"
+					"precision highp int;\n"
+					"precision highp sampler2DArray;\n");
+		}
+	#endif
+		return true;
+	}
 }
 
 ShaderProgram::ShaderProgram()
@@ -36,31 +75,9 @@ void ShaderProgram::load(const std::string& vertexShaderPath, const std::string&
 {
     std::string vertexCode;
     std::string fragmentCode;
-    std::ifstream vShaderFile;
-    std::ifstream fShaderFile;
-    // ensure ifstream objects can throw exceptions:
-    vShaderFile.exceptions(std::ifstream::failbit | std::ifstream::badbit);
-    fShaderFile.exceptions(std::ifstream::failbit | std::ifstream::badbit);
-    try
-    {
-        // open files
-        vShaderFile.open(ResolveShaderPath(vertexShaderPath));
-        fShaderFile.open(ResolveShaderPath(fragmentShaderPath));
-        std::stringstream vShaderStream, fShaderStream;
-        // read file's buffer contents into streams
-        vShaderStream << vShaderFile.rdbuf();
-        fShaderStream << fShaderFile.rdbuf();
-        // close file handlers
-        vShaderFile.close();
-        fShaderFile.close();
-        // convert stream into string
-        vertexCode = vShaderStream.str();
-        fragmentCode = fShaderStream.str();
-    }
-    catch (std::ifstream::failure& e)
-    {
-        throw std::runtime_error("Failed to locate vertex or fragment shader files");
-    }
+	if (!ReadShaderFile(vertexShaderPath, vertexCode)
+		|| !ReadShaderFile(fragmentShaderPath, fragmentCode))
+		return;
 
     const char* vShaderCode = vertexCode.c_str();
     const char* fShaderCode = fragmentCode.c_str();
@@ -78,7 +95,7 @@ void ShaderProgram::load(const std::string& vertexShaderPath, const std::string&
     if (!success)
     {
         glGetShaderInfoLog(vertex, 512, NULL, infoLog);
-        throw std::runtime_error(infoLog);
+        throw std::runtime_error(vertexShaderPath + ": " + infoLog);
     };
 
     // similiar for Fragment Shader
@@ -90,7 +107,7 @@ void ShaderProgram::load(const std::string& vertexShaderPath, const std::string&
     if (!success)
     {
         glGetShaderInfoLog(fragment, 512, NULL, infoLog);
-        throw std::runtime_error(infoLog);
+        throw std::runtime_error(fragmentShaderPath + ": " + infoLog);
     };
 
     // shader Program
@@ -103,7 +120,7 @@ void ShaderProgram::load(const std::string& vertexShaderPath, const std::string&
     if (!success)
     {
         glGetProgramInfoLog(m_programId, 512, NULL, infoLog);
-        throw std::runtime_error(infoLog);
+        throw std::runtime_error(vertexShaderPath + " + " + fragmentShaderPath + ": " + infoLog);
     }
 
     // delete the shaders as they're linked into our program now and no longer necessary
@@ -114,24 +131,10 @@ void ShaderProgram::load(const std::string& vertexShaderPath, const std::string&
 void ShaderProgram::load(const std::string& vertexShaderPath, const std::string& geometryShaderPath, const std::string& fragmentShaderPath)
 {
     std::string vertexCode, geometryCode, fragmentCode;
-    try
-    {
-        auto readFile = [](const std::string& path) {
-            std::ifstream file;
-            file.exceptions(std::ifstream::failbit | std::ifstream::badbit);
-			file.open(ResolveShaderPath(path));
-            std::stringstream ss;
-            ss << file.rdbuf();
-            return ss.str();
-        };
-        vertexCode   = readFile(vertexShaderPath);
-        geometryCode = readFile(geometryShaderPath);
-        fragmentCode = readFile(fragmentShaderPath);
-    }
-    catch (std::ifstream::failure&)
-    {
-        throw std::runtime_error("Failed to locate shader files");
-    }
+	if (!ReadShaderFile(vertexShaderPath, vertexCode)
+		|| !ReadShaderFile(geometryShaderPath, geometryCode)
+		|| !ReadShaderFile(fragmentShaderPath, fragmentCode))
+		return;
 
     int success;
     char infoLog[512];

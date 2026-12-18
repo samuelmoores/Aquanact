@@ -62,7 +62,9 @@ void OpenGLGraphics::SwapBuffers()
 void OpenGLGraphics::SetVSync(bool enabled)
 {
 	m_vsyncEnabled = enabled;
+#ifndef __EMSCRIPTEN__
 	glfwSwapInterval(enabled ? 1 : 0);
+#endif
 }
 
 void OpenGLGraphics::UpdateViewport()
@@ -89,7 +91,9 @@ void OpenGLGraphics::ConfigureDefaultState()
 {
 	// 3D rendering wants depth testing enabled and multisampling active.
 	glEnable(GL_DEPTH_TEST);
+#ifndef __EMSCRIPTEN__
 	glEnable(GL_MULTISAMPLE);
+#endif
 	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 }
 

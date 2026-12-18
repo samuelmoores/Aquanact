@@ -17,7 +17,7 @@ if (-not (Get-Command emcmake -ErrorAction SilentlyContinue)) {
     foreach ($emsdkCandidate in ($emsdkCandidates | Select-Object -Unique)) {
         $emsdkEnvironment = Join-Path $emsdkCandidate "emsdk_env.ps1"
         if (Test-Path -LiteralPath $emsdkEnvironment) {
-            & $emsdkEnvironment | Out-Null
+            . $emsdkEnvironment | Out-Null
             break
         }
     }
@@ -58,40 +58,58 @@ $env:PATH = "$ninjaDirectory;$env:PATH"
 $projectPath = (Resolve-Path -LiteralPath $ProjectFile).Path
 $outputPath = [System.IO.Path]::GetFullPath($OutputRoot)
 $assetPath = Join-Path (Split-Path -Parent $projectPath) "assets"
-$buildPath = Join-Path $sourcePath "out/build/web"
+# Keep Emscripten's cache separate from native presets and from any older
+# manually configured web build directory.
+$buildPath = Join-Path $sourcePath "out/build/web-wasm-final"
 
 if (-not (Test-Path -LiteralPath $assetPath -PathType Container)) {
     throw "The project assets folder was not found: $assetPath"
 }
 
-if (Test-Path -LiteralPath $buildPath) {
-    Remove-Item -LiteralPath $buildPath -Recurse -Force
-}
-
-if (Test-Path -LiteralPath $outputPath) {
-    Get-ChildItem -LiteralPath $outputPath -Force | Remove-Item -Recurse -Force
-}
-else {
-    New-Item -ItemType Directory -Force -Path $outputPath | Out-Null
-}
+New-Item -ItemType Directory -Force -Path $buildPath | Out-Null
+New-Item -ItemType Directory -Force -Path $outputPath | Out-Null
 
 $cmakeArguments = @(
     "-S", $sourcePath,
     "-B", $buildPath,
     "-G", "Ninja",
     "-DCMAKE_BUILD_TYPE=Release",
+    "-DCMAKE_MAKE_PROGRAM=$ninjaPath",
     "-DCMAKE_TOOLCHAIN_FILE=$vcpkgToolchain",
+    "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$(Join-Path $vcpkgRoot 'scripts/toolchains/emscripten.cmake')",
     "-DVCPKG_TARGET_TRIPLET=wasm32-emscripten",
     "-DVCPKG_HOST_TRIPLET=x64-windows",
-    "-DVCPKG_MANIFEST_INSTALL=OFF",
+    "-DVCPKG_OVERLAY_PORTS=$(Join-Path $sourcePath 'vcpkg-overlays')",
     "-DAQUANACT_WEB_ASSET_ROOT=$assetPath",
     "-DAQUANACT_WEB_PROJECT_FILE=$projectPath"
 )
-& emcmake cmake @cmakeArguments
-if ($LASTEXITCODE -ne 0) { throw "Emscripten CMake configuration failed." }
+Write-Output "Configuring the WebAssembly build..."
+$previousErrorActionPreference = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+Push-Location $sourcePath
+try {
+    & emcmake cmake @cmakeArguments 2>&1 | ForEach-Object { Write-Output $_ }
+    $configureExitCode = $LASTEXITCODE
+}
+finally {
+    Pop-Location
+    $ErrorActionPreference = $previousErrorActionPreference
+}
+if ($configureExitCode -ne 0) { throw "Emscripten CMake configuration failed with exit code $configureExitCode." }
 
-& cmake --build $buildPath --target AquanactGame --config Release
-if ($LASTEXITCODE -ne 0) { throw "Emscripten web build failed." }
+Write-Output "Compiling the game for the web..."
+$previousErrorActionPreference = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+Push-Location $sourcePath
+try {
+    & cmake --build $buildPath --target AquanactGame --config Release 2>&1 | ForEach-Object { Write-Output $_ }
+    $buildExitCode = $LASTEXITCODE
+}
+finally {
+    Pop-Location
+    $ErrorActionPreference = $previousErrorActionPreference
+}
+if ($buildExitCode -ne 0) { throw "Emscripten web build failed with exit code $buildExitCode." }
 
 $generatedFiles = Get-ChildItem -LiteralPath $buildPath -File -Recurse | Where-Object {
     $_.Extension -in @(".html", ".js", ".wasm", ".data") -and $_.BaseName -like "AquanactGame*"
@@ -104,6 +122,7 @@ foreach ($file in $generatedFiles) {
     $destinationName = if ($file.Extension -eq ".html") { "index.html" } else { $file.Name }
     Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $outputPath $destinationName) -Force
 }
+Copy-Item -LiteralPath (Join-Path $buildPath "aquanact-boot.png") -Destination $outputPath -Force
 
 if (-not (Test-Path -LiteralPath (Join-Path $outputPath "index.html"))) {
     throw "The web package is missing its required index.html entry point."

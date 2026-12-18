@@ -43,6 +43,17 @@ namespace {
 	constexpr int SpotShadowTextureUnit = 14;
 	constexpr int FirstPointShadowTextureUnit = 4;
 	constexpr int SplashTextureUnit = 5;
+	void SetDepthOnlyFramebufferBuffers()
+	{
+#ifdef __EMSCRIPTEN__
+		const GLenum noColorBuffers[] = { GL_NONE };
+		glDrawBuffers(1, noColorBuffers);
+#else
+		glDrawBuffer(GL_NONE);
+#endif
+		glReadBuffer(GL_NONE);
+	}
+
 	int FirstBuffer(const RenderCommand& command)
 	{
 		return command.subMeshIndex >= 0 ? command.subMeshIndex : 0;
@@ -297,18 +308,22 @@ void OpenGLGraphicsDevice::InitializeShadowMap()
 	glGenFramebuffers(1, &m_shadowFramebuffer);
 	glGenTextures(1, &m_shadowDepthTexture);
 	glBindTexture(GL_TEXTURE_2D, m_shadowDepthTexture);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, DirectionalShadowMapResolution, DirectionalShadowMapResolution, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, DirectionalShadowMapResolution, DirectionalShadowMapResolution, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+#ifdef __EMSCRIPTEN__
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+#else
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
 	const float borderColor[] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor);
+#endif
 
 	glBindFramebuffer(GL_FRAMEBUFFER, m_shadowFramebuffer);
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_shadowDepthTexture, 0);
-	glDrawBuffer(GL_NONE);
-	glReadBuffer(GL_NONE);
+	SetDepthOnlyFramebufferBuffers();
 	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
 	{
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -326,7 +341,7 @@ void OpenGLGraphicsDevice::InitializeShadowMap()
 		for (int face = 0; face < 6; ++face)
 		{
 			glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_DEPTH_COMPONENT24,
-				PointShadowMapResolution, PointShadowMapResolution, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+				PointShadowMapResolution, PointShadowMapResolution, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
 		}
 		glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -336,8 +351,7 @@ void OpenGLGraphicsDevice::InitializeShadowMap()
 
 		glBindFramebuffer(GL_FRAMEBUFFER, m_pointShadowFramebuffer);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_CUBE_MAP_POSITIVE_X, texture, 0);
-		glDrawBuffer(GL_NONE);
-		glReadBuffer(GL_NONE);
+		SetDepthOnlyFramebufferBuffers();
 		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
 		{
 			glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -349,7 +363,9 @@ void OpenGLGraphicsDevice::InitializeShadowMap()
 	glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
 	// Point-shadow PCF crosses cubemap faces. Seamless sampling prevents visible
 	// face-edge curves where adjacent depth faces meet.
+#ifndef __EMSCRIPTEN__
 	glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+#endif
 	m_pointShadowFarPlanes.fill(1.0f);
 	m_pointShadowMapsReady.fill(false);
 
@@ -358,17 +374,22 @@ void OpenGLGraphicsDevice::InitializeShadowMap()
 	glBindTexture(GL_TEXTURE_2D_ARRAY, m_spotShadowDepthTextureArray);
 	glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24,
 		SpotShadowMapResolution, SpotShadowMapResolution, LightingManager::MaxSpotLights,
-		0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+		0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
 	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+#ifdef __EMSCRIPTEN__
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+#else
 	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
 	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
 	glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_BORDER);
 	glTexParameterfv(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BORDER_COLOR, borderColor);
+#endif
 	glBindFramebuffer(GL_FRAMEBUFFER, m_spotShadowFramebuffer);
 	glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, m_spotShadowDepthTextureArray, 0, 0);
-	glDrawBuffer(GL_NONE);
-	glReadBuffer(GL_NONE);
+	SetDepthOnlyFramebufferBuffers();
 	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
 	{
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -788,8 +809,10 @@ void OpenGLGraphicsDevice::DrawParticles(const ParticleRenderCommand* commands, 
 	const GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
 	glEnable(GL_BLEND);
 	glDepthMask(GL_FALSE);
+#ifndef __EMSCRIPTEN__
 	glEnable(GL_PROGRAM_POINT_SIZE);
 	glEnable(GL_POINT_SPRITE);
+#endif
 	particleOffset = 0;
 	ParticleBlendMode activeBlendMode = static_cast<ParticleBlendMode>(-1);
 	for (std::size_t commandIndex = 0; commandIndex < commandCount; ++commandIndex)

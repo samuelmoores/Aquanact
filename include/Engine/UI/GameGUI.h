@@ -10,15 +10,25 @@
 #include <unordered_set>
 #include <vector>
 #include <glm/vec3.hpp>
+#if defined(AQUANACT_WEB)
+#include <MYGUI/MyGUI_OpenGLESImageLoader.h>
+#include <MYGUI/MyGUI_OpenGLESPlatform.h>
+using GameGUIImageLoaderBase = MyGUI::OpenGLESImageLoader;
+using GameGUIPlatform = MyGUI::OpenGLESPlatform;
+#else
 #include <MYGUI/MyGUI_OpenGLImageLoader.h>
+#include <MYGUI/MyGUI_OpenGLPlatform.h>
+using GameGUIImageLoaderBase = MyGUI::OpenGLImageLoader;
+using GameGUIPlatform = MyGUI::OpenGLPlatform;
+#endif
 #include <MYGUI/MyGUI_Colour.h>
 #include <MYGUI/MyGUI_ProgressBar.h>
 
 class Window;
 class Entity;
-namespace MyGUI { class Button; class ImageBox; class TextBox; class Widget; class OpenGLPlatform; }
+namespace MyGUI { class Button; class ImageBox; class TextBox; class Widget; }
 
-class GameGUIImageLoader final : public MyGUI::OpenGLImageLoader {
+class GameGUIImageLoader final : public GameGUIImageLoaderBase {
 public:
 	~GameGUIImageLoader() override = default;
 	void* loadImage(int& _width, int& _height, MyGUI::PixelFormat& _format, const std::string& _filename) override;
@@ -101,7 +111,7 @@ private:
 
 	// Core runtime
 	Window* m_window = nullptr;
-	MyGUI::OpenGLPlatform* m_platform = nullptr;
+	GameGUIPlatform* m_platform = nullptr;
 	MyGUI::Gui* m_gui = nullptr;
 	GameGUIImageLoader m_imageLoader;
 

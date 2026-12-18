@@ -91,7 +91,13 @@ void Audio::Init()
 	}
 
 	auto* state = new State();
-	const ma_result result = ma_engine_init(nullptr, &state->engine);
+	ma_engine_config engineConfig = ma_engine_config_init();
+#if defined(__EMSCRIPTEN__)
+	// ma_engine_init starts playback automatically unless this is disabled.
+	// Deferring the start lets the first mouse press satisfy browser autoplay rules.
+	engineConfig.noAutoStart = MA_TRUE;
+#endif
+	const ma_result result = ma_engine_init(&engineConfig, &state->engine);
 	if (result != MA_SUCCESS)
 	{
 		std::cerr << "Audio: failed to initialize miniaudio engine (error " << result << ")\n";
@@ -100,6 +106,10 @@ void Audio::Init()
 	}
 
 	state->initialized = true;
+	#ifdef __EMSCRIPTEN__
+	// Let the first browser input event start Web Audio. Browsers reject audio
+	// playback started during page initialization before a user gesture.
+	#else
 	const ma_result startResult = ma_engine_start(&state->engine);
 	if (startResult != MA_SUCCESS)
 	{
@@ -107,6 +117,7 @@ void Audio::Init()
 		delete state;
 		return;
 	}
+	#endif
 	m_state = state;
 }
 

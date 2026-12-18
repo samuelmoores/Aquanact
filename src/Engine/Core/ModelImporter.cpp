@@ -181,6 +181,9 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 	}
 
 	const unsigned int importFlags = flags | aiProcess_Triangulate | aiProcess_JoinIdenticalVertices;
+#ifdef __EMSCRIPTEN__
+	model.scene = model.importer->ReadFile(path, importFlags);
+#else
 	auto sceneRead = std::async(std::launch::async, [&model, &path, importFlags]()
 	{
 		return model.importer->ReadFile(path, importFlags);
@@ -188,6 +191,7 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 	while (sceneRead.wait_for(std::chrono::milliseconds(16)) != std::future_status::ready)
 		BootLog::PumpDisplay();
 	model.scene = sceneRead.get();
+#endif
 	if (!model.scene)
 	{
 		const double readMs = std::chrono::duration<double, std::milli>(
@@ -418,6 +422,9 @@ ImportedAnimationSet ModelImporter::ImportAnimations(const std::string& modelPat
 			+ "' animation='" + animationFile.string() + "'");
 		const auto animationReadStart = std::chrono::steady_clock::now();
 		const std::string animationPath = animationFile.string();
+#ifdef __EMSCRIPTEN__
+		const aiScene* animationScene = animationImporter->ReadFile(animationPath, aiProcess_Triangulate);
+#else
 		auto animationRead = std::async(std::launch::async, [&animationImporter, &animationPath]()
 		{
 			return animationImporter->ReadFile(animationPath, aiProcess_Triangulate);
@@ -425,6 +432,7 @@ ImportedAnimationSet ModelImporter::ImportAnimations(const std::string& modelPat
 		while (animationRead.wait_for(std::chrono::milliseconds(16)) != std::future_status::ready)
 			BootLog::PumpDisplay();
 		const aiScene* animationScene = animationRead.get();
+#endif
 		if (!animationScene)
 		{
 			const double animationReadMs = std::chrono::duration<double, std::milli>(

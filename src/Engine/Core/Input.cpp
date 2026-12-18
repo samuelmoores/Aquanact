@@ -1,10 +1,29 @@
 #include "Engine/Core/Input.h"
 
+#include "Engine/Core/Audio.h"
 #include "Engine/Core/Window.h"
 #include "GLFW/glfw3.h"
 
 #include <cmath>
 #include <algorithm>
+
+#if defined(AQUANACT_WEB)
+#include <emscripten.h>
+
+// Emscripten's GLFW shim does not implement GLFW gamepad mappings. Web builds
+// currently treat native gamepad input as unavailable while preserving the
+// desktop GLFW path.
+extern "C" int glfwJoystickIsGamepad(int)
+{
+	return GLFW_FALSE;
+}
+
+extern "C" int glfwGetGamepadState(int, GLFWgamepadstate* state)
+{
+	if (state) *state = GLFWgamepadstate{};
+	return GLFW_FALSE;
+}
+#endif
 
 #include <MYGUI/MyGUI_InputManager.h>
 #include <MYGUI/MyGUI_MouseButton.h>
@@ -36,6 +55,7 @@ void Input::startUp(Window& window)
 	m_runtimeOverlayOpen = false;
 	m_mouseCapturedByUI = false;
 	m_windowFocused = false;
+	m_audioResumeRequested = false;
 	m_lastRoutedMousePosition = glm::ivec2(0);
 	m_lastWindowMousePosition = glm::ivec2(0);
 	m_lastMouseRoutedToMyGUI = false;
@@ -133,7 +153,13 @@ void Input::Update()
 
 	// Refresh focus before updating cursor mode. This lets the cursor restore
 	// immediately when the window loses focus.
+#if defined(AQUANACT_WEB)
+	// Emscripten's GLFW shim returns the initial GLFW_FOCUSED hint. Use the
+	// browser's current focus state so gameplay keeps capture in the active tab.
+	m_windowFocused = EM_ASM_INT({ return document.hasFocus(); }) != 0;
+#else
 	m_windowFocused = glfwGetWindowAttrib(m_window->GLFW(), GLFW_FOCUSED) == GLFW_TRUE;
+#endif
 	const bool gameMode = m_context != InputContext::Editor &&
 		m_context != InputContext::GameGUIPreview;
 
@@ -246,10 +272,9 @@ void Input::CaptureCursorForLevel()
 	double y = 0.0;
 	glfwGetCursorPos(m_window->GLFW(), &x, &y);
 	m_lastCursorPos = glm::vec2(static_cast<float>(x), static_cast<float>(y));
-	// Hide explicitly before disabling the cursor. GLFW's disabled mode also
-	// hides it, but keeping both operations here makes the gameplay handoff
-	// unambiguous for every launch path, including New Game.
+#if !defined(AQUANACT_WEB)
 	HideMouseCursor();
+#endif
 	CaptureMouseCursor();
 }
 
@@ -484,6 +509,13 @@ void Input::HandleMouseButton(int button, int action)
 
 	if (action == GLFW_PRESS)
 	{
+#if defined(__EMSCRIPTEN__)
+		if (!m_audioResumeRequested)
+		{
+			Audio::Resume();
+			m_audioResumeRequested = true;
+		}
+#endif
 		m_pendingMouseEvents.push_back({ PendingMouseEvent::Type::Press, mouseX, mouseY });
 	}
 	else if (action == GLFW_RELEASE)
@@ -541,11 +573,26 @@ void Input::SetCursorMode(int mode)
 		return;
 	}
 
+	int nativeMode = mode;
+#if defined(AQUANACT_WEB)
+	if (mode == GLFW_CURSOR_DISABLED && glfwGetInputMode(m_window->GLFW(), GLFW_CURSOR) != mode &&
+		!EM_ASM_INT({ return !navigator.userActivation || navigator.userActivation.isActive; }))
+	{
+		return;
+	}
+	// Emscripten's GLFW supports normal and locked cursors. Hide an unlocked
+	// cursor with CSS while leaving browser pointer lock off.
+	if (mode == GLFW_CURSOR_HIDDEN)
+		nativeMode = GLFW_CURSOR_NORMAL;
+	if (m_cursorMode != mode)
+		EM_ASM({ Module["canvas"].style.cursor = $0 ? "none" : ""; }, mode == GLFW_CURSOR_HIDDEN);
+#endif
+
 	// Avoid reapplying the mode every frame. Repeated cursor-mode changes can
 	// generate synthetic cursor movement and look like physical mouse input.
-	if (glfwGetInputMode(m_window->GLFW(), GLFW_CURSOR) != mode)
+	if (glfwGetInputMode(m_window->GLFW(), GLFW_CURSOR) != nativeMode)
 	{
-		glfwSetInputMode(m_window->GLFW(), GLFW_CURSOR, mode);
+		glfwSetInputMode(m_window->GLFW(), GLFW_CURSOR, nativeMode);
 	}
 	m_cursorMode = mode;
 }

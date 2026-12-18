@@ -46,7 +46,9 @@ void Window::startUp()
     glfwMakeContextCurrent(m_glfwWindow);
     // Frame pacing is controlled by Root rather than the display compositor.
     // This keeps Present from blocking at an unexpected refresh interval.
+#ifndef __EMSCRIPTEN__
     glfwSwapInterval(0);
+#endif
 }
 
 void Window::shutDown()
