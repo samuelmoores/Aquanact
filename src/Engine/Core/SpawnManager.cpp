@@ -235,6 +235,7 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 			contents += ";partition1;" + std::to_string(state.useAnimationPartition ? 1 : 0)
 				+ ";" + ProjectStateSerializer::EscapeField(state.partitionBoneName)
 				+ ";" + std::to_string(state.partitionBelow ? 1 : 0);
+			contents += ";statevolume;" + std::to_string(state.soundVolume);
 			contents += ";0"; // Legacy per-state sound count.
 			contents += ";category1;" + ProjectStateSerializer::EscapeField(state.category)
 				+ ";" + std::to_string(state.categoryOrder);
@@ -374,6 +375,11 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 					state.useAnimationPartition = std::stoi(fields.at(index++)) != 0;
 					state.partitionBoneName = ProjectStateSerializer::UnescapeField(fields.at(index++));
 					state.partitionBelow = std::stoi(fields.at(index++)) != 0;
+				}
+				if (index < fields.size() && fields[index] == "statevolume")
+				{
+					++index;
+					state.soundVolume = std::clamp(std::stof(fields.at(index++)), 0.0f, 100.0f);
 				}
 				const int soundCount = std::stoi(fields.at(index++));
 				for (int soundIndex = 0; soundIndex < soundCount; ++soundIndex)
@@ -611,9 +617,11 @@ Entity* SpawnManager::SpawnInstance(Scene& scene, const std::string& definitionN
 		trigger->SetPositionOffset(definition->second.triggerPositionOffset);
 	}
 	if (Sounds* sounds = instance->GetComponent<Sounds>())
+	{
 		for (const auto& [state, events] : definition->second.soundEvents)
 			for (const auto& event : events)
 				sounds->Add(state, event);
+	}
 	if (EntityStateMachine* stateMachine = instance->GetEntityState())
 	{
 		const InstanceDefinition& source = definition->second;

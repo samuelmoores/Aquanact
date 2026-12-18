@@ -235,11 +235,10 @@ namespace ProjectStateSerializer {
 						state.partitionBoneName = ProjectStateFormat::UnescapeField(fields.at(index++));
 						state.partitionBelow = fields.at(index++) == "1";
 					}
-					if (index < fields.size() && fields[index] == "category1")
+					if (index < fields.size() && fields[index] == "statevolume")
 					{
 						++index;
-						state.category = ProjectStateFormat::UnescapeField(fields.at(index++));
-						state.categoryOrder = std::max(0, std::stoi(fields.at(index++)));
+						state.soundVolume = std::clamp(std::stof(fields.at(index++)), 0.0f, 100.0f);
 					}
 					result.states.push_back(std::move(state));
 				}
@@ -441,8 +440,7 @@ namespace ProjectStateSerializer {
 						contents += ";partition1;" + std::to_string(state.useAnimationPartition ? 1 : 0)
 							+ ";" + ProjectStateFormat::EscapeField(state.partitionBoneName)
 							+ ";" + std::to_string(state.partitionBelow ? 1 : 0);
-						contents += ";category1;" + ProjectStateFormat::EscapeField(state.category)
-							+ ";" + std::to_string(state.categoryOrder);
+						contents += ";statevolume;" + std::to_string(state.soundVolume);
 					}
 					contents += ";" + std::to_string(animator->Transitions().size());
 					for (const auto& transition : animator->Transitions())

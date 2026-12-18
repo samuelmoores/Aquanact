@@ -22,6 +22,20 @@
 #include <vector>
 
 namespace {
+	bool EnsureProjectAudioDirectories(const std::filesystem::path& projectDirectory)
+	{
+		std::error_code error;
+		for (const std::filesystem::path& directory : {
+			std::filesystem::path("assets/audio/music"),
+			std::filesystem::path("assets/audio/sfx") })
+		{
+			std::filesystem::create_directories(projectDirectory / directory, error);
+			if (error)
+				return false;
+		}
+		return true;
+	}
+
 	void SaveBuildProjectRootPreference(const std::filesystem::path& projectPath)
 	{
 #if defined(AQUANACT_PROJECT_ROOT_PREFERENCE_FILE) && !defined(AQUANACT_GAME)
@@ -508,6 +522,8 @@ bool ProjectManager::SaveProject(const std::filesystem::path& path, const SceneM
 	{
 		m_currentProjectPath = path;
 		SaveBuildProjectRootPreference(m_currentProjectPath);
+		if (!EnsureProjectAudioDirectories(ProjectDirectory()))
+			Root::Current().Debugger().LogMessage("Could not create the project's audio asset folders.");
 		Root::Current().Files().SetRootDirectory(ProjectAssetsDirectory() / "models");
 	}
 	return written;
@@ -592,6 +608,8 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 		// GUI/render state so every resolver points at this project's assets.
 		m_currentProjectPath = path;
 		SaveBuildProjectRootPreference(m_currentProjectPath);
+		if (!EnsureProjectAudioDirectories(ProjectDirectory()))
+			Root::Current().Debugger().LogMessage("Could not create the project's audio asset folders.");
 		Root::Current().Files().SetRootDirectory(ProjectAssetsDirectory() / "models");
 		Root::Current().Spawns().ResetForProject();
 		Root::Current().Debugger().LogProjectLoadStatus("Loading spawn data");
@@ -715,7 +733,7 @@ bool ProjectManager::CreateNewProject(const std::filesystem::path& path, SceneMa
 		return false;
 	}
 	std::error_code directoryError;
-	for (const char* assetDirectory : { "audio", "gameGUI", "models", "textures" })
+	for (const char* assetDirectory : { "audio/music", "audio/sfx", "gameGUI", "models", "textures" })
 	{
 		std::filesystem::create_directories(path.parent_path() / "assets" / assetDirectory, directoryError);
 		if (directoryError)

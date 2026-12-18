@@ -33,7 +33,18 @@ struct EntityStateMachineMediaUiState
 	std::string previewPartitionStateName;
 	std::string previewPartitionBaseAnimation;
 	std::string previewAnimationName;
-	bool soundEventPopupRequested = false;
+	bool showSoundControls = true;
+	bool previewSoundTimelineInitialized = false;
+	float previewSoundPreviousTicks = 0.0f;
+	std::string previewSoundStateName;
+	int draggingSoundTimelineEvent = -1;
+	int draggedSoundTimelineFrame = 0;
+	bool draggingPreviewPlayhead = false;
+	bool soundEventWindowOpen = false;
+	bool soundBrowserOpen = false;
+	std::string soundBrowserDirectory;
+	std::string soundBrowserSelectedFile;
+	std::string soundPreviewAudioKey;
 	int selectedSoundEventIndex = -1;
 	int soundEventFrame = 0;
 	float soundEventVolume = 100.0f;
@@ -115,8 +126,8 @@ public:
 		EntityStateMachine& machine,
 		const std::vector<EntityStateMachine::State>& states,
 		EntityStateMachineUiState& ui);
-	static void DrawAnimationOverview(
-		Animations& animations, EntityStateMachine* machine,
+	static bool DrawAnimationOverview(
+		Animations& animations, EntityStateMachine* machine, Sounds* sounds,
 		const std::vector<EntityStateMachine::State>& states,
 		EntityStateMachineMediaUiState& ui);
 	void DrawTransitionEndpoints(

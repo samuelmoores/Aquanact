@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -181,6 +182,8 @@ namespace EngineGuiWidgets
 		std::vector<std::string> extensions;
 		bool directoriesOnly = false;
 		const char* emptyPreview = "<select asset>";
+		bool recursiveSearch = false;
+		bool hierarchicalSearch = false;
 	};
 
 	inline std::filesystem::path SourceAssetDirectory(const std::filesystem::path& relativePath)
@@ -209,6 +212,76 @@ namespace EngineGuiWidgets
 		{
 			return false;
 		}
+		if (options.hierarchicalSearch)
+		{
+			std::function<void(const std::filesystem::path&, const std::filesystem::path&)> drawDirectory;
+			drawDirectory = [&](const std::filesystem::path& directory, const std::filesystem::path& relativeDirectory)
+			{
+				std::vector<std::filesystem::directory_entry> directories;
+				std::vector<std::filesystem::directory_entry> files;
+				std::error_code directoryError;
+				for (std::filesystem::directory_iterator iterator(directory, directoryError), end;
+					iterator != end && !directoryError; iterator.increment(directoryError))
+				{
+					const auto& entry = *iterator;
+					if (entry.is_directory(directoryError))
+						directories.push_back(entry);
+					else if (!options.directoriesOnly && entry.is_regular_file(directoryError))
+					{
+						const std::string extension = entry.path().extension().string();
+						if (options.extensions.empty()
+							|| std::find(options.extensions.begin(), options.extensions.end(), extension) != options.extensions.end())
+							files.push_back(entry);
+					}
+					directoryError.clear();
+				}
+				auto byFilename = [](const auto& left, const auto& right)
+				{
+					return left.path().filename().string() < right.path().filename().string();
+				};
+				std::sort(directories.begin(), directories.end(), byFilename);
+				std::sort(files.begin(), files.end(), byFilename);
+
+				for (const auto& file : files)
+				{
+					const std::filesystem::path relativePath = relativeDirectory / file.path().filename();
+					const std::string pathText = relativePath.generic_string();
+					const std::string assetPath = options.relativePrefix + pathText;
+					const bool selected = selectedPath == assetPath;
+					if (ImGui::Selectable(file.path().filename().string().c_str(), selected))
+					{
+						selectedPath = assetPath;
+						changed = true;
+					}
+					if (selected)
+						ImGui::SetItemDefaultFocus();
+				}
+
+				for (const auto& subdirectory : directories)
+				{
+					const std::string name = subdirectory.path().filename().string();
+					if (!ImGui::BeginMenu(name.c_str()))
+						continue;
+					const std::filesystem::path childRelativeDirectory = relativeDirectory / subdirectory.path().filename();
+					if (options.directoriesOnly)
+					{
+						const std::string folderPath = options.relativePrefix + childRelativeDirectory.generic_string();
+						if (ImGui::Selectable("Select this folder", selectedPath == folderPath))
+						{
+						selectedPath = folderPath;
+						changed = true;
+					}
+					}
+					drawDirectory(subdirectory.path(), childRelativeDirectory);
+					ImGui::EndMenu();
+				}
+			};
+			std::error_code error;
+			if (std::filesystem::is_directory(options.directory, error) && !error)
+				drawDirectory(options.directory, {});
+			ImGui::EndCombo();
+			return changed;
+		}
 
 		struct AssetOption
 		{
@@ -219,30 +292,38 @@ namespace EngineGuiWidgets
 		std::error_code error;
 		if (std::filesystem::exists(options.directory, error) && !error)
 		{
-			for (const auto& entry : std::filesystem::directory_iterator(options.directory, error))
+			auto addEntry = [&](const std::filesystem::directory_entry& entry)
 			{
-				if (error)
-				{
-					break;
-				}
-
 				const bool isDirectory = entry.is_directory(error);
 				if (error || (options.directoriesOnly ? !isDirectory : !entry.is_regular_file(error)))
 				{
 					error.clear();
-					continue;
+					return;
 				}
 				if (!options.directoriesOnly && !options.extensions.empty())
 				{
 					const std::string extension = entry.path().extension().string();
 					if (std::find(options.extensions.begin(), options.extensions.end(), extension) == options.extensions.end())
 					{
-						continue;
+						return;
 					}
 				}
 
-				const std::string name = entry.path().filename().string();
-				assets.push_back({ name, options.relativePrefix + entry.path().filename().generic_string() });
+				const std::filesystem::path relativePath = entry.path().lexically_relative(options.directory);
+				const std::string pathText = relativePath.generic_string();
+				assets.push_back({ pathText, options.relativePrefix + pathText });
+			};
+			if (options.recursiveSearch)
+			{
+				for (std::filesystem::recursive_directory_iterator iterator(options.directory, error), end;
+					iterator != end && !error; iterator.increment(error))
+					addEntry(*iterator);
+			}
+			else
+			{
+				for (std::filesystem::directory_iterator iterator(options.directory, error), end;
+					iterator != end && !error; iterator.increment(error))
+					addEntry(*iterator);
 			}
 		}
 		std::sort(assets.begin(), assets.end(), [](const AssetOption& left, const AssetOption& right)

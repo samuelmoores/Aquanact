@@ -99,7 +99,8 @@ void EntityStateMachine::Update(Entity& entity, float dt)
 		&& currentBaseClip == ResolveAnimationClipIndex(*baseState))
 	{
 		sounds->PlayCrossed(baseState->name, previousBaseTicks, animator->BaseTimeTicks(),
-			animator->ClipDurationTicks(currentBaseClip), animator->ClipFrameCount(currentBaseClip));
+			animator->ClipDurationTicks(currentBaseClip), animator->ClipFrameCount(currentBaseClip),
+			false, baseState->soundVolume);
 	}
 	const int currentPartitionClip = animator->PartitionClipIndex();
 	if (const State* partitionState = FindState(m_partitionState);
@@ -109,7 +110,7 @@ void EntityStateMachine::Update(Entity& entity, float dt)
 	{
 		sounds->PlayCrossed(partitionState->name, previousPartitionTicks,
 			animator->PartitionTimeTicks(), animator->ClipDurationTicks(currentPartitionClip),
-			animator->ClipFrameCount(currentPartitionClip));
+			animator->ClipFrameCount(currentPartitionClip), false, partitionState->soundVolume);
 	}
 }
 
@@ -700,6 +701,19 @@ bool EntityStateMachine::SetStateAnimationPartition(std::size_t index, bool enab
 	return true;
 }
 
+bool EntityStateMachine::SetStateSoundVolume(const std::string& stateName, float volume)
+{
+	const auto state = std::find_if(m_states.begin(), m_states.end(), [&stateName](const State& candidate)
+		{ return candidate.name == stateName; });
+	if (state == m_states.end())
+		return false;
+	volume = std::clamp(volume, 0.0f, 100.0f);
+	if (state->soundVolume == volume)
+		return false;
+	state->soundVolume = volume;
+	return true;
+}
+
 // -----------------------------------------------------------------------------
 // Transition editing.
 // -----------------------------------------------------------------------------
@@ -1078,7 +1092,7 @@ void EntityStateMachine::StartInitialState(bool playSoundEvents, bool advanceAni
 	}
 	if (playSoundEvents)
 		if (Sounds* sounds = Owner() ? Owner()->GetComponent<Sounds>() : nullptr)
-			sounds->PlayAtStateStart(initialState->name);
+			sounds->PlayAtStateStart(initialState->name, false, initialState->soundVolume);
 }
 
 void EntityStateMachine::ActivateState(const std::string& stateName, bool partitionLane)
@@ -1109,7 +1123,7 @@ void EntityStateMachine::ActivateState(const std::string& stateName, bool partit
 			GetAnimator()->SetLooping(state->loop);
 	}
 	if (Sounds* sounds = Owner() ? Owner()->GetComponent<Sounds>() : nullptr)
-		sounds->PlayAtStateStart(state->name);
+		sounds->PlayAtStateStart(state->name, false, state->soundVolume);
 }
 
 void EntityStateMachine::PlayBaseAnimation(int clipIndex, float blendSeconds)

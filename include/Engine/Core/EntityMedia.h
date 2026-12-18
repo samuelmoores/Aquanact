@@ -48,11 +48,11 @@ public:
 	bool Edit(const std::string& state, std::size_t index, Event event);
 	void RenameState(const std::string& oldName, const std::string& newName);
 	void RemoveState(const std::string& state) { m_events.erase(state); }
-	void PlayAtStateStart(const std::string& state);
+	void PlayAtStateStart(const std::string& state, bool editorPreview = false, float stateVolume = 100.0f);
 	void PlayCrossed(const std::string& state, float previousTicks, float currentTicks,
-		float duration, int frameCount);
+		float duration, int frameCount, bool editorPreview = false, float stateVolume = 100.0f);
 
 private:
-	void PlayEvent(const Event& event);
+	void PlayEvent(const Event& event, float stateVolume = 100.0f);
 	EventMap m_events;
 };

@@ -79,6 +79,7 @@ public:
 		glm::vec3 transformStartScale{1.0f};
 		glm::vec3 transformEndScale{1.0f};
 		float transformDuration = 1.0f;
+		float soundVolume = 100.0f;
 	};
 
 	// A transition between states. Multiple conditions are supported.
@@ -121,6 +122,7 @@ public:
 	bool SetStateTransform(std::size_t index, std::string animationName);
 	bool SetStateAnimationPartition(std::size_t index, bool enabled,
 		std::string boneName, bool below);
+	bool SetStateSoundVolume(const std::string& stateName, float volume);
 
 	// Transition editing.
 	bool AddTransition(std::string from, std::string to, float blendSeconds, bool waitForCurrentStateComplete);

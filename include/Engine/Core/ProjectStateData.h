@@ -151,6 +151,7 @@ namespace ProjectStateData {
 			glm::vec3 transformStartScale{1.0f};
 			glm::vec3 transformEndScale{1.0f};
 			float transformDuration = 1.0f;
+			float soundVolume = 100.0f;
 			std::vector<SoundEventData> soundEvents;
 		};
 		struct EntityStateConditionData {

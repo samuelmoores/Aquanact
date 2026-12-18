@@ -214,9 +214,9 @@ void Sounds::RenameState(const std::string& oldName, const std::string& newName)
 }
 
 void Sounds::PlayCrossed(const std::string& state,
-	float previousTicks, float currentTicks, float duration, int frameCount)
+	float previousTicks, float currentTicks, float duration, int frameCount, bool editorPreview, float stateVolume)
 {
-	if (!Root::Current().State().IsGameMode() || duration <= 0.0f)
+	if ((!Root::Current().State().IsGameMode() && !editorPreview) || duration <= 0.0f)
 	{
 		return;
 	}
@@ -239,12 +239,13 @@ void Sounds::PlayCrossed(const std::string& state,
 			? (eventTicks > previousTicks && eventTicks <= currentTicks)
 			: (eventTicks > previousTicks || eventTicks <= currentTicks);
 		if (crossed)
-			PlayEvent(event);
+			PlayEvent(event, stateVolume);
 	}
 }
 
-void Sounds::PlayEvent(const Event& event)
+void Sounds::PlayEvent(const Event& event, float stateVolume)
 {
+	const float effectiveVolume = event.volume * std::clamp(stateVolume, 0.0f, 100.0f) / 100.0f;
 	const auto resolveAssetPath = [](const std::string& relativePath)
 	{
 		const std::string normalizedPath = relativePath.rfind("assets/", 0) == 0
@@ -265,7 +266,7 @@ void Sounds::PlayEvent(const Event& event)
 			if (std::filesystem::exists(path))
 				Audio::LoadSound(event.soundName, path.string());
 		}
-		Audio::PlaySound(event.soundName, event.volume);
+		Audio::PlaySound(event.soundName, effectiveVolume);
 		return;
 	}
 
@@ -288,12 +289,12 @@ void Sounds::PlayEvent(const Event& event)
 	const std::string soundName = std::filesystem::relative(selected, "assets").generic_string();
 	if (!Audio::IsSoundLoaded(soundName))
 		Audio::LoadSound(soundName, std::filesystem::absolute(selected).string());
-	Audio::PlaySound(soundName, event.volume);
+	Audio::PlaySound(soundName, effectiveVolume);
 }
 
-void Sounds::PlayAtStateStart(const std::string& state)
+void Sounds::PlayAtStateStart(const std::string& state, bool editorPreview, float stateVolume)
 {
-	if (!Root::Current().State().IsGameMode())
+	if (!Root::Current().State().IsGameMode() && !editorPreview)
 	{
 		return;
 	}
@@ -308,7 +309,7 @@ void Sounds::PlayAtStateStart(const std::string& state)
 			continue;
 		}
 
-		PlayEvent(event);
+		PlayEvent(event, stateVolume);
 	}
 }
 

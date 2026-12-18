@@ -4,11 +4,13 @@
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/Root.h"
 #include "Engine/Core/ProjectManager.h"
+#include "Engine/Core/Audio.h"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <cctype>
+#include <functional>
 
 namespace
 {
@@ -192,6 +194,8 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaU
 	const std::string initialState = machine ? machine->InitialState() : std::string{};
 	if (ui.entity != &owner || ui.entityId != owner.Id())
 	{
+		if (!ui.soundPreviewAudioKey.empty())
+			Audio::StopSound(ui.soundPreviewAudioKey);
 		ui = {};
 		ui.entity = &owner;
 		ui.entityId = owner.Id();
@@ -200,6 +204,7 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaU
 	const std::vector<EntityStateMachine::State> emptyStates;
 	const auto& states = machine ? machine->States() : emptyStates;
 	ImGui::PushID(&owner);
+	bool changed = false;
 	const bool animationsOpen = animations && ImGui::CollapsingHeader("Animations");
 	if (animationsOpen)
 	{
@@ -218,7 +223,7 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaU
 		const auto& clips = animations->Names();
 		if (std::find(clips.begin(), clips.end(), ui.previewAnimationName) == clips.end())
 			ui.previewAnimationName = states.empty() && !clips.empty() ? clips.front() : std::string{};
-		DrawAnimationOverview(*animations, machine, states, ui);
+		changed |= DrawAnimationOverview(*animations, machine, sounds, states, ui);
 
 		ImGui::Separator();
 		ImGui::TextUnformatted("Animations");
@@ -253,8 +258,7 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaU
 		ImGui::EndDisabled();
 		ImGui::Unindent();
 	}
-	bool changed = false;
-	if (sounds && ImGui::CollapsingHeader("Sounds"))
+	if (sounds && ui.showSoundControls && ImGui::CollapsingHeader("Sounds"))
 	{
 		ImGui::Indent();
 		ImGui::BeginDisabled(states.empty());
@@ -266,7 +270,7 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaU
 			ui.soundEventVolume = 100.0f;
 			ui.soundEventSoundPath.clear();
 			ui.soundEventRandomSample = false;
-			ImGui::OpenPopup("Add Sound Event##AquanactEntityStateMachine");
+			ui.soundEventWindowOpen = true;
 		}
 		ImGui::EndDisabled();
 		if (states.empty())
@@ -278,14 +282,23 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaU
 		ImGui::Unindent();
 	}
 
-	if (ui.soundEventPopupRequested)
+	if (!ui.showSoundControls)
 	{
-		ImGui::OpenPopup("Add Sound Event##AquanactEntityStateMachine");
-		ui.soundEventPopupRequested = false;
+		ui.previewSoundTimelineInitialized = false;
+		ui.soundEventWindowOpen = false;
+		ui.soundBrowserOpen = false;
+		ui.draggingSoundTimelineEvent = -1;
+		if (!ui.soundPreviewAudioKey.empty())
+		{
+			Audio::StopSound(ui.soundPreviewAudioKey);
+			ui.soundPreviewAudioKey.clear();
+		}
 	}
-
-	if (sounds && ImGui::BeginPopupModal("Add Sound Event##AquanactEntityStateMachine", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	if (sounds && ui.showSoundControls && ui.soundEventWindowOpen)
 	{
+		bool windowOpen = ui.soundEventWindowOpen;
+		if (ImGui::Begin("Add Sound Event", &windowOpen, ImGuiWindowFlags_AlwaysAutoResize))
+		{
 		const char* selectedStateName = ui.selectedSoundStateIndex >= 0
 			&& ui.selectedSoundStateIndex < static_cast<int>(states.size())
 			? states[static_cast<std::size_t>(ui.selectedSoundStateIndex)].name.c_str() : "<Select state>";
@@ -304,14 +317,26 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaU
 		ImGui::InputInt("Frame", &ui.soundEventFrame);
 		ui.soundEventFrame = std::max(0, ui.soundEventFrame);
 		ImGui::Checkbox("Random Sample", &ui.soundEventRandomSample);
-		const EngineGuiWidgets::AssetFilePickerOptions soundOptions{
-			Root::Current().Projects().ProjectAssetsDirectory() / "audio/sfx",
-			"audio/sfx/",
-			ui.soundEventRandomSample ? std::vector<std::string>{} : std::vector<std::string>{ ".wav", ".mp3", ".ogg", ".flac" },
-			ui.soundEventRandomSample,
-			"<Select sound>" };
-		EngineGuiWidgets::AssetFileCombo("Sound", ui.soundEventSoundPath, soundOptions);
-		ImGui::SetNextItemWidth(120.0f);
+		const std::string soundPreview = ui.soundEventSoundPath.empty()
+			? "<Select sound or folder>"
+			: std::filesystem::path(ui.soundEventSoundPath).filename().string();
+		ImGui::Text("%s: %s", ui.soundEventRandomSample ? "Folder" : "Sound", soundPreview.c_str());
+		ImGui::SameLine();
+		if (ImGui::Button("Browse..."))
+		{
+			ui.soundBrowserOpen = true;
+			ui.soundBrowserSelectedFile.clear();
+			std::filesystem::path current(ui.soundEventSoundPath);
+			if (current.generic_string().rfind("audio/", 0) == 0)
+				current = current.lexically_relative("audio");
+			else
+				current.clear();
+			if (ui.soundEventRandomSample && !current.empty())
+				ui.soundBrowserDirectory = current.generic_string();
+			else
+				ui.soundBrowserDirectory = current.has_filename() ? current.parent_path().generic_string() : current.generic_string();
+		}
+		ImGui::SetNextItemWidth(110.0f);
 		ImGui::SliderFloat("Volume", &ui.soundEventVolume, 0.0f, 100.0f);
 		const bool canAddSoundEvent = ui.selectedSoundStateIndex >= 0
 			&& ui.selectedSoundStateIndex < static_cast<int>(states.size())
@@ -324,11 +349,139 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaU
 				? sounds->Edit(soundState.name, static_cast<std::size_t>(ui.selectedSoundEventIndex), event)
 				: sounds->Add(soundState.name, event);
 			ui.soundEventSoundPath.clear(); ui.soundEventFrame = 0; ui.soundEventRandomSample = false;
-			ImGui::CloseCurrentPopup();
+			windowOpen = false;
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
-		ImGui::EndPopup();
+		if (ImGui::Button("Cancel")) windowOpen = false;
+		}
+		ImGui::End();
+		ui.soundEventWindowOpen = windowOpen;
+	}
+	if (sounds && ui.showSoundControls && ui.soundBrowserOpen)
+	{
+		bool browserOpen = ui.soundBrowserOpen;
+		if (ImGui::Begin("Sound Browser", &browserOpen, ImGuiWindowFlags_NoCollapse))
+		{
+			const std::filesystem::path audioRoot = Root::Current().Projects().ProjectAssetsDirectory() / "audio";
+			ImGui::TextUnformatted("Audio Assets");
+			ImGui::Separator();
+			const float folderPaneWidth = 220.0f;
+			ImGui::BeginChild("SoundFolders", ImVec2(folderPaneWidth, 320.0f), true);
+			const std::filesystem::path selectedDirectory(ui.soundBrowserDirectory);
+			std::function<void(const std::filesystem::path&, const std::filesystem::path&)> drawFolders;
+			drawFolders = [&](const std::filesystem::path& directory, const std::filesystem::path& relativeDirectory)
+			{
+				std::vector<std::filesystem::directory_entry> folders;
+				std::error_code error;
+				for (std::filesystem::directory_iterator iterator(directory, error), end;
+					iterator != end && !error; iterator.increment(error))
+					if (iterator->is_directory(error))
+						folders.push_back(*iterator);
+				std::sort(folders.begin(), folders.end(), [](const auto& left, const auto& right)
+				{
+					return left.path().filename().string() < right.path().filename().string();
+				});
+				for (const auto& folder : folders)
+				{
+					const auto relativeFolder = relativeDirectory / folder.path().filename();
+					const std::string folderId = relativeFolder.generic_string();
+					const bool selected = folderId == selectedDirectory.generic_string();
+					const bool open = ImGui::TreeNodeEx(folderId.c_str(),
+						ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth
+						| (selected ? ImGuiTreeNodeFlags_Selected : 0), "%s", folder.path().filename().string().c_str());
+					if (ImGui::IsItemClicked())
+						ui.soundBrowserDirectory = folderId;
+					if (open)
+					{
+						drawFolders(folder.path(), relativeFolder);
+						ImGui::TreePop();
+					}
+				}
+			};
+			std::error_code rootError;
+			if (std::filesystem::is_directory(audioRoot, rootError) && !rootError)
+				drawFolders(audioRoot, {});
+			ImGui::EndChild();
+			ImGui::SameLine();
+			ImGui::BeginChild("SoundFiles", ImVec2(0.0f, 320.0f), true);
+			ImGui::Text("%s", ui.soundBrowserDirectory.empty() ? "audio" : ("audio/" + ui.soundBrowserDirectory).c_str());
+			ImGui::Separator();
+			std::vector<std::filesystem::directory_entry> soundFiles;
+			const std::filesystem::path currentDirectory = audioRoot / selectedDirectory;
+			std::error_code filesError;
+			if (std::filesystem::is_directory(currentDirectory, filesError) && !filesError)
+			{
+				for (std::filesystem::directory_iterator iterator(currentDirectory, filesError), end;
+					iterator != end && !filesError; iterator.increment(filesError))
+				{
+					if (!iterator->is_regular_file(filesError))
+						continue;
+					const std::string extension = iterator->path().extension().string();
+					if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac")
+						soundFiles.push_back(*iterator);
+				}
+			}
+			std::sort(soundFiles.begin(), soundFiles.end(), [](const auto& left, const auto& right)
+			{
+				return left.path().filename().string() < right.path().filename().string();
+			});
+			for (const auto& soundFile : soundFiles)
+			{
+				const std::string fileName = soundFile.path().filename().string();
+				const std::string relativeFile = (selectedDirectory / soundFile.path().filename()).generic_string();
+				if (ImGui::Selectable(fileName.c_str(), ui.soundBrowserSelectedFile == relativeFile))
+					ui.soundBrowserSelectedFile = relativeFile;
+			}
+			if (soundFiles.empty())
+				ImGui::TextDisabled("No supported audio files in this folder.");
+			ImGui::EndChild();
+
+			const std::filesystem::path selectedFile(ui.soundBrowserSelectedFile);
+			const std::filesystem::path selectedFilePath = audioRoot / selectedFile;
+			const bool hasSelectedFile = !ui.soundBrowserSelectedFile.empty()
+				&& std::filesystem::is_regular_file(selectedFilePath, filesError);
+			ImGui::BeginDisabled(!hasSelectedFile);
+			if (ImGui::Button("Play Preview") && hasSelectedFile)
+			{
+				if (!ui.soundPreviewAudioKey.empty())
+					Audio::StopSound(ui.soundPreviewAudioKey);
+				ui.soundPreviewAudioKey = "__aquanact_editor_preview__:" + ui.soundBrowserSelectedFile;
+				if (!Audio::IsSoundLoaded(ui.soundPreviewAudioKey))
+					Audio::LoadSound(ui.soundPreviewAudioKey, selectedFilePath.string());
+				Audio::PlaySound(ui.soundPreviewAudioKey);
+			}
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::BeginDisabled(ui.soundPreviewAudioKey.empty());
+			if (ImGui::Button("Stop Preview") && !ui.soundPreviewAudioKey.empty())
+				Audio::StopSound(ui.soundPreviewAudioKey);
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::BeginDisabled(ui.soundBrowserDirectory.empty());
+			if (ImGui::Button("Use This Folder") && !ui.soundBrowserDirectory.empty())
+			{
+				ui.soundEventSoundPath = "audio/" + ui.soundBrowserDirectory;
+				ui.soundEventRandomSample = true;
+				browserOpen = false;
+			}
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::BeginDisabled(!hasSelectedFile);
+			if (ImGui::Button("Use Selected Sound") && hasSelectedFile)
+			{
+				ui.soundEventSoundPath = "audio/" + ui.soundBrowserSelectedFile;
+				ui.soundEventRandomSample = false;
+				browserOpen = false;
+			}
+			ImGui::EndDisabled();
+		}
+		ImGui::End();
+		if (!browserOpen && !ui.soundPreviewAudioKey.empty())
+		{
+			Audio::StopSound(ui.soundPreviewAudioKey);
+			ui.soundPreviewAudioKey.clear();
+		}
+		ui.soundBrowserOpen = browserOpen;
 	}
 	if (allowRemoval && animations && EntityWindow::DrawRemoveComponentPopup(owner, *animations, "Remove Animations##EntityMedia"))
 	{
@@ -567,16 +720,17 @@ void EntityStateMachineWindow::DrawStateOverview(
 	}
 }
 
-void EntityStateMachineWindow::DrawAnimationOverview(
-	Animations& animations, EntityStateMachine* machine,
+bool EntityStateMachineWindow::DrawAnimationOverview(
+	Animations& animations, EntityStateMachine* machine, Sounds* sounds,
 	const std::vector<EntityStateMachine::State>& states,
 	EntityStateMachineMediaUiState& ui)
 {
+	bool changed = false;
 	const std::vector<std::string>& animationNames = animations.Names();
 	if (states.empty() && ui.previewAnimationName.empty())
 	{
 		ImGui::TextDisabled("No animation clips are available.");
-		return;
+		return changed;
 	}
 	if (!states.empty())
 	{
@@ -593,6 +747,7 @@ void EntityStateMachineWindow::DrawAnimationOverview(
 		const char* previewStateName = ui.previewAnimationName.empty()
 			? states[static_cast<std::size_t>(ui.previewStateIndex)].name.c_str()
 			: "<Previewing clip>";
+		ImGui::SetNextItemWidth(120.0f);
 		if (ImGui::BeginCombo("##PreviewState", previewStateName))
 		{
 			for (std::size_t index = 0; index < states.size(); ++index)
@@ -610,12 +765,80 @@ void EntityStateMachineWindow::DrawAnimationOverview(
 			}
 			ImGui::EndCombo();
 		}
+		ImGui::SameLine();
+		if (ImGui::Checkbox("Sounds", &ui.showSoundControls))
+			ui.previewSoundTimelineInitialized = false;
+		if (ui.showSoundControls)
+		{
+		std::string soundComboPreview = "Sound Events";
+		if (!ui.previewAnimationName.empty())
+			soundComboPreview = "Clip preview";
+		else if (sounds)
+		{
+			const auto& events = sounds->EventsFor(states[static_cast<std::size_t>(ui.previewStateIndex)].name);
+			if (ui.selectedSoundStateIndex == ui.previewStateIndex
+				&& ui.selectedSoundEventIndex >= 0
+				&& ui.selectedSoundEventIndex < static_cast<int>(events.size()))
+			{
+				const Sounds::Event& event = events[static_cast<std::size_t>(ui.selectedSoundEventIndex)];
+				soundComboPreview = "Frame " + std::to_string(static_cast<int>(std::round(event.frame)))
+					+ ": " + std::filesystem::path(event.soundName).filename().string();
+			}
+		}
+		ImGui::BeginDisabled(!sounds || !ui.previewAnimationName.empty());
+		ImGui::SetNextItemWidth(125.0f);
+		if (ImGui::BeginCombo("##PreviewSoundEvents", soundComboPreview.c_str()))
+		{
+			if (ImGui::Selectable("+ Add Sound Event..."))
+			{
+				ui.selectedSoundStateIndex = ui.previewStateIndex;
+				ui.selectedSoundEventIndex = -1;
+				ui.soundEventFrame = ui.previewFrame + 1;
+				ui.soundEventVolume = 100.0f;
+				ui.soundEventSoundPath.clear();
+				ui.soundEventRandomSample = false;
+				ui.soundEventWindowOpen = true;
+			}
+			const auto& events = sounds->EventsFor(states[static_cast<std::size_t>(ui.previewStateIndex)].name);
+			if (events.empty())
+				ImGui::TextDisabled("No sound events for this state.");
+			for (std::size_t index = 0; index < events.size(); ++index)
+			{
+				const Sounds::Event& event = events[index];
+				const std::string eventName = std::filesystem::path(event.soundName).filename().string();
+				const std::string label = "Frame " + std::to_string(static_cast<int>(std::round(event.frame)))
+					+ ": " + eventName + (event.randomSample ? " [Random]" : "");
+				if (ImGui::Selectable(label.c_str(), ui.selectedSoundEventIndex == static_cast<int>(index)
+					&& ui.selectedSoundStateIndex == ui.previewStateIndex))
+				{
+					ui.selectedSoundStateIndex = ui.previewStateIndex;
+					ui.selectedSoundEventIndex = static_cast<int>(index);
+					ui.soundEventFrame = static_cast<int>(std::round(event.frame));
+					ui.soundEventVolume = event.volume;
+					ui.soundEventSoundPath = event.soundName;
+					ui.soundEventRandomSample = event.randomSample;
+					ui.soundEventWindowOpen = true;
+				}
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::EndDisabled();
+		}
 	}
 
 	EntityStateMachine::State clipPreview;
 	clipPreview.animationName = ui.previewAnimationName;
 	const EntityStateMachine::State& previewState = ui.previewAnimationName.empty()
 		? states[static_cast<std::size_t>(ui.previewStateIndex)] : clipPreview;
+	if (ui.showSoundControls && machine && ui.previewAnimationName.empty())
+	{
+		float stateVolume = previewState.soundVolume;
+		ImGui::SetNextItemWidth(180.0f);
+		if (ImGui::SliderFloat("State Volume", &stateVolume, 0.0f, 100.0f, "%.0f%%"))
+			changed |= machine->SetStateSoundVolume(previewState.name, stateVolume);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Scales all sound events in this state.");
+	}
 	if (previewState.useAnimationPartition)
 	{
 		const bool wasEnabled = ui.previewPartitionEnabled;
@@ -667,6 +890,7 @@ void EntityStateMachineWindow::DrawAnimationOverview(
 			animator->ClearPartition(0.1f);
 		ui.previewPartitionStateName.clear();
 		ImGui::TextDisabled("No animation clip is available for this state.");
+		return changed;
 	}
 	else
 	{
@@ -694,8 +918,120 @@ void EntityStateMachineWindow::DrawAnimationOverview(
 			ui.previewPlaybackBaseClip = -1;
 			ui.previewPlaybackOverlayClip = -1;
 		}
-		ImGui::SetNextItemWidth(-1.0f);
-		ImGui::SliderInt("##PreviewFrame", &ui.previewFrame, 0, lastFrame, "", ImGuiSliderFlags_NoInput);
+		const float timelineWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+		ImGui::InvisibleButton("##PreviewTimeline", ImVec2(timelineWidth, 24.0f));
+		const ImVec2 timelineMin = ImGui::GetItemRectMin();
+		const ImVec2 timelineMax = ImGui::GetItemRectMax();
+		const float timelineLeft = timelineMin.x + 5.0f;
+		const float timelineRight = std::max(timelineLeft + 1.0f, timelineMax.x - 5.0f);
+		const float timelineSpan = timelineRight - timelineLeft;
+		const float frameRange = static_cast<float>(std::max(1, lastFrame));
+		const float sourceFrameRange = static_cast<float>(std::max(0, animator->ClipFrameCount(previewClip) - 1));
+		const float sourceDurationTicks = animator->ClipDurationTicks(previewClip);
+		const auto frameToX = [&](float zeroBasedFrame)
+		{
+			return timelineLeft + std::clamp(zeroBasedFrame / frameRange, 0.0f, 1.0f) * timelineSpan;
+		};
+		const auto frameAtX = [&](float x)
+		{
+			return std::clamp(static_cast<int>(std::round(
+				(std::clamp(x, timelineLeft, timelineRight) - timelineLeft) / timelineSpan * frameRange)), 0, lastFrame);
+		};
+		const auto eventToTimelineFrame = [&](float eventFrame)
+		{
+			if (sourceFrameRange <= 0.0f || sourceDurationTicks <= 0.0f || ticksPerSecond <= 0.0f)
+				return 0.0f;
+			const float eventTicks = sourceDurationTicks
+				* std::clamp((eventFrame - 1.0f) / sourceFrameRange, 0.0f, 1.0f);
+			return std::clamp((eventTicks - clipStartTicks) / ticksPerSecond * mayaFramesPerSecond,
+				0.0f, frameRange);
+		};
+		const auto timelineToEventFrame = [&](int timelineFrame)
+		{
+			if (sourceFrameRange <= 0.0f || sourceDurationTicks <= 0.0f || ticksPerSecond <= 0.0f)
+				return 1.0f;
+			const float eventTicks = clipStartTicks + static_cast<float>(timelineFrame)
+				/ mayaFramesPerSecond * ticksPerSecond;
+			return 1.0f + std::clamp(eventTicks / sourceDurationTicks, 0.0f, 1.0f) * sourceFrameRange;
+		};
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		drawList->AddRectFilled(timelineMin, timelineMax, IM_COL32(35, 39, 46, 255), 4.0f);
+		drawList->AddRect(timelineMin, timelineMax, IM_COL32(90, 96, 106, 255), 4.0f);
+		const std::vector<Sounds::Event> noTimelineEvents;
+		const auto& timelineEvents = ui.showSoundControls && sounds && ui.previewAnimationName.empty() && !previewState.name.empty()
+			? sounds->EventsFor(previewState.name) : noTimelineEvents;
+		const float currentFrameX = frameToX(static_cast<float>(ui.previewFrame));
+		drawList->AddLine(ImVec2(currentFrameX, timelineMin.y + 1.0f),
+			ImVec2(currentFrameX, timelineMax.y - 1.0f), IM_COL32(255, 170, 55, 255), 9.0f);
+		for (std::size_t index = 0; index < timelineEvents.size(); ++index)
+		{
+			const float eventFrame = ui.draggingSoundTimelineEvent == static_cast<int>(index)
+				? static_cast<float>(ui.draggedSoundTimelineFrame)
+				: eventToTimelineFrame(timelineEvents[index].frame);
+			const float x = frameToX(eventFrame);
+			const ImU32 soundColor = IM_COL32(70, 210, 255, 255);
+			drawList->AddLine(ImVec2(x, timelineMin.y + 2.0f), ImVec2(x, timelineMax.y - 2.0f), soundColor, 6.0f);
+		}
+		if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		{
+			ui.previewPlaying = false;
+			animator->SetPaused(true);
+			const float mouseX = ImGui::GetIO().MousePos.x;
+			float nearestDistance = 10.0f;
+			int nearestEvent = -1;
+			for (std::size_t index = 0; index < timelineEvents.size(); ++index)
+			{
+				const float eventFrame = eventToTimelineFrame(timelineEvents[index].frame);
+				const float distance = std::abs(frameToX(eventFrame) - mouseX);
+				if (distance < nearestDistance)
+				{
+					nearestDistance = distance;
+					nearestEvent = static_cast<int>(index);
+				}
+			}
+			const float currentFrameDistance = std::abs(currentFrameX - mouseX);
+			if (nearestEvent >= 0 && nearestDistance <= currentFrameDistance)
+			{
+				ui.draggingSoundTimelineEvent = nearestEvent;
+				ui.draggingPreviewPlayhead = false;
+				ui.draggedSoundTimelineFrame = frameAtX(mouseX);
+				ui.selectedSoundStateIndex = ui.previewStateIndex;
+				ui.selectedSoundEventIndex = nearestEvent;
+			}
+			else
+			{
+				ui.previewFrame = frameAtX(mouseX);
+				ui.draggingPreviewPlayhead = true;
+			}
+		}
+		if (ui.draggingPreviewPlayhead)
+		{
+			if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				ui.previewFrame = frameAtX(ImGui::GetIO().MousePos.x);
+			if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			{
+				ui.previewFrame = frameAtX(ImGui::GetIO().MousePos.x);
+				ui.draggingPreviewPlayhead = false;
+			}
+			else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				ui.draggingPreviewPlayhead = false;
+		}
+		if (ui.draggingSoundTimelineEvent >= 0 && ui.draggingSoundTimelineEvent < static_cast<int>(timelineEvents.size()))
+		{
+			if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				ui.draggedSoundTimelineFrame = frameAtX(ImGui::GetIO().MousePos.x);
+			if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			{
+				ui.draggedSoundTimelineFrame = frameAtX(ImGui::GetIO().MousePos.x);
+				Sounds::Event movedEvent = timelineEvents[static_cast<std::size_t>(ui.draggingSoundTimelineEvent)];
+				movedEvent.frame = timelineToEventFrame(ui.draggedSoundTimelineFrame);
+				changed |= sounds->Edit(previewState.name, static_cast<std::size_t>(ui.draggingSoundTimelineEvent), movedEvent);
+				ui.draggingSoundTimelineEvent = -1;
+			}
+		}
+		if (ui.draggingSoundTimelineEvent >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left)
+			&& !ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			ui.draggingSoundTimelineEvent = -1;
 		ImGui::BeginDisabled(ui.previewFrame <= 0);
 		if (ImGui::SmallButton("<<")) --ui.previewFrame;
 		ImGui::EndDisabled();
@@ -706,6 +1042,31 @@ void EntityStateMachineWindow::DrawAnimationOverview(
 		const float previewSeconds = ticksPerSecond > 0.0f
 			? clipStartTicks / ticksPerSecond
 				+ static_cast<float>(ui.previewFrame) / mayaFramesPerSecond : 0.0f;
+		if (ui.showSoundControls && sounds && !previewState.name.empty())
+		{
+			const float currentTicks = clipStartTicks + static_cast<float>(ui.previewFrame)
+				/ mayaFramesPerSecond * ticksPerSecond;
+			if (!ui.previewSoundTimelineInitialized || ui.previewSoundStateName != previewState.name)
+			{
+				ui.previewSoundStateName = previewState.name;
+				ui.previewSoundPreviousTicks = currentTicks;
+				ui.previewSoundTimelineInitialized = true;
+				if (ui.previewFrame == 0)
+					sounds->PlayAtStateStart(previewState.name, true, previewState.soundVolume);
+			}
+			else if (currentTicks > ui.previewSoundPreviousTicks ||
+				(ui.previewPlaying && currentTicks < ui.previewSoundPreviousTicks))
+			{
+				sounds->PlayCrossed(previewState.name, ui.previewSoundPreviousTicks, currentTicks,
+					animator->ClipDurationTicks(previewClip), animator->ClipFrameCount(previewClip),
+					true, previewState.soundVolume);
+				ui.previewSoundPreviousTicks = currentTicks;
+			}
+			else if (currentTicks < ui.previewSoundPreviousTicks)
+			{
+				ui.previewSoundPreviousTicks = currentTicks;
+			}
+		}
 		int baseClip = previewClip;
 		if (ui.previewPartitionEnabled)
 		{
@@ -770,7 +1131,7 @@ void EntityStateMachineWindow::DrawAnimationOverview(
 		ImGui::Text("%.3f seconds", previewSeconds);
 		ImGui::Text("%.3f ticks/sec", ticksPerSecond);
 	}
-
+	return changed;
 }
 
 void EntityStateMachineWindow::DrawTransitionOverview(
@@ -854,7 +1215,7 @@ void EntityStateMachineWindow::DrawSoundEventOverview(const Sounds& sounds,
 				ui.soundEventVolume = event.volume;
 				ui.soundEventSoundPath = event.soundName;
 				ui.soundEventRandomSample = event.randomSample;
-				ui.soundEventPopupRequested = true;
+				ui.soundEventWindowOpen = true;
 			}
 			ImGui::PopID();
 			ImGui::PopID();

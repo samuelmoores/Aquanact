@@ -14,6 +14,7 @@
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/SpawnManager.h"
 #include "Engine/Core/EntityStateMachine.h"
+#include "Engine/Core/EntityMedia.h"
 #include "Engine/Core/PhysicsWorld.h"
 #include "Engine/Core/LightingManager.h"
 #include "Engine/Core/ProjectManager.h"
@@ -288,7 +289,12 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 				if (context.selection->submeshIndex >= 0 || hasSingleMesh)
 					ImGui::Spacing();
 				DrawSelectedSubmesh(object, context.selection->submeshIndex, context);
-				if (!cutscene && DrawEntityMedia(animationOwner, true))
+				const bool addedDefaultSounds = !cutscene && !isGameManager
+					&& animationOwner.GetComponent<Sounds>() == nullptr;
+				if (addedDefaultSounds)
+					animationOwner.AddComponent<Sounds>();
+				const bool mediaChanged = !cutscene && DrawEntityMedia(animationOwner, true);
+				if (addedDefaultSounds || mediaChanged)
 				{
 					ProjectManager& projects = Root::Current().Projects();
 					const auto projectPath = projects.CurrentProjectPath();

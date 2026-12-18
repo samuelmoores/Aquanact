@@ -3,6 +3,7 @@
 #include "Engine/Core/CutsceneAnimator.h"
 
 #include "Engine/Core/EntityStateMachine.h"
+#include "Engine/Core/EntityMedia.h"
 #include "Engine/Core/Controller.h"
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/Root.h"
@@ -58,6 +59,7 @@ Entity::Entity(std::string name, bool addDefaultComponents)
 	if (addDefaultComponents)
 	{
 		AddComponent<EntityStateMachine>();
+		AddComponent<Sounds>();
 	}
 }
 
@@ -107,6 +109,7 @@ Entity::Entity(const char* modelFile, bool addDefaultComponents, bool loadAnimat
 		if (addDefaultComponents)
 		{
 			AddComponent<EntityStateMachine>();
+			AddComponent<Sounds>();
 		}
 		m_shader.load("shaders/phong.vert", "shaders/phong.frag");
 		return;
@@ -114,6 +117,8 @@ Entity::Entity(const char* modelFile, bool addDefaultComponents, bool loadAnimat
 	m_mesh = new Mesh(std::move(model));
 	SyncSubmeshColliderSettings();
 	m_skinned = m_mesh->Skinned();
+	if (addDefaultComponents)
+		AddComponent<Sounds>();
 	if (addDefaultComponents && m_mesh->HasSkeleton())
 	{
 		AddComponent<Animations>(m_mesh);
