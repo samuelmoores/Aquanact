@@ -1,0 +1,2 @@
+// GLFW uses this resource for the window icon. Explorer uses it for the executable.
+GLFW_ICON ICON "@AQUANACT_APP_ICON@"

@@ -225,6 +225,23 @@ target_compile_features(AquanactGame PRIVATE cxx_std_20)
 # editor target must refresh AquanactGame whenever it is rebuilt.
 add_dependencies(AquanactEngine AquanactGame)
 
+if (WIN32 AND NOT EMSCRIPTEN)
+    enable_language(RC)
+    set(AQUANACT_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/bootImage/aquanact_app_icon_full.ico")
+    set(AQUANACT_ICON_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/AquanactIcon.rc")
+    configure_file(src/Engine/Core/AquanactIcon.rc.in "${AQUANACT_ICON_RESOURCE}" @ONLY)
+    set_source_files_properties("${AQUANACT_ICON_RESOURCE}" PROPERTIES OBJECT_DEPENDS "${AQUANACT_APP_ICON}")
+    target_sources(AquanactEngine PRIVATE "${AQUANACT_ICON_RESOURCE}")
+    target_sources(AquanactGame PRIVATE "${AQUANACT_ICON_RESOURCE}")
+elseif (APPLE)
+    enable_language(OBJCXX)
+    find_library(AQUANACT_APPKIT AppKit REQUIRED)
+    target_sources(AquanactEngine PRIVATE src/Engine/Core/WindowIconMac.mm)
+    target_sources(AquanactGame PRIVATE src/Engine/Core/WindowIconMac.mm)
+    target_link_libraries(AquanactEngine PRIVATE "${AQUANACT_APPKIT}")
+    target_link_libraries(AquanactGame PRIVATE "${AQUANACT_APPKIT}")
+endif()
+
 if (EMSCRIPTEN)
     target_compile_definitions(AquanactGame PRIVATE AQUANACT_WEB)
     # Startup and asset loading use try/catch to recover from optional resource

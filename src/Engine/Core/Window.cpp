@@ -3,6 +3,12 @@
 #include <iostream>
 #include <algorithm>
 
+#if defined(__APPLE__)
+#include "Engine/Core/FileSystem.h"
+
+void SetMacApplicationIcon(const char* imagePath);
+#endif
+
 void Window::startUp()
 {
     glfwSetErrorCallback([](int errorCode, const char* description)
@@ -41,6 +47,11 @@ void Window::startUp()
         glfwTerminate();
         throw std::runtime_error("Failed to create GLFW window");
     }
+
+#if defined(__APPLE__)
+    const auto iconPath = FileSystem().ExecutableDirectory() / "resources" / "bootImage" / "aquanact_app_icon_full.png";
+    SetMacApplicationIcon(iconPath.c_str());
+#endif
 
     /* Make the window's context current */
     glfwMakeContextCurrent(m_glfwWindow);
