@@ -149,6 +149,7 @@ void GameGUICreator::DrawCreateActionField()
 			GameGUIActionType::Pause,
 			GameGUIActionType::Resume,
 			GameGUIActionType::SubPanel,
+			GameGUIActionType::Quit,
 		};
 		for (GameGUIActionType option : options)
 		{

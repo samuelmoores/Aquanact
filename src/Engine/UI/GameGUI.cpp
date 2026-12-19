@@ -2552,6 +2552,9 @@ void GameGUI::OnWidgetClicked(MyGUI::Widget* sender)
 		Root::Current().Debugger().LogMessage("GameGUI " + message);
 		break;
 	}
+	case GameGUIActionType::Quit:
+		Root::Current().FrontEnd().RuntimeGUI().RequestQuit();
+		break;
 	case GameGUIActionType::None:
 	default:
 		break;

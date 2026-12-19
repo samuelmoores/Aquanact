@@ -104,6 +104,8 @@ namespace GameGUICreatorHelpers {
 			return "Resume";
 		case GameGUIActionType::SubPanel:
 			return "Sub Panel";
+		case GameGUIActionType::Quit:
+			return "Quit";
 		default:
 			return "None";
 		}
@@ -121,6 +123,8 @@ namespace GameGUICreatorHelpers {
 			return "Resume";
 		case GameGUIActionType::SubPanel:
 			return "SubPanel";
+		case GameGUIActionType::Quit:
+			return "Quit";
 		default:
 			return "None";
 		}
@@ -166,6 +170,10 @@ namespace GameGUICreatorHelpers {
 		if (value == "SubPanel")
 		{
 			return GameGUIActionType::SubPanel;
+		}
+		if (value == "Quit")
+		{
+			return GameGUIActionType::Quit;
 		}
 		return GameGUIActionType::None;
 	}

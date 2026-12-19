@@ -167,6 +167,7 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 			GameGUIActionType::Pause,
 			GameGUIActionType::Resume,
 			GameGUIActionType::SubPanel,
+			GameGUIActionType::Quit,
 		};
 		for (GameGUIActionType option : options)
 		{

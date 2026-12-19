@@ -16,6 +16,7 @@
 #include "Engine/Core/Audio.h"
 #include "Engine/Core/FileSystem.h"
 #include "Engine/Core/ProjectStateFormat.h"
+#include "Engine/Core/Window.h"
 
 #include <algorithm>
 #include <cmath>
@@ -438,6 +439,11 @@ void GameGUIManager::EndFrame()
 	{
 		m_runtime->EndFrame();
 	}
+	if (m_returnToEditorRequested)
+	{
+		m_returnToEditorRequested = false;
+		ReturnToEditor();
+	}
 }
 
 void GameGUIManager::LoadUIAsset(const GameGUIAsset& asset)
@@ -781,6 +787,49 @@ void GameGUIManager::SetShowDiagnosticsWindow(bool show)
 	m_showDiagnosticsWindow = show;
 }
 
+void GameGUIManager::RequestQuit()
+{
+	Root& root = Root::Current();
+	if (!root.State().IsGameMode())
+	{
+		RecordClick("Quit is available during play.");
+		return;
+	}
+
+	RecordClick("Quit requested");
+	if (root.EditorLaunchedGameSession())
+	{
+		// Return after MyGUI has finished dispatching the button event.
+		m_returnToEditorRequested = true;
+		return;
+	}
+
+	glfwSetWindowShouldClose(root.WindowRef().GLFW(), GLFW_TRUE);
+}
+
+void GameGUIManager::ReturnToEditor()
+{
+	Root& root = Root::Current();
+	Audio::StopMusic();
+	root.FrontEnd().CaptureRuntimeLayout();
+	root.Scenes().RestoreActiveLevelEditorTransforms();
+	const auto gameplayLevels = root.Scenes().SceneNames(SceneManager::SceneKind::Level);
+	if (!gameplayLevels.empty())
+	{
+		root.Scenes().SetActiveLevel(gameplayLevels.front());
+		root.Scenes().SetStartupLevelName(gameplayLevels.front());
+	}
+	// Play mode autosaves before starting. Restore the loaded scene to avoid
+	// reimporting all assets and rebuilding the project on return.
+	root.Gameplay().shutDown();
+	root.Scenes().startUp();
+	root.InputRef().ReleaseCursorForUI();
+	root.EditorLaunchedGameSession() = false;
+	root.State().SetMode(EngineMode::Editor);
+	root.Render().SetEditorMode();
+	LogAction("Return to editor requested");
+}
+
 void GameGUIManager::DrawReturnButton()
 {
 	if (!m_showRuntimeDebugWindow)
@@ -800,26 +849,7 @@ void GameGUIManager::DrawReturnButton()
 	ImGui::Text("Frame: %.3f ms", Root::Current().Profiler().FrameMs());
 	if (ImGui::Button("Return"))
 	{
-		Audio::StopMusic();
-		Root::Current().FrontEnd().CaptureRuntimeLayout();
-		Root::Current().Scenes().RestoreActiveLevelEditorTransforms();
-		const auto gameplayLevels = Root::Current().Scenes().SceneNames(SceneManager::SceneKind::Level);
-		if (!gameplayLevels.empty())
-		{
-			Root::Current().Scenes().SetActiveLevel(gameplayLevels.front());
-			Root::Current().Scenes().SetStartupLevelName(gameplayLevels.front());
-		}
-		// The project was autosaved when Play Game/Play Scene was started. Do not
-		// save and reload it here: that would synchronously re-import every model
-		// and rebuild every scene just to leave gameplay mode. Re-register the
-		// already-materialized active scene instead.
-		Root::Current().Gameplay().shutDown();
-		Root::Current().Scenes().startUp();
-		Root::Current().InputRef().ReleaseCursorForUI();
-		Root::Current().EditorLaunchedGameSession() = false;
-		Root::Current().State().SetMode(EngineMode::Editor);
-		Root::Current().Render().SetEditorMode();
-	LogAction("Return to editor requested");
+		m_returnToEditorRequested = true;
 	}
 	ImGui::Separator();
 	ImGui::TextDisabled("Diagnostics");

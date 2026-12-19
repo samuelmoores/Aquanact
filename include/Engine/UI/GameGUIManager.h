@@ -47,6 +47,7 @@ public:
 	bool ShowDiagnosticsWindow() const;
 	void SetShowDiagnosticsWindow(bool show);
 	void DrawReturnButton();
+	void RequestQuit();
 	bool ShowRuntimeDebugWindow() const;
 	void SetShowRuntimeDebugWindow(bool show);
 	bool ShowEditorWindow() const;
@@ -72,6 +73,7 @@ public:
 	bool HasRuntime() const;
 private:
 	void UpdateControllerNavigation();
+	void ReturnToEditor();
 	void ApplyActiveAsset();
 	void ApplyMode();
 	static const char* AssetNameForMode(UIMode mode);
@@ -91,6 +93,7 @@ private:
 	bool m_showDiagnosticsWindow = false;
 	bool m_showCreatorDiagnosticsWindow = false;
 	bool m_showRuntimeDebugWindow = true;
+	bool m_returnToEditorRequested = false;
 	bool m_showInputDiagnostics = false;
 	UIMode m_mode = UIMode::MainMenu;
 	bool m_previousDpadUp = false;

@@ -13,6 +13,7 @@ enum class GameGUIActionType
 	Pause,
 	Resume,
 	SubPanel,
+	Quit,
 };
 
 enum class GameGUIMenuNavigationMode
