@@ -19,6 +19,7 @@ struct GameGUIPanelTransition
 
 namespace GameGUIAssetUtils
 {
+	void RestoreLegacyPanelButtonGaps(GameGUIAsset& asset);
 	const GameGUIWidgetDef* FindWidget(const GameGUIAsset& asset, const std::string& name);
 	const GameGUIWidgetDef* FindOwningPanel(const GameGUIAsset& asset, const GameGUIWidgetDef& widget);
 	GameGUIPanelTransition ResolveSubPanelTransition(const GameGUIAsset& asset, const std::string& buttonName);

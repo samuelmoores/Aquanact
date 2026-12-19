@@ -18,6 +18,10 @@ void GameGUICreator::AddButtonWidget()
 	widget.type = "Button";
 	widget.name = MakeUniqueWidgetName(asset, m_newWidgetName[0] != '\0' ? m_newWidgetName : "Button");
 	widget.text = widget.name;
+	// Standalone buttons do not pass through ApplyPanelButtonLayout, so give
+	// them usable dimensions before CenterWidget and preview creation.
+	widget.defaultWidth = widget.width = 160;
+	widget.defaultHeight = widget.height = 40;
 	widget.texture = m_newWidgetTexture;
 	widget.layer = "Main";
 	widget.parentName = m_newWidgetParentPanel;
@@ -380,46 +384,21 @@ void GameGUICreator::ApplyPanelButtonLayout(GameGUIWidgetDef& panel)
 	if (!panel.uniformButtonSpacing || buttons.empty()) 
 		return;
 
-	const float spacingFactor = 1.0f - std::clamp(static_cast<float>(panel.panelPadding) / 100.0f, 0.0f, 1.0f);
-
-	if (panel.horizontalButtonLayout)
-	{
-		int totalWidth = 0;
-		for (const GameGUIWidgetDef* button : buttons) totalWidth += button->width;
-		const int availableSpace = std::max(0, panel.width - totalWidth);
-		const int gap = panel.panelPadding >= 100
-			? -6
-			: buttons.size() > 1 ? static_cast<int>(std::lround((availableSpace / static_cast<float>(buttons.size() - 1)) * spacingFactor)) : 0;
-		const int groupWidth = totalWidth + gap * static_cast<int>(buttons.size() - 1);
-		int x = std::max(0, (panel.width - groupWidth) / 2);
-		for (GameGUIWidgetDef* button : buttons) { button->x = x; button->y = (panel.height - button->height) / 2; x += button->width + gap; }
-	}
-	else
-	{
-		int totalHeight = 0;
-		for (const GameGUIWidgetDef* button : buttons) 
-			totalHeight += button->height;
-
-		const int availableSpace = std::max(0, panel.height - totalHeight);
-
-		const int gap = panel.panelPadding >= 100
-			? -6
-			: buttons.size() > 1 ? static_cast<int>(std::lround((availableSpace / static_cast<float>(buttons.size() - 1)) * spacingFactor)) : 0;
-
-		const int groupHeight = totalHeight + gap * static_cast<int>(buttons.size() - 1);
-
-		int y = std::max(0, (panel.height - groupHeight) / 2);
-
-		for (GameGUIWidgetDef* button : buttons) 
-		{ 
-			button->x = (panel.width - button->width) / 2; 
-			button->y = y; y += button->height + gap; 
-		}
-	}
+	const bool horizontal = panel.horizontalButtonLayout;
+	const int panelExtent = horizontal ? panel.width : panel.height;
+	const int buttonExtent = horizontal ? buttons.front()->width : buttons.front()->height;
+	const int gap = panel.panelButtonGap;
+	const int buttonCount = static_cast<int>(buttons.size());
+	const int groupExtent = buttonCount * buttonExtent + (buttonCount - 1) * gap;
+	// Center the group when it fits. Widget positions are stored as offsets from
+	// the position a single centered button would have.
+	const int groupStart = std::max(0, (panelExtent - groupExtent) / 2);
+	int offset = groupStart - (panelExtent - buttonExtent) / 2;
 	for (GameGUIWidgetDef* button : buttons)
 	{
-		button->x -= (panel.width - button->width) / 2;
-		button->y -= (panel.height - button->height) / 2;
+		button->x = horizontal ? offset : 0;
+		button->y = horizontal ? 0 : offset;
+		offset += buttonExtent + gap;
 	}
 }
 
@@ -434,6 +413,8 @@ void GameGUICreator::DeleteSelectedWidget()
 
 	const std::size_t selectedIndex = static_cast<std::size_t>(m_selectedWidgetIndex);
 	const std::string deletedName = asset.widgets[selectedIndex].name;
+	const std::string parentName = asset.widgets[selectedIndex].type == "Button"
+		? asset.widgets[selectedIndex].parentName : std::string{};
 
 	for (GameGUIWidgetDef& widget : asset.widgets)
 	{
@@ -448,6 +429,15 @@ void GameGUICreator::DeleteSelectedWidget()
 	}
 
 	asset.widgets.erase(asset.widgets.begin() + static_cast<std::ptrdiff_t>(m_selectedWidgetIndex));
+	if (!parentName.empty())
+	{
+		const auto parent = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&parentName](const GameGUIWidgetDef& widget)
+		{
+			return widget.type == "Panel" && widget.name == parentName;
+		});
+		if (parent != asset.widgets.end() && parent->uniformButtonSpacing)
+			ApplyPanelButtonLayout(*parent);
+	}
 
 	if (asset.widgets.empty())
 	{

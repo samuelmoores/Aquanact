@@ -2,6 +2,42 @@
 
 namespace GameGUIAssetUtils
 {
+	void RestoreLegacyPanelButtonGaps(GameGUIAsset& asset)
+	{
+		for (GameGUIWidgetDef& panel : asset.widgets)
+		{
+			if (panel.type != "Panel" || panel.panelButtonGap >= 0)
+				continue;
+
+			panel.panelButtonGap = GameGUIWidgetDef::DefaultPanelButtonGap;
+			if (!panel.uniformButtonSpacing)
+				continue;
+
+			// Legacy assets already store the resulting positions. Recover their
+			// edge-to-edge gap without moving any widgets during load.
+			const GameGUIWidgetDef* firstButton = nullptr;
+			for (const GameGUIWidgetDef& button : asset.widgets)
+			{
+				if (button.type != "Button" || button.parentName != panel.name)
+					continue;
+				if (!firstButton)
+				{
+					firstButton = &button;
+					continue;
+				}
+
+				const bool horizontal = panel.horizontalButtonLayout;
+				const int panelExtent = horizontal ? panel.width : panel.height;
+				const int firstExtent = horizontal ? firstButton->width : firstButton->height;
+				const int nextExtent = horizontal ? button.width : button.height;
+				const int firstStart = (horizontal ? firstButton->x : firstButton->y) + (panelExtent - firstExtent) / 2;
+				const int nextStart = (horizontal ? button.x : button.y) + (panelExtent - nextExtent) / 2;
+				panel.panelButtonGap = std::max(0, nextStart - firstStart - firstExtent);
+				break;
+			}
+		}
+	}
+
 	const GameGUIWidgetDef* FindWidget(const GameGUIAsset& asset, const std::string& name)
 	{
 		for (const GameGUIWidgetDef& widget : asset.widgets)

@@ -141,18 +141,21 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 	}
 
 	GameGUIWidgetDef& widget = asset.widgets[static_cast<std::size_t>(creator.m_selectedWidgetIndex)];
-	ImGui::TextUnformatted("Visibility");
-	if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
+	const bool isPanel = widget.type == "Panel";
+	if (!isPanel || ImGui::CollapsingHeader("Visibility"))
 	{
-		creator.SyncRuntimePreview();
-		creator.SaveSelectedRoleGUI();
+		if (!isPanel)
+			ImGui::TextUnformatted("Visibility");
+		const bool editorVisibilityChanged = ImGui::Checkbox("Visible in editor", &widget.editorVisible);
+		const bool gameplayVisibilityChanged = ImGui::Checkbox("Visible on gameplay load", &widget.visible);
+		if (editorVisibilityChanged || gameplayVisibilityChanged)
+		{
+			creator.SyncRuntimePreview();
+			creator.SaveSelectedRoleGUI();
+		}
 	}
-	if (ImGui::Checkbox("Visible on gameplay load", &widget.visible))
-	{
-		creator.SyncRuntimePreview();
-		creator.SaveSelectedRoleGUI();
-	}
-	ImGui::Separator();
+	if (!isPanel)
+		ImGui::Separator();
 
 	if (widget.type == "Button")
 	{

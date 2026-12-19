@@ -167,7 +167,7 @@ void GameGUICreator::SaveSelectedRoleGUI()
 		json << "      \"panelButtonSkin\": \"" << widget.panelButtonSkin << "\",\n";
 		json << "      \"panelButtonScale\": " << widget.panelButtonScale << ",\n";
 		json << "      \"horizontalButtonLayout\": " << (widget.horizontalButtonLayout ? "true" : "false") << ",\n";
-		json << "      \"panelPadding\": " << widget.panelPadding << ",\n";
+		json << "      \"panelButtonGap\": " << widget.panelButtonGap << ",\n";
 		json << "      \"panelButtonWidth\": " << widget.panelButtonWidth << ",\n";
 		json << "      \"panelButtonHeight\": " << widget.panelButtonHeight << ",\n";
 		json << "      \"panelButtonTextColor\": \"" << widget.panelButtonTextColor << "\",\n";
@@ -175,6 +175,7 @@ void GameGUICreator::SaveSelectedRoleGUI()
 		json << "      \"panelButtonFontSize\": " << widget.panelButtonFontSize << ",\n";
 		json << "      \"panelButtonFocusSound\": \"" << widget.panelButtonFocusSound << "\",\n";
 		json << "      \"text\": \"" << widget.text << "\",\n";
+		json << "      \"showButtonText\": " << (widget.showButtonText ? "true" : "false") << ",\n";
 		json << "      \"textColor\": \"" << widget.textColor << "\",\n";
 		json << "      \"texture\": \"" << widget.texture << "\",\n";
 		json << "      \"solidWhiteBox\": " << (widget.solidWhiteBox ? "true" : "false") << ",\n";

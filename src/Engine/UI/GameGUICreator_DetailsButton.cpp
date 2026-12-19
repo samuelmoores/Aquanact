@@ -118,6 +118,11 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 			SaveSelectedRoleGUI();
 		}
 	}
+	if (ImGui::Checkbox("Show button text", &widget.showButtonText))
+	{
+		SyncRuntimePreview();
+		SaveSelectedRoleGUI();
+	}
 
 	if (ImGui::Checkbox("Use button skin", &widget.useSkin))
 	{

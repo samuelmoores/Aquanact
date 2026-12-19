@@ -24,6 +24,8 @@ enum class GameGUIMenuNavigationMode
 
 struct GameGUIWidgetDef
 {
+	static constexpr int DefaultPanelButtonGap = 10;
+
 	struct WorldAnchorOffset
 	{
 		std::string entityName;
@@ -43,6 +45,7 @@ struct GameGUIWidgetDef
 	// Text and imagery
 	// Widgets can display text, a texture, or both depending on their type.
 	std::string text;
+	bool showButtonText = true;
 	std::string textColor = "0 0 0";
 	std::string texture;
 	bool solidWhiteBox = false;
@@ -83,7 +86,7 @@ struct GameGUIWidgetDef
 	std::string panelButtonSkin = "MultiListButtonSkin";
 	float panelButtonScale = 1.0f;
 	bool horizontalButtonLayout = false;
-	int panelPadding = 10;
+	int panelButtonGap = DefaultPanelButtonGap;
 	int panelButtonWidth = 100;
 	int panelButtonHeight = 30;
 	std::string panelButtonTextColor = "0 0 0";

@@ -88,7 +88,6 @@ private:
 	void ConfigureProgressBar(MyGUI::ProgressBar* progress);
 	void SetButtonVisualState(MyGUI::Button* button, const GameGUIWidgetDef& def);
 	void SetButtonFocusState(MyGUI::Button* button, const GameGUIWidgetDef& def);
-	void SetButtonLabel(MyGUI::Button* button, const GameGUIWidgetDef& def, int buttonWidth, int buttonHeight);
 	void HookButtonClick(MyGUI::Button* button, const GameGUIWidgetDef& def);
 	void FinalizeAndLogWidget(MyGUI::Widget* widget, const GameGUIWidgetDef& def, bool promoteToTopLayer, bool allowMouseFocus, bool inheritPick);
 
@@ -145,7 +144,6 @@ private:
 
 	// Widget styling and selection state
 	std::unordered_map<MyGUI::Button*, MyGUI::Colour> m_buttonDefaultTextColours;
-	std::unordered_map<MyGUI::Button*, MyGUI::TextBox*> m_buttonLabels;
 	std::unordered_map<MyGUI::Button*, std::string> m_buttonFocusSounds;
 	MenuNavigationMode m_menuNavigationMode = MenuNavigationMode::Pointer;
 	int m_boxPadding = 8;

@@ -413,9 +413,15 @@ void GameGUI::ConfigureProgressBar(MyGUI::ProgressBar* progress)
 
 void GameGUI::SetButtonVisualState(MyGUI::Button* button, const GameGUIWidgetDef& def)
 {
-	// Button chrome is driven separately from the nested text label.
-	button->setCaption("");
+	// MyGUI only attaches the skin's text to a draw item after a font is assigned.
+	button->setFontName(def.fontName.empty() ? "Default" : def.fontName);
+	button->setCaption(def.showButtonText ? (def.text.empty() ? def.name : def.text) : std::string{});
 	button->setTextColour(ParseColour(def.textColor, MyGUI::Colour::Black));
+	button->setTextAlign(MyGUI::Align::Center);
+	if (def.fontSize > 0)
+	{
+		button->setFontHeight(def.fontSize);
+	}
 	m_buttonDefaultTextColours[button] = button->getTextColour();
 	button->setColour(ParseColour(def.highlightColor, MyGUI::Colour::White));
 	button->setStateSelected(false);
@@ -432,34 +438,6 @@ void GameGUI::SetButtonFocusState(MyGUI::Button* button, const GameGUIWidgetDef&
 	{
 		m_allControllerButtons.push_back(button);
 	}
-}
-
-void GameGUI::SetButtonLabel(MyGUI::Button* button, const GameGUIWidgetDef& def, int buttonWidth, int buttonHeight)
-{
-	// The label is a nested widget so we can control text and skin separately.
-	MyGUI::TextBox* label = button->createWidget<MyGUI::TextBox>("TextBoxSkin", 0, 0, buttonWidth, buttonHeight, MyGUI::Align::Stretch, def.name + "_label");
-	if (!label)
-	{
-		return;
-	}
-
-	label->setCaption(def.text.empty() ? def.name : def.text);
-	label->setTextColour(button->getTextColour());
-	label->setTextAlign(MyGUI::Align::Center);
-	if (def.fontSize > 0)
-	{
-		label->setFontHeight(def.fontSize);
-	}
-	if (!def.fontName.empty())
-	{
-		label->setFontName(def.fontName);
-	}
-	label->setNeedMouseFocus(false);
-	label->setNeedKeyFocus(false);
-	label->setInheritsPick(false);
-	MyGUI::LayerManager::getInstance().upLayerItem(label);
-	label->setTextColour(m_buttonDefaultTextColours[button]);
-	m_buttonLabels[button] = label;
 }
 
 void GameGUI::HookButtonClick(MyGUI::Button* button, const GameGUIWidgetDef& def)
@@ -741,8 +719,7 @@ std::string GameGUI::ResolveButtonSkin(const GameGUIWidgetDef& def) const
 
 MyGUI::Button* GameGUI::CreateButtonWidget(const GameGUIWidgetDef& def, MyGUI::Widget* parent)
 {
-	// Buttons use a nested TextBox for caption rendering so the visual skin can
-	// stay separate from the editable text content.
+	// The caption uses the SimpleText layer supplied by the selected button skin.
 	const std::string skin = ResolveButtonSkin(def);
 	LogSkinLookup(def.name, skin);
 	const int buttonWidth = std::max(1, def.width);
@@ -756,7 +733,6 @@ MyGUI::Button* GameGUI::CreateButtonWidget(const GameGUIWidgetDef& def, MyGUI::W
 
 	SetButtonVisualState(button, def);
 	SetButtonFocusState(button, def);
-	SetButtonLabel(button, def, buttonWidth, buttonHeight);
 	std::string focusSound = def.focusSound;
 	if (focusSound.empty())
 	{
@@ -772,10 +748,8 @@ MyGUI::Button* GameGUI::CreateButtonWidget(const GameGUIWidgetDef& def, MyGUI::W
 		m_buttonFocusSounds[button] = soundName;
 	}
 	HookButtonClick(button, def);
-	// Buttons must be the actual mouse-pick target. In MyGUI, inheritsPick=true
-	// makes a widget return only a picked child; the nested label deliberately
-	// disables picking, so using it here causes the button to report no hit at
-	// all. Containers keep inherited picking, but interactive buttons do not.
+	// Buttons must be the actual mouse-pick target, so they do not inherit picks
+	// from child widgets. Containers keep inherited picking.
 	FinalizeAndLogWidget(button, def, parent == nullptr, true, false);
 	return button;
 }
@@ -1909,7 +1883,6 @@ void GameGUI::ClearUI()
 		m_lastLoggedRuntimeAnchorEntityIds.clear();
 		m_runtimeVisibilitySources.clear();
 		m_buttonDefaultTextColours.clear();
-		m_buttonLabels.clear();
 		m_buttonFocusSounds.clear();
 		m_focusedControllerButton = -1;
 		m_lastFocusSoundButton = nullptr;
@@ -1934,7 +1907,6 @@ void GameGUI::ClearUI()
 	m_menuPointer = nullptr;
 	m_menuBox = nullptr;
 	m_buttonDefaultTextColours.clear();
-	m_buttonLabels.clear();
 	m_buttonFocusSounds.clear();
 	m_runtimeWidgets.clear();
 	m_subPanelHistory.clear();
@@ -2217,11 +2189,6 @@ void GameGUI::ApplyTextHighlight(MyGUI::Button* button, bool highlighted)
 		? (button->getStateSelected() ? m_selectedColour : m_highlightColour)
 		: it->second;
 	button->setTextColour(colour);
-	const auto label = m_buttonLabels.find(button);
-	if (label != m_buttonLabels.end() && label->second)
-	{
-		label->second->setTextColour(colour);
-	}
 }
 
 void GameGUI::SetMenuNavigationMode(MenuNavigationMode mode)

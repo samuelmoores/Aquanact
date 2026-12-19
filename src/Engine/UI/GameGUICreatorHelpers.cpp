@@ -1,4 +1,5 @@
 #include "Engine/UI/GameGUICreatorHelpers.h"
+#include "Engine/UI/GameGUIAssetUtils.h"
 
 #include "Engine/Core/Root.h"
 #include "Engine/Core/FileSystem.h"
@@ -380,10 +381,10 @@ namespace GameGUICreatorHelpers {
 			return textures;
 		}
 
-		std::string ReadJsonStringField(const std::string& contents, const std::string& key, std::size_t start)
+		std::string ReadJsonStringField(const std::string& contents, const std::string& key, std::size_t start, std::size_t end)
 		{
 			const std::size_t keyPos = contents.find(key, start);
-			if (keyPos == std::string::npos)
+			if (keyPos >= end)
 			{
 				return {};
 			}
@@ -649,9 +650,10 @@ namespace GameGUICreatorHelpers {
 		std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
 		// Small helper for the hand-rolled JSON-ish asset format.
-		const auto readField = [&contents](const std::string& key, std::size_t start) -> std::string
+		std::size_t fieldLimit = std::string::npos;
+		const auto readField = [&contents, &fieldLimit](const std::string& key, std::size_t start) -> std::string
 		{
-			return ReadJsonStringField(contents, key, start);
+			return ReadJsonStringField(contents, key, start, fieldLimit);
 		};
 
 		// Keep the explicit asset name if it exists in the file.
@@ -714,6 +716,7 @@ namespace GameGUICreatorHelpers {
 		std::size_t widgetPos = contents.find("\"type\": \"");
 		while (widgetPos != std::string::npos)
 		{
+			fieldLimit = contents.find("\"type\": \"", widgetPos + 1);
 			GameGUIWidgetDef widget;
 			widget.type = readField("\"type\":", widgetPos);
 			widget.name = readField("\"name\":", widgetPos);
@@ -726,7 +729,8 @@ namespace GameGUICreatorHelpers {
 			if (widget.panelButtonSkin.empty()) widget.panelButtonSkin = "MultiListButtonSkin";
 			widget.panelButtonScale = ReadFloatField(readField("\"panelButtonScale\":", widgetPos), 1.0f);
 			widget.horizontalButtonLayout = readField("\"horizontalButtonLayout\":", widgetPos).find("true") != std::string::npos;
-			widget.panelPadding = ReadIntField(readField("\"panelPadding\":", widgetPos), 10);
+			if (widget.type == "Panel")
+				widget.panelButtonGap = ReadIntField(readField("\"panelButtonGap\":", widgetPos), -1);
 			widget.panelButtonWidth = ReadIntField(readField("\"panelButtonWidth\":", widgetPos), 100);
 			widget.panelButtonHeight = ReadIntField(readField("\"panelButtonHeight\":", widgetPos), 30);
 			widget.panelButtonTextColor = readField("\"panelButtonTextColor\":", widgetPos);
@@ -739,6 +743,8 @@ namespace GameGUICreatorHelpers {
 			widget.panelButtonFocusSound = readField("\"panelButtonFocusSound\":", widgetPos);
 
 			widget.text = readField("\"text\":", widgetPos);
+			const std::string showButtonTextField = readField("\"showButtonText\":", widgetPos);
+			widget.showButtonText = showButtonTextField.empty() || ParseBoolField(showButtonTextField);
 			widget.textColor = readField("\"textColor\":", widgetPos);
 			if (widget.textColor.empty())
 			{
@@ -796,8 +802,9 @@ namespace GameGUICreatorHelpers {
 			widget.panelButtonFocusSound = readField("\"panelButtonFocusSound\":", widgetPos);
 
 			asset.widgets.push_back(widget);
-			widgetPos = contents.find("\"type\": \"", widgetPos + 1);
+			widgetPos = fieldLimit;
 		}
+		GameGUIAssetUtils::RestoreLegacyPanelButtonGaps(asset);
 
 		// Older assets sometimes stored a button caption in `name`, so normalize that.
 		for (GameGUIWidgetDef& widget : asset.widgets)

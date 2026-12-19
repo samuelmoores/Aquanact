@@ -1,6 +1,7 @@
 #include "Engine/UI/GameGUIManager.h"
 
 #include "Engine/UI/GameGUI.h"
+#include "Engine/UI/GameGUIAssetUtils.h"
 #include "Engine/UI/GameGUICreatorHelpers.h"
 #include "Engine/Core/FrontEndManager.h"
 #include "Engine/Core/Root.h"
@@ -175,10 +176,11 @@ namespace {
 		while (widgetPos != std::string::npos)
 		{
 			GameGUIWidgetDef widget;
-			const auto readField = [&contents](const std::string& key, std::size_t start) -> std::string
+			const std::size_t nextWidget = contents.find("\"type\": \"", widgetPos + 1);
+			const auto readField = [&contents, nextWidget](const std::string& key, std::size_t start) -> std::string
 			{
 				const std::size_t keyPos = contents.find(key, start);
-				if (keyPos == std::string::npos)
+				if (keyPos >= nextWidget)
 				{
 					return {};
 				}
@@ -207,7 +209,8 @@ namespace {
 			if (widget.panelButtonSkin.empty()) widget.panelButtonSkin = "MultiListButtonSkin";
 			widget.panelButtonScale = std::max(0.1f, ReadFloatField(readField("\"panelButtonScale\":", widgetPos), 1.0f));
 			widget.horizontalButtonLayout = readField("\"horizontalButtonLayout\":", widgetPos).find("true") != std::string::npos;
-			widget.panelPadding = ReadIntField(readField("\"panelPadding\":", widgetPos), 10);
+			if (widget.type == "Panel")
+				widget.panelButtonGap = ReadIntField(readField("\"panelButtonGap\":", widgetPos), -1);
 			widget.panelButtonWidth = ReadIntField(readField("\"panelButtonWidth\":", widgetPos), 100);
 			widget.panelButtonHeight = ReadIntField(readField("\"panelButtonHeight\":", widgetPos), 30);
 			widget.panelButtonTextColor = readField("\"panelButtonTextColor\":", widgetPos);
@@ -215,6 +218,7 @@ namespace {
 			widget.panelButtonFontName = readField("\"panelButtonFontName\":", widgetPos);
 			widget.panelButtonFontSize = std::max(1, ReadIntField(readField("\"panelButtonFontSize\":", widgetPos), 10));
 			widget.text = readField("\"text\":", widgetPos);
+			widget.showButtonText = readField("\"showButtonText\":", widgetPos).find("false") == std::string::npos;
 			widget.textColor = readField("\"textColor\":", widgetPos);
 			if (widget.textColor.empty()) widget.textColor = "0 0 0";
 			widget.texture = readField("\"texture\":", widgetPos);
@@ -263,8 +267,9 @@ namespace {
 				: bindingEnabledField.find("true") != std::string::npos;
 			widget.panelButtonFocusSound = readField("\"panelButtonFocusSound\":", widgetPos);
 			asset.widgets.push_back(widget);
-			widgetPos = contents.find("\"type\": \"", widgetPos + 1);
+			widgetPos = nextWidget;
 		}
+		GameGUIAssetUtils::RestoreLegacyPanelButtonGaps(asset);
 		for (GameGUIWidgetDef& widget : asset.widgets)
 		{
 			if (widget.type != "Button" || widget.text.empty() || widget.name == widget.text) continue;
