@@ -31,6 +31,7 @@
 
 namespace
 {
+#ifndef AQUANACT_GAME
 	std::string FitTextToWidth(const std::string& text, float maxWidth)
 	{
 		if (ImGui::CalcTextSize(text.c_str()).x <= maxWidth)
@@ -47,6 +48,7 @@ namespace
 		}
 		return low == 0 ? std::string() : text.substr(0, low) + "...";
 	}
+#endif
 
 	std::filesystem::path SourceRoot()
 	{
@@ -211,6 +213,7 @@ void EngineGUI::DrawBootImage() const
 		ImVec2(0.0f, 0.0f),
 		ImVec2(1.0f, 1.0f));
 	}
+#ifndef AQUANACT_GAME
 	const std::vector<std::string> lines = BootLog::RecentLines();
 	if (!lines.empty() && !Root::Current().Debugger().HasProjectLoadData())
 	{
@@ -233,6 +236,7 @@ void EngineGUI::DrawBootImage() const
 		}
 	}
 	Root::Current().Debugger().DrawProjectLoadOverlay();
+#endif
 }
 
 void EngineGUI::PresentBootProgress() const

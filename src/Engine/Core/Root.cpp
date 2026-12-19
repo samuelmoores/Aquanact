@@ -125,8 +125,18 @@ void Root::startUp(int argc, char** argv)
 	m_editorLaunchedGameSession = false;
 
 	BootLog::SetStage("window startup");
-	// window
+#ifdef AQUANACT_GAME
+	std::string gameTitle = m_fileSystem->ReadTextFile(m_fileSystem->ExecutableDirectory() / "game-title.txt");
+	if (gameTitle.starts_with("\xEF\xBB\xBF"))
+		gameTitle.erase(0, 3);
+	if (const auto last = gameTitle.find_last_not_of(" \t\r\n"); last != std::string::npos)
+		gameTitle.resize(last + 1);
+	else
+		gameTitle.clear();
+	m_window->startUp(gameTitle.empty() ? "Aquanact Game" : gameTitle.c_str());
+#else
 	m_window->startUp();
+#endif
 
 	// TODO: have window set this in its startUp
 	m_targetFrameRate = m_window->RefreshRate();

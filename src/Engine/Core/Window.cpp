@@ -9,7 +9,7 @@
 void SetMacApplicationIcon(const char* imagePath);
 #endif
 
-void Window::startUp()
+void Window::startUp(const char* title)
 {
     glfwSetErrorCallback([](int errorCode, const char* description)
     {
@@ -41,12 +41,17 @@ void Window::startUp()
     /* Create a normal window first. It is changed to borderless fullscreen
        after the context exists, avoiding exclusive display mode switching. */
     m_glfwWindow = glfwCreateWindow(m_windowedWidth, m_windowedHeight,
-        "Aquanact Engine", NULL, NULL);
+        title, NULL, NULL);
     if (!m_glfwWindow)
     {
         glfwTerminate();
         throw std::runtime_error("Failed to create GLFW window");
     }
+
+#ifdef __EMSCRIPTEN__
+    // GLFW's browser backend updates the tab title through this setter.
+    glfwSetWindowTitle(m_glfwWindow, title);
+#endif
 
 #if defined(__APPLE__)
     const auto iconPath = FileSystem().ExecutableDirectory() / "resources" / "bootImage" / "aquanact_app_icon_full.png";

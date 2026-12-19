@@ -145,6 +145,15 @@ AquanactBuildSystem::Result AquanactBuildSystem::Build(
 		}
 
 		std::filesystem::copy_file(project, stagingRoot / "project.aqua");
+		// The package renames the project file and can be moved to another
+		// directory, so keep the original project folder name with the game.
+		const auto gameTitle = project.parent_path().filename().u8string();
+		std::ofstream titleFile(stagingRoot / "game-title.txt", std::ios::binary);
+		titleFile.write(reinterpret_cast<const char*>(gameTitle.data()), static_cast<std::streamsize>(gameTitle.size()));
+		titleFile.close();
+		if (!titleFile)
+			throw std::runtime_error("Could not write the game window title");
+
 		const std::string packagedExecutableName = PackagedGameExecutableName();
 		std::filesystem::copy_file(executable, stagingRoot / packagedExecutableName);
 		std::vector<std::string> runtimeLibraries =

@@ -2279,6 +2279,7 @@ void Debug::BeginProjectLoadLog(const std::filesystem::path& projectPath)
 {
 	BootLog::ClearProfilerLines();
 	m_projectLoadStatus.clear();
+#ifndef AQUANACT_GAME
 	try
 	{
 		const std::filesystem::path logDirectory =
@@ -2297,6 +2298,7 @@ void Debug::BeginProjectLoadLog(const std::filesystem::path& projectPath)
 	{
 		// A diagnostic file must never prevent project loading.
 	}
+#endif
 	LogProjectLoadStatus("Opening " + projectPath.filename().string());
 }
 

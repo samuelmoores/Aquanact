@@ -88,6 +88,7 @@ namespace
 	{
 		if (!statement)
 			return;
+#ifndef AQUANACT_GAME
 		const double elapsedMs = std::chrono::duration<double, std::milli>(
 			std::chrono::steady_clock::now() - g_bootStart).count();
 		char line[1200] = {};
@@ -103,6 +104,10 @@ namespace
 		{
 		}
 		AppendLine(line, notifyDisplay);
+#else
+		// Keep the splash responsive without collecting startup diagnostics.
+		AppendLine(statement, notifyDisplay);
+#endif
 	}
 
 	void NotifyDisplay()
@@ -126,27 +131,30 @@ namespace
 
 	void AppendLine(const char* line, bool notifyDisplay) noexcept
 	{
-		if (g_logPath.empty() || !line)
+		if (!line)
 		{
 			return;
 		}
-		try
+		if (!g_logPath.empty())
 		{
-			std::lock_guard<std::mutex> lock(g_logMutex);
-			g_recentLines.emplace_back(line);
-			if (g_recentLines.size() > MaximumRecentLines)
-				g_recentLines.erase(g_recentLines.begin());
-			std::FILE* file = std::fopen(g_logPath.string().c_str(), "ab");
-			if (file)
+			try
 			{
-				std::fputs(line, file);
-				std::fputc('\n', file);
-				std::fflush(file);
-				std::fclose(file);
+				std::lock_guard<std::mutex> lock(g_logMutex);
+				g_recentLines.emplace_back(line);
+				if (g_recentLines.size() > MaximumRecentLines)
+					g_recentLines.erase(g_recentLines.begin());
+				std::FILE* file = std::fopen(g_logPath.string().c_str(), "ab");
+				if (file)
+				{
+					std::fputs(line, file);
+					std::fputc('\n', file);
+					std::fflush(file);
+					std::fclose(file);
+				}
 			}
-		}
-		catch (...)
-		{
+			catch (...)
+			{
+			}
 		}
 		if (notifyDisplay)
 			NotifyDisplay();
@@ -238,6 +246,7 @@ void BootLog::Initialize(const char* executablePath)
 		g_profilerLines.clear();
 	}
 	(void)executablePath;
+#ifndef AQUANACT_GAME
 	std::filesystem::path executableDirectory = std::filesystem::current_path();
 #ifdef _WIN32
 	wchar_t pathBuffer[32768] = {};
@@ -310,6 +319,7 @@ void BootLog::Initialize(const char* executablePath)
 	for (const int signalNumber : { SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE })
 		sigaction(signalNumber, &action, nullptr);
 #endif
+#endif // AQUANACT_GAME
 	SetStage("process entry");
 }
 

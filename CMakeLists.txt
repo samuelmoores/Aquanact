@@ -220,6 +220,14 @@ target_compile_definitions(AquanactGame PRIVATE AQUANACT_VCPKG_TARGET_TRIPLET="$
 target_compile_definitions(AquanactGame PRIVATE AQUANACT_FREETYPE_LIBRARY="freetype")
 target_compile_features(AquanactGame PRIVATE cxx_std_20)
 
+# Use the same project folder name shown in the project picker for local games.
+set(AQUANACT_TITLE_PROJECT_ROOT "${AQUANACT_PROJECT_ROOT}")
+if (EMSCRIPTEN AND AQUANACT_WEB_PROJECT_FILE)
+    get_filename_component(AQUANACT_TITLE_PROJECT_ROOT "${AQUANACT_WEB_PROJECT_FILE}" DIRECTORY)
+endif()
+get_filename_component(AQUANACT_GAME_TITLE "${AQUANACT_TITLE_PROJECT_ROOT}" NAME)
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/game-title.txt" CONTENT "${AQUANACT_GAME_TITLE}\n")
+
 # Keep the packaged runtime executable in the same configuration as the
 # editor. Build Game packages the executable beside AquanactEngine, so the
 # editor target must refresh AquanactGame whenever it is rebuilt.
@@ -273,6 +281,7 @@ if (EMSCRIPTEN)
 		"--preload-file=${CMAKE_SOURCE_DIR}/shaders@/shaders"
 		"--preload-file=${CMAKE_SOURCE_DIR}/spritesheets@/spritesheets"
 		"--preload-file=${AQUANACT_WEB_PROJECT_FILE}@/project.aqua"
+        "--preload-file=${CMAKE_BINARY_DIR}/game-title.txt@/game-title.txt"
         "--preload-file=${AQUANACT_WEB_ASSET_ROOT}@/assets"
     )
     set_target_properties(AquanactGame PROPERTIES SUFFIX ".html")

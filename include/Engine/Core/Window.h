@@ -7,7 +7,7 @@ class Window {
 public:
 	Window() = default;
 	~Window();
-	void startUp();
+	void startUp(const char* title = "Aquanact Engine");
 	void shutDown();
 	GLFWwindow* GLFW() { return m_glfwWindow; }
 	void GetFramebufferSize(int& width, int& height) const;
