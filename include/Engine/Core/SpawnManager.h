@@ -27,6 +27,7 @@ struct InstanceDefinition
 	// Names are used instead of pointers because definitions outlive scenes.
 	std::string attachToEntityName;
 	std::vector<std::string> componentTypes;
+	std::vector<std::vector<std::string>> componentRecords;
 	bool blocksCollision = true;
 	bool ignoreCameraCollision = false;
 	bool blocksCameraView = true;

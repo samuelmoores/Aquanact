@@ -1,14 +1,14 @@
 #include "Engine/Core/SceneManager.h"
+#include "Engine/Core/ComponentState.h"
+#include "Engine/Core/Debug.h"
 
 #include "Engine/Core/BootLog.h"
 #include "Engine/Core/EntityStateMachine.h"
 #include "Engine/Core/Hitbox.h"
-#include "Health.h"
 #include "Engine/Core/CutsceneAnimator.h"
 #include "Engine/Core/ComponentFactory.h"
 #include "Engine/Core/Controller.h"
 #include "Engine/Core/Entity.h"
-#include "PlayerController.h"
 #include "Engine/Core/ProjectStateData.h"
 #include "Engine/Core/PhysicsWorld.h"
 #include "Engine/Core/ParticleSystem.h"
@@ -20,9 +20,6 @@
 #include "Engine/Core/TriggerSphere.h"
 #include "Engine/Core/Pickup.h"
 #include "Engine/Core/SpawnManager.h"
-#include "AIController.h"
-#include "PlayerAttack.h"
-#include "CharacterEditor.h"
 
 #include <fstream>
 #include <algorithm>
@@ -576,27 +573,13 @@ void SceneManager::ApplyProjectState(
 
 			if (pendingController.playerControlled)
 			{
-				if (!object->GetComponent<PlayerController>())
-				{
-					object->AddComponent<PlayerController>();
-				}
-					if (PlayerController* playerController = object->GetComponent<PlayerController>())
-					{
-						playerController->SetMoveSpeed(pendingController.moveSpeed);
-						playerController->SetTurnSpeed(pendingController.turnSpeed);
-					}
-				}
-			else if (pendingController.aiControlled)
-			{
-				if (!object->GetComponent<AIController>()) object->AddComponent<AIController>();
-				if (AIController* ai = object->GetComponent<AIController>())
-				{
-					ai->SetMoveSpeed(pendingController.moveSpeed);
-					ai->SetDetectionRange(pendingController.detectionRange);
-					ai->SetAttackRange(pendingController.attackRange);
-					ai->SetAttackCooldown(pendingController.attackCooldown);
-					ai->SetTurnSpeed(pendingController.turnSpeed);
-				}
+				const ComponentState::Record legacy{ "PlayerController",
+					std::to_string(pendingController.moveSpeed), std::to_string(pendingController.turnSpeed) };
+				auto component = ComponentFactory::Instance().Create(legacy.front(), *object);
+				if (component && component->RestoreLegacyProperties(legacy))
+					object->AddComponent(std::move(component));
+				else
+					object->unresolvedComponents.push_back(legacy);
 			}
 			else
 			{
@@ -669,18 +652,32 @@ void SceneManager::ApplyProjectState(
 			}
 			if (SceneKindFor(level->Name()) == SceneKind::Cutscene)
 			{
+				const auto& record = pendingComponent.componentRecord;
+				if (!record.empty() && !object->GetComponentByName(record.front()))
+					object->unresolvedComponents.push_back(record);
 				continue;
 			}
 
-			if (pendingComponent.type == "enemy" || pendingComponent.type == "aicontroller")
+			if (pendingComponent.type == "gamecomponent")
 			{
-				if (!object->GetComponent<AIController>())
+				const auto& record = pendingComponent.componentRecord;
+				if (record.size() > 1 && record[1] == ComponentState::Marker)
 				{
-					object->AddComponent<AIController>();
+					Component* existing = object->GetComponentByName(record.front());
+					auto created = existing ? nullptr : ComponentFactory::Instance().Create(record.front(), *object);
+					Component* target = existing ? existing : created.get();
+					if (target && ComponentState::Restore(*target, record))
+					{
+						if (created)
+							object->AddComponent(std::move(created));
+					}
+					else
+					{
+						object->unresolvedComponents.push_back(record);
+						Root::Current().Debugger().LogMessage("Could not restore " + object->Name() + " / " + record.front());
+					}
+					continue;
 				}
-			}
-			else if (pendingComponent.type == "gamecomponent")
-			{
 				if (!object->GetComponentByName(pendingComponent.componentClassName))
 				{
 					std::unique_ptr<Component> component = ComponentFactory::Instance().Create(pendingComponent.componentClassName, *object);
@@ -723,30 +720,6 @@ void SceneManager::ApplyProjectState(
 							pickup->SetAttachmentPositionOffset(pendingComponent.pickupPositionOffset);
 							pickup->SetAttachmentRotationOffset(pendingComponent.pickupRotationOffset);
 						}
-						if (auto* health = dynamic_cast<Health*>(component.get()))
-						{
-							health->SetMaxHealth(pendingComponent.healthMax);
-						}
-						if (auto* characterEditor = dynamic_cast<CharacterEditor*>(component.get()))
-						{
-							characterEditor->SetPlayerPositionOffset(pendingComponent.characterEditorPlayerOffset);
-							characterEditor->SetCameraPosition(pendingComponent.characterEditorCameraPosition);
-							characterEditor->SetCameraRotation(pendingComponent.characterEditorCameraRotation);
-							characterEditor->SetShowPositionDebugSphere(pendingComponent.characterEditorShowPositionSphere);
-							characterEditor->SetShowCameraDebugSphere(pendingComponent.characterEditorShowCameraSphere);
-							characterEditor->SetPreviewEnabled(pendingComponent.characterEditorPreviewEnabled);
-						}
-						if (auto* attack = dynamic_cast<PlayerAttack*>(component.get()))
-						{
-							if (!pendingComponent.attackInstanceName.empty()) attack->SetAttackInstanceName(pendingComponent.attackInstanceName);
-							attack->SetAttackInstanceSpeed(pendingComponent.attackInstanceSpeed);
-							attack->SetAttackLaunchFrame(pendingComponent.attackLaunchFrame);
-							attack->SetAttackInstanceOffset(pendingComponent.attackInstanceOffset);
-							attack->SetAttackInstanceBoneName(pendingComponent.attackInstanceBoneName);
-							attack->SetDrawAttackInstance(pendingComponent.attackDrawInstance);
-							attack->SetAttackTargetInstanceName(pendingComponent.attackTargetInstanceName);
-							attack->SetAttackTargetBoneName(pendingComponent.attackTargetBoneName);
-						}
 						if (auto* particles = dynamic_cast<ParticleSystem*>(component.get()))
 						{
 							particles->SetEmissionRate(pendingComponent.particleEmissionRate);
@@ -768,7 +741,15 @@ void SceneManager::ApplyProjectState(
 							particles->SetSimulationSpace(static_cast<ParticleSimulationSpace>(pendingComponent.particleSimulationSpace));
 							particles->RestorePreset(static_cast<ParticlePreset>(pendingComponent.particlePreset));
 						}
-						object->AddComponent(std::move(component));
+						if (component->RestoreLegacyProperties(record))
+							object->AddComponent(std::move(component));
+						else if (!record.empty())
+							object->unresolvedComponents.push_back(record);
+					}
+					else if (!record.empty())
+					{
+						object->unresolvedComponents.push_back(record);
+						Root::Current().Debugger().LogMessage("Unregistered component " + object->Name() + " / " + record.front());
 					}
 				}
 			}
@@ -834,21 +815,6 @@ void SceneManager::ApplyProjectState(
 							if (!sounds)
 								sounds = object->AddComponent<Sounds>();
 							sounds->Add(state.name, { event.soundName, event.frame, event.volume, event.randomSample });
-						}
-					}
-					const bool hasHurtState = std::any_of(
-						entityStateMachine->States().begin(), entityStateMachine->States().end(),
-						[](const EntityStateMachine::State& state) { return state.name == "hurt"; });
-					if (!hasHurtState)
-					{
-						for (const std::string& animationName : entityStateMachine->AnimationNames())
-						{
-							const std::string animationFileName = std::filesystem::path(animationName).filename().string();
-							if (animationFileName == "drsalvadore_hurt.fbx" || animationFileName == "drsalvador_hurt.fbx")
-							{
-								entityStateMachine->AddState("hurt", animationName, false, false, false, {}, false, false);
-								break;
-							}
 						}
 					}
 					entityStateMachine->SetInitialState(pendingComponent.initialState);

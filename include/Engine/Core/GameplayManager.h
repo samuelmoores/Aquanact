@@ -39,6 +39,7 @@ public:
 	bool IsPaused() const;
 	GameState State() const;
 	bool LevelWon() const { return m_levelWon; }
+	void SetLevelWon(bool levelWon) { m_levelWon = levelWon; }
 	std::size_t ControllerCount() const;
 
 private:
@@ -52,9 +53,6 @@ private:
 	bool m_cutsceneActive = false;
 	float m_cutsceneElapsed = 0.0f;
 	std::string m_cutsceneNextLevel;
-	float m_levelElapsedSeconds = 0.0f;
-	float m_levelTimeLimitSeconds = 30.0f;
-	bool m_levelTimerDisabled = false;
 	bool m_levelWon = false;
 };
 

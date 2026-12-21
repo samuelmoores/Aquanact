@@ -38,6 +38,8 @@ public:
 
 	~CharacterEditor() override;
 	const char* Name() const override { return "CharacterEditor"; }
+	std::vector<ComponentProperty> Properties() const override;
+	bool RestoreLegacyProperties(const std::vector<std::string>& fields) override;
 	void startUp(Entity& owner) override;
 	void Update(Entity& owner, float dt) override;
 	void DrawDebug(const Camera& camera) override;

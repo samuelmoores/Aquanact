@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/Core/Controller.h"
+#include "Engine/Core/InteractionCapabilities.h"
 
 #include <algorithm>
 #include <vector>
@@ -10,7 +11,7 @@ class InputManager;
 class EntityStateMachine;
 
 // Game-specific input controller for the player-controlled entity.
-class PlayerController final : public Controller
+class PlayerController final : public Controller, public IPlayerControlled
 {
 public:
 	PlayerController() = default;
@@ -55,7 +56,9 @@ public:
 	const Input* InputDevice() const { return m_inputDevice; }
 	void SetInputActions(const InputManager& inputActions) { m_inputActions = &inputActions; }
 	const InputManager* InputActions() const { return m_inputActions; }
-	void PreserveCameraDirection(const glm::vec3& direction);
+	void PreserveCameraDirection(const glm::vec3& direction) override;
+	std::vector<ComponentProperty> Properties() const override;
+	bool RestoreLegacyProperties(const std::vector<std::string>& fields) override;
 
 private:
 	float GravityScale() const override;

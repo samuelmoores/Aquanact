@@ -36,7 +36,7 @@ private:
 		bool& showAxis,
 		bool& showGrid,
 		EngineGuiWindowState& windowState) const;
-	void DrawAquanactMenu(Window* window, bool& showInputMap, bool& buildGameRequested, bool& openProjectExplorer) const;
+	void DrawAquanactMenu(Window* window, bool& showInputMap, EngineGuiPopupRequests& requests, bool& openProjectExplorer, bool hasProject) const;
 	bool DrawNewProjectDialog(SceneManager& sceneManager, ProjectManager& projectManager) const;
 	void DrawLoadProjectDialog(SceneManager& sceneManager, ProjectManager& projectManager) const;
 	void DrawFileMenu(SceneManager& sceneManager, ProjectManager& projectManager) const;

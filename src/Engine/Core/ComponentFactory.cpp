@@ -3,6 +3,12 @@
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/EntityMedia.h"
 #include "Engine/Core/EntityStateMachine.h"
+#include "Engine/Core/Controller.h"
+#include "Engine/Core/ParticleSystem.h"
+#include "Engine/Core/Pickup.h"
+#include "Engine/Core/TriggerSphere.h"
+
+#include <stdexcept>
 
 ComponentFactory& ComponentFactory::Instance()
 {
@@ -11,18 +17,26 @@ ComponentFactory& ComponentFactory::Instance()
 		instance.Register("Animations", [](Entity& owner) { return std::make_unique<Animations>(owner.GetMesh()); });
 		instance.Register("Sounds", [](Entity&) { return std::make_unique<Sounds>(); });
 		instance.Register("EntityStateMachine", [](Entity&) { return std::make_unique<EntityStateMachine>(); });
+		instance.Register("Controller", [](Entity&) { return std::make_unique<Controller>(); });
+		instance.Register("ParticleSystem", [](Entity&) { return std::make_unique<ParticleSystem>(); });
+		instance.Register("Pickup", [](Entity&) { return std::make_unique<Pickup>(); });
+		instance.Register("TriggerSphere", [](Entity&) { return std::make_unique<TriggerSphere>(); });
 		return true;
 	}();
 	return instance;
 }
 
-void ComponentFactory::Register(std::string typeName, Creator creator)
+void ComponentFactory::Register(std::string typeName, Creator creator, bool sceneComponent)
 {
-	m_creators[std::move(typeName)] = std::move(creator);
+	if (!m_creators.try_emplace(typeName, std::move(creator)).second)
+		throw std::logic_error("Duplicate component ID: " + typeName);
+	if (sceneComponent)
+		m_sceneComponents.push_back(std::move(typeName));
 }
 
 bool ComponentFactory::Unregister(const std::string& typeName)
 {
+	std::erase(m_sceneComponents, typeName);
 	return m_creators.erase(typeName) > 0;
 }
 

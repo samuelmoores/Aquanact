@@ -15,8 +15,6 @@
 #include "Engine/Core/Input.h"
 #include "Engine/Core/InputManager.h"
 #include "Engine/Core/PhysicsWorld.h"
-#include "Health.h"
-#include "PlayerController.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -97,9 +95,6 @@ void GameplayManager::shutDown()
 	m_cutsceneActive = false;
 	m_cutsceneElapsed = 0.0f;
 	m_cutsceneNextLevel.clear();
-	m_levelElapsedSeconds = 0.0f;
-	m_levelTimeLimitSeconds = 30.0f;
-	m_levelTimerDisabled = false;
 	m_levelWon = false;
 }
 
@@ -145,9 +140,6 @@ bool GameplayManager::BootPlayableLevel(FrontEndManager& frontEndManager, Debug&
 
 	m_levelManager->SetActiveLevel(playableLevel->Name());
 	m_levelManager->SetStartupLevelName(playableLevel->Name());
-	m_levelElapsedSeconds = 0.0f;
-	m_levelTimeLimitSeconds = 30.0f;
-	m_levelTimerDisabled = false;
 	m_levelWon = false;
 	// A retry reuses the already-loaded scene. Remove transient entities such as
 	// the attack sphere before Scene::startUp iterates its entity collection.
@@ -186,9 +178,6 @@ bool GameplayManager::StartCutscene(const std::string& cutsceneName, const std::
 	m_cutsceneActive = true;
 	m_cutsceneElapsed = 0.0f;
 	m_cutsceneNextLevel = levelName;
-	m_levelElapsedSeconds = 0.0f;
-	m_levelTimeLimitSeconds = 30.0f;
-	m_levelTimerDisabled = false;
 	m_levelWon = false;
 	EnterGameplay(frontEndManager, debug);
 	debug.LogMessage("GameplayManager::StartCutscene() scene=" + cutsceneName + " next=" + levelName);
@@ -237,9 +226,6 @@ void GameplayManager::StartGameSession(FrontEndManager& frontEndManager, Debug& 
 
 	m_levelManager->startUp();
 	m_levelManager->CaptureActiveLevelEditorTransforms();
-	m_levelElapsedSeconds = 0.0f;
-	m_levelTimeLimitSeconds = 30.0f;
-	m_levelTimerDisabled = false;
 	m_levelWon = false;
 	Scene* activeLevel = m_levelManager->ActiveLevel();
 	if (activeLevel)
@@ -391,9 +377,6 @@ void GameplayManager::Update(float dt, FrontEndManager& frontEndManager, Debug& 
 			m_cutsceneActive = false;
 			m_cutsceneElapsed = 0.0f;
 			m_cutsceneNextLevel.clear();
-			m_levelElapsedSeconds = 0.0f;
-			m_levelTimeLimitSeconds = 30.0f;
-			m_levelTimerDisabled = false;
 			m_levelWon = false;
 			if (m_levelManager->SetActiveLevel(nextLevel))
 			{
@@ -419,63 +402,6 @@ void GameplayManager::Update(float dt, FrontEndManager& frontEndManager, Debug& 
 	for (const auto& object : activeLevel->Objects())
 		if (object)
 			object->SnapshotPhysicsEvents();
-
-	if (!m_levelWon)
-	{
-		if (Root::Current().InputActions().WasPressed("Attack"))
-		{
-			m_levelTimerDisabled = true;
-			m_levelTimeLimitSeconds = std::numeric_limits<float>::infinity();
-		}
-		if (!m_levelTimerDisabled)
-		{
-			m_levelElapsedSeconds += std::max(0.0f, dt);
-			if (m_levelElapsedSeconds >= m_levelTimeLimitSeconds)
-			{
-				Entity* player = nullptr;
-				Entity* salvador = nullptr;
-				for (const auto& object : activeLevel->Objects())
-				{
-					if (!object)
-						continue;
-					if (object->GetComponent<PlayerController>())
-						player = object.get();
-					if (object->Name() == "DrSalvador" || object->Name() == "drsalvador.fbx")
-						salvador = object.get();
-				}
-
-			if (salvador)
-			{
-				if (Health* health = salvador->GetComponent<Health>())
-				{
-					if (!health->IsDead())
-					{
-						Entity& damageSource = player ? *player : *salvador;
-						health->ReceiveDamage(damageSource, health->CurrentHealth());
-					}
-					if (EntityStateMachine* stateMachine = salvador->GetEntityState())
-					{
-						const bool hasDieState = std::any_of(
-							stateMachine->States().begin(), stateMachine->States().end(),
-							[](const EntityStateMachine::State& state) { return state.name == "die"; });
-						if (!hasDieState)
-						{
-							stateMachine->AddState("die", "drsalvador_die.fbx", true, true,
-								false, {}, true, false);
-						}
-						stateMachine->SetDesiredState("die");
-					}
-					m_levelWon = health->IsDead();
-				}
-			}
-			if (m_levelWon && player)
-			{
-				if (PlayerController* playerController = player->GetComponent<PlayerController>())
-					playerController->SetMovementLocked(true);
-			}
-		}
-	}
-	}
 
 	// How can we move this to the debugger?
 	debug.SetGameplayContext(

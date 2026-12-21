@@ -12,7 +12,8 @@ struct GameCodeGenerationResult
 class GameCodeMaintenance
 {
 public:
-	static GameCodeGenerationResult CreateComponent(const std::string& className);
+	static GameCodeGenerationResult CreateComponent(const std::string& className,
+		const std::string& starterProperty = {});
 	static GameCodeGenerationResult CreateTriggerSphereSubclass(const std::string& className);
 	static bool SavePendingComponentAttachment(const std::string& className, unsigned int entityId);
 	static bool DeleteComponentFiles(const std::string& componentName);
@@ -24,9 +25,7 @@ private:
 	static std::filesystem::path GameIncludeRoot();
 	static std::filesystem::path GameSourceRoot();
 	static std::filesystem::path GeneratedRoot();
-	static std::filesystem::path GameRegistryPath();
-	static std::string MakeHeaderTemplate(const std::string& className);
+	static std::string MakeHeaderTemplate(const std::string& className, const std::string& starterProperty);
 	static std::string MakeSourceTemplate(const std::string& className);
 	static std::string MakeGameSourcesList();
-	static std::string MakeComponentRegistryTemplate();
 };

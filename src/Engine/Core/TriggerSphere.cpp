@@ -154,6 +154,10 @@ void TriggerSphere::Update(Entity& owner, float deltaTime)
 			m_socketAttachedActorIds.insert(entity->Id());
 		OnEntityEnter(owner, *entity);
 		if (m_overlapping.contains(entity))
+			for (Component* component : owner.Components())
+				if (m_overlapping.contains(entity))
+					component->OnTriggerActorEnter(*entity);
+		if (m_overlapping.contains(entity))
 			entity->OnTriggerEnter(owner);
 	}
 	for (Entity* entity : leaving)

@@ -12,7 +12,7 @@
 #include "Engine/Core/SceneManager.h"
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/Input.h"
-#include "PlayerController.h"
+#include "Engine/Core/InteractionCapabilities.h"
 #include "Engine/UI/GameGUICreatorHelpers.h"
 
 #include <imgui.h>
@@ -509,7 +509,7 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 			if (activeScene)
 			{
 				for (const std::unique_ptr<Entity>& object : activeScene->Objects())
-					if (object && object->GetComponent<PlayerController>())
+					if (object && object->GetCapability<IPlayerControlled>())
 					{
 						playerTarget = object.get();
 						break;

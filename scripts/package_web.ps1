@@ -123,6 +123,7 @@ foreach ($file in $generatedFiles) {
     Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $outputPath $destinationName) -Force
 }
 Copy-Item -LiteralPath (Join-Path $buildPath "aquanact-boot.png") -Destination $outputPath -Force
+Copy-Item -LiteralPath (Join-Path $buildPath "aquanact-icon.png") -Destination $outputPath -Force
 
 if (-not (Test-Path -LiteralPath (Join-Path $outputPath "index.html"))) {
     throw "The web package is missing its required index.html entry point."

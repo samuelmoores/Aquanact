@@ -1,4 +1,5 @@
 #include "Engine/Core/AquanactBuildSystem.h"
+#include "Engine/Core/GameBuildSettings.h"
 
 #include <chrono>
 #include <filesystem>
@@ -6,8 +7,107 @@
 #include <stdexcept>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <Windows.h>
+#include <algorithm>
+#include <array>
+#include <iterator>
+#include <memory>
+
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#include <stb_image.h>
+#define STB_IMAGE_RESIZE_STATIC
+#define STB_IMAGE_RESIZE_IMPLEMENTATION
+#include <stb_image_resize.h>
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
+#endif
+
 namespace
 {
+#ifdef _WIN32
+	BOOL CALLBACK FindIconLanguage(HMODULE, LPCWSTR, LPCWSTR, WORD language, LONG_PTR result)
+	{
+		*reinterpret_cast<WORD*>(result) = language;
+		return FALSE;
+	}
+
+	void SetExecutableIcon(const std::filesystem::path& executable, const std::filesystem::path& icon)
+	{
+		if (std::filesystem::file_size(icon) > 32 * 1024 * 1024)
+			throw std::runtime_error("The game icon PNG must be 32 MB or smaller.");
+		std::ifstream file(icon, std::ios::binary);
+		const std::vector<unsigned char> png((std::istreambuf_iterator<char>(file)), {});
+		int width = 0, height = 0, channels = 0;
+		if (!stbi_info_from_memory(png.data(), static_cast<int>(png.size()), &width, &height, &channels)
+			|| width > 4096 || height > 4096)
+			throw std::runtime_error("The game icon must be a valid PNG up to 4096 pixels on each side.");
+		const std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
+			stbi_load_from_memory(png.data(), static_cast<int>(png.size()), &width, &height, &channels, 4),
+			stbi_image_free);
+		if (!pixels)
+			throw std::runtime_error("Could not read the game icon PNG.");
+
+		constexpr std::array sizes{16, 24, 32, 48, 64, 128, 256};
+		// An icon group is the ICO directory with resource IDs in place of offsets.
+		std::vector<unsigned char> group{0, 0, 1, 0, static_cast<unsigned char>(sizes.size()), 0};
+		std::array<std::vector<unsigned char>, sizes.size()> images;
+		constexpr WORD firstResourceId = 0x7000;
+		for (std::size_t i = 0; i < sizes.size(); ++i)
+		{
+			const int size = sizes[i];
+			const int longestSide = std::max(width, height);
+			const int w = std::max(1, width * size / longestSide);
+			const int h = std::max(1, height * size / longestSide);
+			std::vector<unsigned char> square(size * size * 4, 0);
+			unsigned char* destination = square.data() + (((size - h) / 2) * size + (size - w) / 2) * 4;
+			auto write = [](void* context, void* data, int count)
+			{
+				auto& output = *static_cast<std::vector<unsigned char>*>(context);
+				const auto* bytes = static_cast<const unsigned char*>(data);
+				output.insert(output.end(), bytes, bytes + count);
+			};
+			if (!stbir_resize_uint8_srgb(pixels.get(), width, height, 0, destination, w, h, size * 4, 4, 3, 0)
+				|| !stbi_write_png_to_func(write, &images[i], size, size, 4, square.data(), size * 4))
+				throw std::runtime_error("Could not resize the game icon.");
+
+			const auto dimension = static_cast<unsigned char>(size == 256 ? 0 : size);
+			group.insert(group.end(), {dimension, dimension, 0, 0, 1, 0, 32, 0});
+			for (unsigned shift = 0; shift < 32; shift += 8)
+				group.push_back(static_cast<unsigned char>(images[i].size() >> shift));
+			const auto resourceId = firstResourceId + i;
+			group.push_back(static_cast<unsigned char>(resourceId));
+			group.push_back(static_cast<unsigned char>(resourceId >> 8));
+		}
+
+		const auto groupType = MAKEINTRESOURCEW(14);
+		const auto imageType = MAKEINTRESOURCEW(3);
+		WORD language = MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL);
+		if (const HMODULE module = LoadLibraryExW(executable.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE))
+		{
+			EnumResourceLanguagesW(module, groupType, L"GLFW_ICON", FindIconLanguage, reinterpret_cast<LONG_PTR>(&language));
+			FreeLibrary(module);
+		}
+		const HANDLE update = BeginUpdateResourceW(executable.c_str(), FALSE);
+		if (!update)
+			throw std::runtime_error("Could not open the packaged executable to set its icon.");
+		bool updated = true;
+		for (std::size_t i = 0; i < images.size() && updated; ++i)
+			updated = UpdateResourceW(update, imageType, MAKEINTRESOURCEW(firstResourceId + i), language,
+				images[i].data(), static_cast<DWORD>(images[i].size())) != FALSE;
+		if (updated)
+			updated = UpdateResourceW(update, groupType, L"GLFW_ICON", language,
+				group.data(), static_cast<DWORD>(group.size())) != FALSE;
+		if (!EndUpdateResourceW(update, updated ? FALSE : TRUE) || !updated)
+			throw std::runtime_error("Could not write the packaged executable icon.");
+	}
+#endif
+
 	const char* PackagedGameExecutableName()
 	{
 #ifdef _WIN32
@@ -99,8 +199,20 @@ AquanactBuildSystem::Result AquanactBuildSystem::Build(
 		if (!std::filesystem::is_regular_file(project))
 			throw std::runtime_error("Project file does not exist: " + project.string());
 		const std::filesystem::path projectAssets = project.parent_path() / "assets";
+		const auto settings = GameBuildSettings::Load(project);
+		const auto gameTitle = settings.DisplayName(project);
+		const auto gameIcon = settings.IconPath(project);
 		if (!std::filesystem::is_regular_file(executable))
 			throw std::runtime_error("Game executable does not exist: " + executable.string());
+		auto identityPath = executable;
+		identityPath += ".project-root";
+		std::ifstream identity(identityPath);
+		std::string builtProjectRoot;
+		std::getline(identity, builtProjectRoot);
+		std::error_code identityError;
+		if (builtProjectRoot.empty()
+			|| !std::filesystem::equivalent(std::filesystem::u8path(builtProjectRoot), project.parent_path(), identityError))
+			throw std::runtime_error("Rebuild AquanactGame for the selected project before exporting.");
 		if (!std::filesystem::is_directory(source / "resources"))
 			throw std::runtime_error("Engine resources directory does not exist: " + (source / "resources").string());
 		if (!std::filesystem::is_directory(source / "shaders"))
@@ -147,15 +259,22 @@ AquanactBuildSystem::Result AquanactBuildSystem::Build(
 		std::filesystem::copy_file(project, stagingRoot / "project.aqua");
 		// The package renames the project file and can be moved to another
 		// directory, so keep the original project folder name with the game.
-		const auto gameTitle = project.parent_path().filename().u8string();
 		std::ofstream titleFile(stagingRoot / "game-title.txt", std::ios::binary);
-		titleFile.write(reinterpret_cast<const char*>(gameTitle.data()), static_cast<std::streamsize>(gameTitle.size()));
+		titleFile << gameTitle;
 		titleFile.close();
 		if (!titleFile)
 			throw std::runtime_error("Could not write the game window title");
 
 		const std::string packagedExecutableName = PackagedGameExecutableName();
 		std::filesystem::copy_file(executable, stagingRoot / packagedExecutableName);
+		if (!gameIcon.empty())
+		{
+			const auto stagedIcon = stagingRoot / "game-icon.png";
+			std::filesystem::copy_file(gameIcon, stagedIcon);
+#ifdef _WIN32
+			SetExecutableIcon(stagingRoot / packagedExecutableName, stagedIcon);
+#endif
+		}
 		std::vector<std::string> runtimeLibraries =
 			CopyRuntimeLibrariesFromDirectory(executable.parent_path(), stagingRoot);
 		if (!dependencyDirectory.empty())

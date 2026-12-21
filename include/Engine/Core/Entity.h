@@ -105,6 +105,11 @@ public:
 	Controller* GetController();
 	// These return snapshots so callers can iterate safely while other code may
 	// still be mutating the underlying owned component list.
+	// Capabilities are borrowed and remain valid until their component is removed.
+	template<class T> T* GetCapability() { return GetComponent<T>(); }
+	template<class T> const T* GetCapability() const { return GetComponent<T>(); }
+
+	std::vector<std::vector<std::string>> unresolvedComponents;
 	std::vector<Component*> Components();
 	std::vector<const Component*> Components() const;
 	Component* GetComponentByName(const std::string& name);

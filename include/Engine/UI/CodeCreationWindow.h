@@ -12,11 +12,12 @@ public:
 
 private:
 	static std::string NormalizeClassName(const std::string& input);
-	void SaveNewClassConfiguration(const std::string& className, bool attachToExistingEntity,
+	bool SaveNewClassConfiguration(const std::string& className, bool attachToExistingEntity,
 		const std::string& targetEntityName, bool attachToExistingInstance,
 		const std::string& targetInstanceName);
 
 	char m_newCodeFileName[128] = "";
+	char m_starterProperty[128] = "";
 	std::string m_statusMessage;
 	std::string m_createAndBuildClassName;
 	int m_selectedEntityIndex = 0;

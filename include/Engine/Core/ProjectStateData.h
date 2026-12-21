@@ -55,12 +55,8 @@ namespace ProjectStateData {
 		unsigned int entityId = 0;
 		float moveSpeed = 50.0f;
 		float turnSpeed = 8.0f;
-		float detectionRange = 1200.0f;
-		float attackRange = 150.0f;
-		float attackCooldown = 1.0f;
 		std::string levelName;
 		bool playerControlled = false;
-		bool aiControlled = false;
 	};
 
 	struct PendingComponent {
@@ -69,6 +65,7 @@ namespace ProjectStateData {
 		std::string levelName;
 		std::string type;
 		std::string componentClassName;
+		std::vector<std::string> componentRecord;
 		float triggerRadius = 90.0f;
 		bool triggerEnabled = true;
 		std::string triggerPromptWidgetName = "interact";
@@ -88,21 +85,6 @@ namespace ProjectStateData {
 		float hitboxDamage = 10.0f;
 		float hitboxActiveStart = 0.2f;
 		float hitboxActiveEnd = 0.65f;
-		float healthMax = 100.0f;
-		glm::vec2 characterEditorPlayerOffset{0.0f, 160.0f};
-		glm::vec3 characterEditorCameraPosition{-2650.0f, 290.0f, 403.0f};
-		glm::vec3 characterEditorCameraRotation{0.0f, -90.0f, 0.0f};
-		bool characterEditorShowPositionSphere = false;
-		bool characterEditorShowCameraSphere = false;
-		bool characterEditorPreviewEnabled = false;
-		std::string attackInstanceName;
-		float attackInstanceSpeed = 120.0f;
-		int attackLaunchFrame = 0;
-		glm::vec3 attackInstanceOffset{0.0f, 0.0f, -35.0f};
-		std::string attackInstanceBoneName;
-		bool attackDrawInstance = false;
-		std::string attackTargetInstanceName;
-		std::string attackTargetBoneName;
 		float particleEmissionRate = 12.0f;
 		int particleMaxParticles = 128;
 		float particleLifetime = 1.0f;

@@ -5,12 +5,20 @@
 #include "Engine/Core/Root.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <system_error>
 #include <vector>
 
 namespace
 {
+	bool IsComponentClassName(const std::string& name)
+	{
+		return !name.empty() && std::isalpha(static_cast<unsigned char>(name.front()))
+			&& std::all_of(name.begin(), name.end(), [](unsigned char c)
+				{ return std::isalnum(c) || c == '_'; });
+	}
+
 	std::vector<std::filesystem::path> CollectGameSourceFiles(const std::filesystem::path& gameSourceRoot)
 	{
 		std::vector<std::filesystem::path> files;
@@ -64,14 +72,17 @@ std::filesystem::path GameCodeMaintenance::GeneratedRoot()
 	return ProjectRoot() / "generated";
 }
 
-std::filesystem::path GameCodeMaintenance::GameRegistryPath()
+std::string GameCodeMaintenance::MakeHeaderTemplate(const std::string& className,
+	const std::string& starterProperty)
 {
-	return GameSourceRoot() / "ComponentRegistry.cpp";
-}
-
-std::string GameCodeMaintenance::MakeHeaderTemplate(const std::string& className)
-{
-	return
+	std::string label;
+	for (const char character : starterProperty)
+	{
+		if (character == '\\' || character == '"')
+			label += '\\';
+		label += character;
+	}
+	std::string header =
 		"#pragma once\n\n"
 		"#include \"Engine/Core/Component.h\"\n\n"
 		"class Entity;\n"
@@ -91,14 +102,25 @@ std::string GameCodeMaintenance::MakeHeaderTemplate(const std::string& className
 		"\tvoid Update(Entity&, float) override {}\n"
 		"\tvoid FirstFrame(Entity&) override {}\n"
 		"\n"
-		"\t// Put the component's exposed value list here. This is the only place\n"
-		"\t// that should enumerate values the editor needs to see.\n"
-		"};\n";
+		"\t// Use Properties() and EditableProperty to expose authored settings.\n"
+		"\t// Keep property keys stable when renaming C++ fields.\n";
+	if (!label.empty())
+	{
+		header +=
+			"\tstd::vector<ComponentProperty> Properties() const override\n"
+			"\t{\n"
+			"\t\treturn { EditableProperty(\"value\", \"" + label + "\", &" + className + "::m_value) };\n"
+			"\t}\n"
+			"\nprivate:\n"
+			"\tfloat m_value = 0.0f;\n";
+	}
+	return header + "};\n";
 }
 
 std::string GameCodeMaintenance::MakeSourceTemplate(const std::string& className)
 {
 	return
+		"// AQUA_REGISTER_COMPONENT " + className + " " + className + ".h\n"
 		"#include \"" + className + ".h\"\n\n"
 		"#include \"Engine/Core/Entity.h\"\n"
 		"#include \"Engine/Core/EntityStateMachine.h\"\n"
@@ -114,8 +136,14 @@ std::string GameCodeMaintenance::MakeSourceTemplate(const std::string& className
 
 std::string GameCodeMaintenance::MakeGameSourcesList()
 {
-	std::string result =
-		"if(NOT AQUANACT_PROJECT_ROOT)\n"
+	const auto oldList = GeneratedRoot() / "GameSources.cmake";
+	std::ifstream existing(oldList);
+	bool requiresDeclarations = !std::filesystem::exists(oldList);
+	for (std::string line; std::getline(existing, line);)
+		if (line == "set(AQUANACT_EXPLICIT_COMPONENTS TRUE)")
+			requiresDeclarations = true;
+	std::string result = requiresDeclarations ? "set(AQUANACT_EXPLICIT_COMPONENTS TRUE)\n" : "";
+	result += "if(NOT AQUANACT_PROJECT_ROOT)\n"
 		"    get_filename_component(AQUANACT_GAME_CODE_ROOT \"${CMAKE_CURRENT_LIST_DIR}/..\" ABSOLUTE)\n"
 		"else()\n"
 		"    set(AQUANACT_GAME_CODE_ROOT \"${AQUANACT_PROJECT_ROOT}\")\n"
@@ -126,64 +154,46 @@ std::string GameCodeMaintenance::MakeGameSourcesList()
 		if (path.stem() != "ComponentRegistry")
 			result += "    \"${AQUANACT_GAME_CODE_ROOT}/src/" + path.filename().string() + "\"\n";
 	}
-	result += "    \"${AQUANACT_GAME_CODE_ROOT}/src/ComponentRegistry.cpp\"\n)\n";
+	result += ")\n";
 	return result;
 }
 
-std::string GameCodeMaintenance::MakeComponentRegistryTemplate()
+GameCodeGenerationResult GameCodeMaintenance::CreateComponent(const std::string& className,
+	const std::string& starterProperty)
 {
-	std::string result =
-		"#include \"Engine/Core/ComponentRegistry.h\"\n\n"
-		"#include \"Engine/Core/ComponentFactory.h\"\n"
-		"#include \"Engine/Core/Controller.h\"\n"
-		"#include \"Engine/Core/Entity.h\"\n";
-	result += "#include \"Engine/Core/EntityStateMachine.h\"\n";
-	result += "#include \"Engine/Core/ParticleSystem.h\"\n";
-	result += "#include \"Engine/Core/TriggerSphere.h\"\n";
-	std::vector<std::string> names;
-	for (const auto& path : CollectGameSourceFiles(GameSourceRoot()))
-	{
-		if (path.stem() != "ComponentRegistry") names.push_back(path.stem().string());
-	}
-	for (const std::string& name : names) result += "#include \"" + name + ".h\"\n";
-	result += "\n#include <memory>\n\nvoid RegisterGameComponents()\n{\n";
-	result += "\tComponentFactory::Instance().Register(\"Controller\", [](Entity&) -> std::unique_ptr<Component>\n\t{\n\t\treturn std::make_unique<Controller>();\n\t});\n";
-	result += "\tComponentFactory::Instance().Register(\"ParticleSystem\", [](Entity&) -> std::unique_ptr<Component>\n\t{\n\t\treturn std::make_unique<ParticleSystem>();\n\t});\n";
-	result += "\tComponentFactory::Instance().Register(\"TriggerSphere\", [](Entity&) -> std::unique_ptr<Component>\n\t{\n\t\treturn std::make_unique<TriggerSphere>();\n\t});\n";
-	for (const std::string& name : names)
-		result += "\tComponentFactory::Instance().Register(\"" + name + "\", [](Entity&) -> std::unique_ptr<Component>\n\t{\n\t\treturn std::make_unique<" + name + ">();\n\t});\n";
-	return result + "}\n";
-}
-
-GameCodeGenerationResult GameCodeMaintenance::CreateComponent(const std::string& className)
-{
+	if (!IsComponentClassName(className))
+		return { false, "Enter a C++ class name beginning with a letter." };
 	const auto headerPath = GameIncludeRoot() / (className + ".h");
 	const auto sourcePath = GameSourceRoot() / (className + ".cpp");
+	if (std::any_of(starterProperty.begin(), starterProperty.end(),
+		[](unsigned char character) { return std::iscntrl(character); }))
+		return { false, "Use a single line for the property label." };
+	if (std::filesystem::exists(headerPath) || std::filesystem::exists(sourcePath))
+		return { false, "Component files already exist for " + className };
 	const auto generatedPath = GeneratedRoot() / "GameSources.cmake";
-	const auto registryPath = GameRegistryPath();
 	std::error_code error;
 	std::filesystem::create_directories(headerPath.parent_path(), error);
 	std::filesystem::create_directories(sourcePath.parent_path(), error);
-	const bool headerWritten = Root::Current().FileSystemRef().WriteTextFile(headerPath, MakeHeaderTemplate(className));
+	const bool headerWritten = Root::Current().FileSystemRef().WriteTextFile(headerPath, MakeHeaderTemplate(className, starterProperty));
 	const bool sourceWritten = Root::Current().FileSystemRef().WriteTextFile(sourcePath, MakeSourceTemplate(className));
 	bool listWritten = false;
-	bool registryWritten = false;
 	if (headerWritten && sourceWritten)
 	{
 		std::filesystem::create_directories(GeneratedRoot(), error);
 		listWritten = Root::Current().FileSystemRef().WriteTextFile(generatedPath, MakeGameSourcesList());
-		registryWritten = Root::Current().FileSystemRef().WriteTextFile(registryPath, MakeComponentRegistryTemplate());
 	}
 	return {
-		headerWritten && sourceWritten && listWritten && registryWritten,
-		headerWritten && sourceWritten && listWritten && registryWritten
-			? "Created " + headerPath.string() + ", " + sourcePath.string() + ", " + registryPath.string() + " and updated " + generatedPath.string()
+		headerWritten && sourceWritten && listWritten,
+		headerWritten && sourceWritten && listWritten
+			? "Created " + headerPath.string() + ", " + sourcePath.string() + " and updated " + generatedPath.string()
 			: "Failed to create one or more files."
 	};
 }
 
 GameCodeGenerationResult GameCodeMaintenance::CreateTriggerSphereSubclass(const std::string& className)
 {
+	if (!IsComponentClassName(className))
+		return { false, "Enter a C++ class name beginning with a letter." };
 	const auto headerPath = GameIncludeRoot() / (className + ".h");
 	const auto sourcePath = GameSourceRoot() / (className + ".cpp");
 	std::error_code error;
@@ -204,6 +214,7 @@ GameCodeGenerationResult GameCodeMaintenance::CreateTriggerSphereSubclass(const 
 		"\tvoid OnEntityExit(Entity& triggerOwner, Entity& leavingEntity) override;\n"
 		"};\n";
 		const std::string source =
+			"// AQUA_REGISTER_COMPONENT " + className + " " + className + ".h\n"
 			"#include \"" + className + ".h\"\n\n"
 			"#include \"Engine/Core/Entity.h\"\n\n"
 			"void " + className + "::OnEntityEnter(Entity& triggerOwner, Entity& enteringEntity)\n"
@@ -251,9 +262,8 @@ bool GameCodeMaintenance::RegenerateBuildFiles()
 {
 	std::error_code error;
 	std::filesystem::create_directories(GeneratedRoot(), error);
-	const bool listWritten = Root::Current().FileSystemRef().WriteTextFile(GeneratedRoot() / "GameSources.cmake", MakeGameSourcesList());
-	const bool registryWritten = Root::Current().FileSystemRef().WriteTextFile(GameRegistryPath(), MakeComponentRegistryTemplate());
-	return listWritten && registryWritten;
+	return Root::Current().FileSystemRef().WriteTextFile(
+		GeneratedRoot() / "GameSources.cmake", MakeGameSourcesList());
 }
 
 bool GameCodeMaintenance::DeleteComponentFiles(const std::string& componentName)

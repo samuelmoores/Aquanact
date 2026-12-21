@@ -16,8 +16,10 @@ Scene::Scene(std::string name)
 	, m_cameraSystem(std::make_unique<PathedCamera>())
 {
 	auto gameManager = std::make_unique<Entity>(GameManagerEntityName(), false);
-	if (std::unique_ptr<Component> component = ComponentFactory::Instance().Create("GameManager", *gameManager))
-		gameManager->AddComponent(std::move(component));
+	auto& factory = ComponentFactory::Instance();
+	for (const auto& type : factory.SceneComponentTypes())
+		if (auto component = factory.Create(type, *gameManager))
+			gameManager->AddComponent(std::move(component));
 	m_entities.push_back(std::move(gameManager));
 }
 

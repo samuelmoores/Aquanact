@@ -408,8 +408,7 @@ ImportedAnimationSet ModelImporter::ImportAnimations(const std::string& modelPat
 
 		const std::string animationStem = ToLower(entry.path().stem().string());
 		const std::string animationPrefix = modelStem + "_";
-		const bool isLegacySalvadoreHurt = modelStem == "drsalvador" && animationStem == "drsalvadore_hurt";
-		if (animationStem != modelStem && animationStem.rfind(animationPrefix, 0) != 0 && !isLegacySalvadoreHurt)
+		if (animationStem != modelStem && animationStem.rfind(animationPrefix, 0) != 0)
 			continue;
 		animationFiles.push_back(entry.path());
 	}

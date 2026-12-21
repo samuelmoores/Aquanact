@@ -16,7 +16,8 @@ public:
 
 	static ComponentFactory& Instance();
 
-	void Register(std::string typeName, Creator creator);
+	void Register(std::string typeName, Creator creator, bool sceneComponent = false);
+	const std::vector<std::string>& SceneComponentTypes() const { return m_sceneComponents; }
 	bool Unregister(const std::string& typeName);
 
 	std::unique_ptr<Component> Create(const std::string& typeName, Entity& owner) const;
@@ -24,4 +25,5 @@ public:
 
 private:
 	std::unordered_map<std::string, Creator> m_creators;
+	std::vector<std::string> m_sceneComponents;
 };

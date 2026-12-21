@@ -6,6 +6,7 @@
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/SceneManager.h"
 #include "Engine/Core/Component.h"
+#include "Engine/Core/ComponentState.h"
 #include "Engine/Core/ComponentFactory.h"
 #include "Engine/Core/ProjectManager.h"
 #include "Engine/Core/TriggerSphere.h"
@@ -46,6 +47,28 @@ InstanceManager::~InstanceManager() = default;
 
 void InstanceManager::SyncComponentPreview()
 {
+	const auto restore = [&](Entity& preview, const Entity* previousPreview)
+	{
+		if (previousPreview)
+		{
+			for (const Component* previous : previousPreview->Components())
+			{
+				auto record = ComponentState::Capture(*previous);
+				if (Component* component = preview.GetComponentByName(previous->Name());
+					component && !record.empty())
+					ComponentState::Restore(*component, record);
+			}
+			preview.unresolvedComponents = previousPreview->unresolvedComponents;
+			return;
+		}
+		const auto* definition = Root::Current().Spawns().FindDefinition(m_editingDefinitionName);
+		if (!definition)
+			return;
+		for (const auto& record : definition->componentRecords)
+			if (Component* component = preview.GetComponentByName(record.front());
+				component && !ComponentState::Restore(*component, record))
+				preview.unresolvedComponents.push_back(record);
+	};
 	if (m_triggerVolume)
 	{
 		bool rebuild = !m_componentPreview || m_componentPreview->GetMesh() != nullptr;
@@ -58,10 +81,12 @@ void InstanceManager::SyncComponentPreview()
 		}
 		if (rebuild)
 		{
+			auto previous = std::move(m_componentPreview);
 			m_componentPreview = std::make_unique<Entity>(std::string(m_entityName), false);
 			for (const std::string& componentType : m_componentTypes)
 				if (std::unique_ptr<Component> component = ComponentFactory::Instance().Create(componentType, *m_componentPreview))
 					m_componentPreview->AddComponent(std::move(component));
+			restore(*m_componentPreview, previous.get());
 		}
 		m_componentPreview->SetName(m_entityName);
 		if (TriggerSphere* trigger = m_componentPreview->GetComponent<TriggerSphere>())
@@ -113,6 +138,7 @@ void InstanceManager::SyncComponentPreview()
 
 	// Component controls only need mesh/material data. Avoid importing every
 	// sibling animation FBX while the user is browsing the Instance Manager.
+	auto previous = std::move(m_componentPreview);
 	m_componentPreview = std::make_unique<Entity>(modelPath.string().c_str(), false, false);
 	if (!m_componentPreview->GetMesh())
 	{
@@ -126,6 +152,7 @@ void InstanceManager::SyncComponentPreview()
 		if (std::unique_ptr<Component> component = ComponentFactory::Instance().Create(componentType, *m_componentPreview))
 			m_componentPreview->AddComponent(std::move(component));
 	}
+	restore(*m_componentPreview, previous.get());
 	m_componentPreview->SetBlocksCollision(m_blocksCollision);
 	m_componentPreview->SetIgnoreCameraCollision(m_ignoreCameraCollision);
 	m_componentPreview->SetBlocksCameraView(m_blocksCameraView);
@@ -458,13 +485,14 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 		{
 			m_editingDefinitionName.clear();
 			m_componentTypes.clear();
+			m_componentPreview.reset();
 		}
 	}
 
 	ImGui::Separator();
 	ImGui::TextUnformatted("Components");
 	ImGui::SetNextItemWidth(160.0f);
-	if (!m_triggerVolume && ImGui::BeginCombo("##AddInstanceComponent", "Add Component"))
+	if (ImGui::BeginCombo("##AddInstanceComponent", "Add Component"))
 	{
 		const std::vector<std::string> names = ComponentFactory::Instance().Names();
 		for (const std::string& name : names)
@@ -531,8 +559,17 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 				definition.modelPath = m_models[m_selectedModel].string();
 			definition.attachToEntityName = m_attachToEntityName;
 			definition.componentTypes = m_componentTypes;
-			if (m_triggerVolume)
-				definition.componentTypes = { "TriggerSphere" };
+			if (m_componentPreview)
+			{
+				for (const Component* component : m_componentPreview->Components())
+				{
+					auto record = ComponentState::Capture(*component);
+					if (!record.empty() && std::none_of(m_componentPreview->unresolvedComponents.begin(),
+						m_componentPreview->unresolvedComponents.end(), [&](const auto& pending)
+						{ return pending.front() == record.front(); }))
+						definition.componentRecords.push_back(std::move(record));
+				}
+			}
 			definition.blocksCollision = m_blocksCollision;
 			definition.ignoreCameraCollision = m_ignoreCameraCollision;
 			definition.blocksCameraView = m_blocksCameraView;
@@ -545,6 +582,13 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 			{
 				if (const InstanceDefinition* previous = Root::Current().Spawns().FindDefinition(m_editingDefinitionName))
 				{
+					for (const auto& record : previous->componentRecords)
+					{
+						const auto containsType = [&](const auto& candidate) { return candidate.front() == record.front(); };
+						if (std::find(definition.componentTypes.begin(), definition.componentTypes.end(), record.front()) != definition.componentTypes.end()
+							&& std::none_of(definition.componentRecords.begin(), definition.componentRecords.end(), containsType))
+							definition.componentRecords.push_back(record);
+					}
 					definition.hasEntityStateMachineConfiguration = previous->hasEntityStateMachineConfiguration;
 					definition.entityStateMachineInitialState = previous->entityStateMachineInitialState;
 					definition.entityStateMachineStates = previous->entityStateMachineStates;
@@ -601,12 +645,15 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 			ImGui::SameLine();
 		}
 		if (ImGui::SmallButton("Edit"))
+		{
+			m_componentPreview.reset();
 			BeginInstanceEdit(entry.second, m_models, m_selectedModel, m_entityName, sizeof(m_entityName),
 				m_attachToEntityName, m_componentTypes, m_blocksCollision, m_ignoreCameraCollision,
 				m_blocksCameraView, m_showPhysicsBoundingBox, m_rigidBody,
 				m_rigidBodyPreset, m_rollingPreset,
 				m_physicsColliderShape, m_triggerVolume, m_triggerRadius,
 				m_triggerPositionOffset, m_editingDefinitionName);
+		}
 		ImGui::SameLine();
 		if (ImGui::SmallButton("Delete"))
 		{

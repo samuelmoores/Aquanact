@@ -3,10 +3,14 @@
 #include <iostream>
 #include <algorithm>
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) || (defined(AQUANACT_GAME) && !defined(_WIN32) && !defined(__EMSCRIPTEN__))
 #include "Engine/Core/FileSystem.h"
+#endif
 
+#if defined(__APPLE__)
 void SetMacApplicationIcon(const char* imagePath);
+#elif defined(AQUANACT_GAME) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#include "Engine/Core/StbImage.h"
 #endif
 
 void Window::startUp(const char* title)
@@ -54,8 +58,29 @@ void Window::startUp(const char* title)
 #endif
 
 #if defined(__APPLE__)
-    const auto iconPath = FileSystem().ExecutableDirectory() / "resources" / "bootImage" / "aquanact_app_icon_full.png";
+    const auto executableDirectory = FileSystem().ExecutableDirectory();
+    auto iconPath = executableDirectory / "resources" / "bootImage" / "aquanact_app_icon_full.png";
+#ifdef AQUANACT_GAME
+    if (const auto selectedIcon = executableDirectory / "game-icon.png"; std::filesystem::is_regular_file(selectedIcon))
+        iconPath = selectedIcon;
+#endif
     SetMacApplicationIcon(iconPath.c_str());
+#elif defined(AQUANACT_GAME) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    const auto directory = FileSystem().ExecutableDirectory();
+    auto iconPath = directory / "game-icon.png";
+    if (!std::filesystem::is_regular_file(iconPath))
+        iconPath = directory / "resources" / "bootImage" / "aquanact_app_icon_full.png";
+    try
+    {
+        StbImage image;
+        image.loadFromFile(iconPath.string());
+        GLFWimage icon{image.getWidth(), image.getHeight(), image.getData()};
+        glfwSetWindowIcon(m_glfwWindow, 1, &icon);
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Could not set the game icon: " << error.what() << '\n';
+    }
 #endif
 
     /* Make the window's context current */

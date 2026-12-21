@@ -17,7 +17,7 @@
 #include "Engine/Core/ProjectStateData.h"
 #include "Engine/Core/FrameProfiler.h"
 #include "Engine/Core/Frustum.h"
-#include "PlayerController.h"
+#include "Engine/Core/InteractionCapabilities.h"
 
 #include <chrono>
 #include <iomanip>
@@ -312,7 +312,7 @@ void RenderManager::ApplyProjectState(const ProjectStateData::RenderStateData& r
 		{
 			for (const auto& object : scene->Objects())
 			{
-				if (object && object->GetComponent<PlayerController>())
+				if (object && object->GetCapability<IPlayerControlled>())
 				{
 					const glm::vec3 towardPlayer = object->WorldCenterPosition() - renderState.cameraPath.points.front().position;
 					if (glm::dot(towardPlayer, towardPlayer) > 1e-8f)
@@ -383,13 +383,13 @@ void RenderManager::UpdateCameraPhase(const Input& input, const EngineState& eng
 		Root::Current().Gameplay().State() == GameplayManager::GameState::Playing;
 	if (isPlaying)
 	{
-		// The camera follows the first active-level entity with a PlayerController.
+		// The camera follows the first active-level entity with player control.
 		Entity* target = nullptr;
 		if (const Scene* scene = Root::Current().Scenes().ActiveLevel())
 		{
 			for (const auto& object : scene->Objects())
 			{
-				if (object && object->GetComponent<PlayerController>())
+				if (object && object->GetCapability<IPlayerControlled>())
 				{
 					target = object.get();
 					break;
@@ -483,7 +483,7 @@ void RenderManager::UpdateCameraPhase(const Input& input, const EngineState& eng
 				{
 					for (const auto& object : scene->Objects())
 					{
-						if (object && object->GetComponent<PlayerController>())
+						if (object && object->GetCapability<IPlayerControlled>())
 						{
 							const glm::vec3 direction = object->WorldCenterPosition() - path.points.front().position;
 							if (glm::dot(direction, direction) > 1e-8f)
@@ -551,7 +551,7 @@ void RenderManager::ToggleCameraPoint(std::size_t pointIndex)
 	const glm::vec3 islandPosition = path.points[pointIndex].position;
 	if (m_cameraTarget)
 	{
-		if (PlayerController* player = m_cameraTarget->GetComponent<PlayerController>())
+		if (IPlayerControlled* player = m_cameraTarget->GetCapability<IPlayerControlled>())
 		{
 			player->PreserveCameraDirection(previousCameraFacing);
 		}
@@ -1047,10 +1047,6 @@ void RenderManager::Loop(FrontEndManager& frontEndManager, FileManager& fileMana
 	const auto buildEnd = std::chrono::high_resolution_clock::now();
 	m_lastFrameBuildTime = buildEnd - buildStart;
 
-	if (engineState.IsEditorMode()
-		&& frontEndManager.FrontEndModeValue() != FrontEndMode::GameGUICreator
-		&& !ShouldPreviewMainMenu(frontEndManager, engineState))
-		debug.DrawPlayerAttackSpawnPreviews(ActiveCamera());
 	{
 		FrameProfiler::Scope scope(Root::Current().Profiler(), "Flush");
 	unsigned int selectedEntityId = 0;

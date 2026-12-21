@@ -1,3 +1,4 @@
+// AQUA_REGISTER_COMPONENT CharacterEditor CharacterEditor.h
 #include "CharacterEditor.h"
 
 #include "Engine/Core/Entity.h"
@@ -86,6 +87,39 @@ void CharacterEditorPreviewCamera::SetPose(
 	else
 		safeUp = glm::normalize(safeUp);
 	m_view = glm::lookAt(m_position, m_position + m_facing, safeUp);
+}
+
+std::vector<ComponentProperty> CharacterEditor::Properties() const
+{
+	return {
+		EditableProperty("playerOffset", "Player Position Offset (Local X/Z)", &CharacterEditor::m_playerPositionOffset),
+		EditableProperty("cameraPosition", "Camera Position", &CharacterEditor::m_cameraPosition),
+		EditableProperty("cameraRotation", "Camera Rotation (degrees)", &CharacterEditor::m_cameraRotationDegrees),
+		EditableProperty("showPositionSphere", "Draw Player Position Sphere", &CharacterEditor::m_showPositionDebugSphere),
+		EditableProperty("showCameraSphere", "Draw Camera Position Sphere", &CharacterEditor::m_showCameraDebugSphere),
+		EditableProperty("previewEnabled", "Preview Camera View", &CharacterEditor::m_previewEnabled)
+	};
+}
+
+bool CharacterEditor::RestoreLegacyProperties(const std::vector<std::string>& fields)
+{
+	try
+	{
+		if (fields.size() > 3 && fields[1] == "offset")
+			m_playerPositionOffset = {std::stof(fields[2]), std::stof(fields[3])};
+		if (fields.size() > 7 && fields[4] == "camera")
+			m_cameraPosition = {std::stof(fields[5]), std::stof(fields[6]), std::stof(fields[7])};
+		if (fields.size() > 11 && fields[8] == "rotation")
+			m_cameraRotationDegrees = {std::stof(fields[9]), std::stof(fields[10]), std::stof(fields[11])};
+		if (fields.size() > 12) m_showPositionDebugSphere = fields[12] == "1";
+		if (fields.size() > 13) m_showCameraDebugSphere = fields[13] == "1";
+		if (fields.size() > 14) m_previewEnabled = fields[14] == "1";
+		return true;
+	}
+	catch (const std::exception&)
+	{
+		return false;
+	}
 }
 
 void CharacterEditor::startUp(Entity& owner)

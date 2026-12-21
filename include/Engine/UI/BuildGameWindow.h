@@ -14,9 +14,13 @@ class BuildGameWindow
 public:
 	~BuildGameWindow();
 	void Draw(bool& popupRequested);
+	void DrawSettings(bool& popupRequested, const std::filesystem::path& projectFile);
 
 private:
 	char m_buildPath[512] = {};
+	char m_gameName[512] = {};
+	std::string m_gameIcon;
+	std::string m_settingsError;
 	bool m_initializedPath = false;
 	bool m_requestedBuild = false;
 	bool m_requestedWebBuild = false;

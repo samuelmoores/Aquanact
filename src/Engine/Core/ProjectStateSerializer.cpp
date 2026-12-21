@@ -1,4 +1,5 @@
 #include "Engine/Core/ProjectStateSerializer.h"
+#include "Engine/Core/ComponentState.h"
 #include "Engine/Core/BootLog.h"
 #include "Engine/Core/TriggerSphere.h"
 #include "Engine/Core/Pickup.h"
@@ -6,7 +7,6 @@
 
 #include "Engine/Core/EntityStateMachine.h"
 #include "Engine/Core/Hitbox.h"
-#include "Health.h"
 #include "Engine/Core/Controller.h"
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/FrontEndManager.h"
@@ -15,17 +15,14 @@
 #include "Engine/Core/Root.h"
 #include "Engine/UI/EngineGUI.h"
 #include "Engine/Core/SceneManager.h"
-#include "PlayerController.h"
-#include "PlayerAttack.h"
-#include "CharacterEditor.h"
 #include "Engine/Core/RenderManager.h"
-#include "AIController.h"
 #include "Engine/Core/ParticleSystem.h"
 
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <istream>
 #include <sstream>
+#include <string_view>
 
 namespace ProjectStateSerializer {
 	using ProjectStateData::PendingComponent;
@@ -306,7 +303,7 @@ namespace ProjectStateSerializer {
 
 		bool IsComponentType(const std::string& type)
 		{
-			return type == "controller" || type == "playercontroller" || type == "aicontroller" || type == "enemy" || type == "entitystate" || type == "gamecomponent";
+			return type == "controller" || type == "playercontroller" || type == "entitystate" || type == "gamecomponent";
 		}
 
 		struct ComponentRecordLayout
@@ -350,39 +347,18 @@ namespace ProjectStateSerializer {
 		{
 			for (const Component* component : object->Components())
 			{
-				if (!component)
+				if (!component || std::any_of(object->unresolvedComponents.begin(), object->unresolvedComponents.end(),
+					[component](const auto& record) { return record.front() == component->Name(); }))
 				{
 					continue;
 				}
 
-					if (const PlayerController* playerController = dynamic_cast<const PlayerController*>(component))
-					{
-						AppendComponentLine(contents, projectPath, object, "playercontroller");
-						contents += ";" + std::to_string(playerController->MoveSpeed());
-						contents += ";" + std::to_string(playerController->TurnSpeed()) + "\n";
-					}
-					else if (const AIController* ai = dynamic_cast<const AIController*>(component))
-					{
-						AppendComponentLine(contents, projectPath, object, "aicontroller");
-						contents += ";" + std::to_string(ai->MoveSpeed());
-						contents += ";" + std::to_string(ai->DetectionRange());
-						contents += ";" + std::to_string(ai->AttackRange());
-						contents += ";" + std::to_string(ai->AttackCooldown());
-						contents += ";" + std::to_string(ai->TurnSpeed()) + "\n";
-					}
-					else if (const PlayerAttack* attack = dynamic_cast<const PlayerAttack*>(component))
+					const auto properties = ComponentState::Capture(*component);
+					if (!properties.empty() && !dynamic_cast<const TriggerSphere*>(component))
 					{
 						AppendComponentLine(contents, projectPath, object, "gamecomponent");
-						contents += ";PlayerAttack;" + ProjectStateFormat::EscapeField(attack->AttackInstanceName());
-						contents += ";" + std::to_string(attack->AttackInstanceSpeed());
-						contents += ";" + std::to_string(attack->AttackInstanceOffset().x);
-						contents += ";" + std::to_string(attack->AttackInstanceOffset().y);
-						contents += ";" + std::to_string(attack->AttackInstanceOffset().z);
-						contents += ";" + ProjectStateFormat::EscapeField(attack->AttackInstanceBoneName());
-						contents += ";" + std::to_string(attack->DrawAttackInstance() ? 1 : 0);
-						contents += ";launchframe;" + std::to_string(attack->AttackLaunchFrame());
-						contents += ";targetinstance;" + ProjectStateFormat::EscapeField(attack->AttackTargetInstanceName());
-						contents += ";" + ProjectStateFormat::EscapeField(attack->AttackTargetBoneName()) + "\n";
+						ComponentState::Append(contents, properties);
+						contents += "\n";
 					}
 					else if (const ParticleSystem* particles = dynamic_cast<const ParticleSystem*>(component))
 					{
@@ -406,7 +382,8 @@ namespace ProjectStateSerializer {
 						contents += ";" + std::to_string(static_cast<int>(particles->SimulationSpace()));
 						contents += ";" + std::to_string(static_cast<int>(particles->Preset())) + "\n";
 					}
-					else if (const Controller* controller = dynamic_cast<const Controller*>(component))
+					else if (const auto* controller = dynamic_cast<const Controller*>(component);
+						controller && std::string_view(component->Name()) == "Controller")
 					{
 						AppendComponentLine(contents, projectPath, object, "controller");
 						contents += ";" + std::to_string(controller->MoveSpeed()) + "\n";
@@ -506,26 +483,6 @@ namespace ProjectStateSerializer {
 					contents += ";" + std::to_string(hitbox->ActiveStart());
 					contents += ";" + std::to_string(hitbox->ActiveEnd()) + "\n";
 				}
-				else if (const Health* health = dynamic_cast<const Health*>(component))
-				{
-					AppendComponentLine(contents, projectPath, object, "gamecomponent");
-					contents += ";Health;" + std::to_string(health->MaxHealth()) + "\n";
-				}
-				else if (const CharacterEditor* characterEditor = dynamic_cast<const CharacterEditor*>(component))
-				{
-					AppendComponentLine(contents, projectPath, object, "gamecomponent");
-					const glm::vec2 playerOffset = characterEditor->PlayerPositionOffset();
-					const glm::vec3 cameraPosition = characterEditor->CameraPosition();
-					const glm::vec3 cameraRotation = characterEditor->CameraRotation();
-					contents += ";CharacterEditor;offset;" + std::to_string(playerOffset.x);
-					contents += ";" + std::to_string(playerOffset.y);
-					contents += ";camera;" + std::to_string(cameraPosition.x) + ";" + std::to_string(cameraPosition.y);
-					contents += ";" + std::to_string(cameraPosition.z) + ";rotation;" + std::to_string(cameraRotation.x);
-					contents += ";" + std::to_string(cameraRotation.y) + ";" + std::to_string(cameraRotation.z);
-					contents += ";" + std::to_string(characterEditor->ShowPositionDebugSphere() ? 1 : 0);
-					contents += ";" + std::to_string(characterEditor->ShowCameraDebugSphere() ? 1 : 0);
-					contents += ";" + std::to_string(characterEditor->PreviewEnabled() ? 1 : 0) + "\n";
-				}
 				else if (const Pickup* pickup = dynamic_cast<const Pickup*>(component))
 				{
 					AppendComponentLine(contents, projectPath, object, "gamecomponent");
@@ -565,8 +522,16 @@ namespace ProjectStateSerializer {
 				{
 					// Game-defined components are reconstructed by their registered factory name.
 					AppendComponentLine(contents, projectPath, object, "gamecomponent");
-					contents += ";" + ProjectStateFormat::EscapeField(componentName) + "\n";
+					const auto record = ComponentState::Capture(*component);
+					ComponentState::Append(contents, record.empty() ? ComponentState::Record{componentName} : record);
+					contents += "\n";
 				}
+			}
+			for (const auto& record : object->unresolvedComponents)
+			{
+				AppendComponentLine(contents, projectPath, object, "gamecomponent");
+				ComponentState::Append(contents, record);
+				contents += "\n";
 			}
 		}
 	}
@@ -1278,7 +1243,7 @@ namespace ProjectStateSerializer {
 
 					const std::string& componentType = fields[componentLayout.typeIndex];
 					const std::filesystem::path sourcePath = ProjectStateFormat::ResolveSourcePath(projectPath, fields[1]);
-					if (componentType == "controller" || componentType == "playercontroller" || componentType == "aicontroller")
+					if (componentType == "controller" || componentType == "playercontroller")
 					{
 						if (fields.size() <= componentLayout.dataIndex)
 						{
@@ -1291,19 +1256,11 @@ namespace ProjectStateSerializer {
 						controller.moveSpeed = std::stof(fields[componentLayout.dataIndex]);
 						controller.levelName = currentLevel->name;
 						controller.playerControlled = componentType == "playercontroller";
-						controller.aiControlled = componentType == "aicontroller" || componentType == "enemy";
 						if (componentLayout.entityId != 0)
 						{
 							if (controller.playerControlled && fields.size() > componentLayout.dataIndex + 1)
 							{
 								controller.turnSpeed = std::stof(fields[componentLayout.dataIndex + 1]);
-							}
-							if (controller.aiControlled)
-							{
-								if (fields.size() > componentLayout.dataIndex + 1) controller.detectionRange = std::stof(fields[componentLayout.dataIndex + 1]);
-								if (fields.size() > componentLayout.dataIndex + 2) controller.attackRange = std::stof(fields[componentLayout.dataIndex + 2]);
-								if (fields.size() > componentLayout.dataIndex + 3) controller.attackCooldown = std::stof(fields[componentLayout.dataIndex + 3]);
-								if (fields.size() > componentLayout.dataIndex + 4) controller.turnSpeed = std::stof(fields[componentLayout.dataIndex + 4]);
 							}
 						}
 						pendingControllers.push_back(std::move(controller));
@@ -1316,12 +1273,6 @@ namespace ProjectStateSerializer {
 					component.levelName = currentLevel->name;
 					component.type = componentType;
 
-					if (componentType == "enemy" || componentType == "aicontroller")
-					{
-						pendingComponents.push_back(std::move(component));
-						continue;
-					}
-
 					if (componentType == "gamecomponent")
 					{
 						if (fields.size() <= componentLayout.dataIndex)
@@ -1329,6 +1280,12 @@ namespace ProjectStateSerializer {
 							return false;
 						}
 						component.componentClassName = ProjectStateFormat::UnescapeField(fields[componentLayout.dataIndex]);
+						component.componentRecord.assign(fields.begin() + componentLayout.dataIndex, fields.end());
+						if (component.componentRecord.size() > 1 && component.componentRecord[1] == ComponentState::Marker)
+						{
+							pendingComponents.push_back(std::move(component));
+							continue;
+						}
 						const bool baseTriggerSphere = component.componentClassName == "TriggerSphere";
 						const std::size_t triggerDataIndex = baseTriggerSphere
 							? componentLayout.dataIndex + 1 : componentLayout.dataIndex + 2;
@@ -1431,46 +1388,6 @@ namespace ProjectStateSerializer {
 								else if (fields[marker] == "rotation" && marker + 3 < fields.size())
 									component.pickupRotationOffset = glm::vec3(std::stof(fields[marker + 1]),
 										std::stof(fields[marker + 2]), std::stof(fields[marker + 3]));
-							}
-						}
-						else if (component.componentClassName == "Health")
-						{
-							if (fields.size() > componentLayout.dataIndex + 1) component.healthMax = std::stof(fields[componentLayout.dataIndex + 1]);
-						}
-						else if (component.componentClassName == "CharacterEditor")
-						{
-							const std::size_t data = componentLayout.dataIndex + 1;
-			if (fields.size() > data + 2 && fields[data] == "offset")
-				component.characterEditorPlayerOffset = { std::stof(fields[data + 1]), std::stof(fields[data + 2]) };
-			if (fields.size() > data + 6 && fields[data + 3] == "camera")
-				component.characterEditorCameraPosition = { std::stof(fields[data + 4]), std::stof(fields[data + 5]), std::stof(fields[data + 6]) };
-			if (fields.size() > data + 10 && fields[data + 7] == "rotation")
-				component.characterEditorCameraRotation = { std::stof(fields[data + 8]), std::stof(fields[data + 9]), std::stof(fields[data + 10]) };
-			if (fields.size() > data + 11) component.characterEditorShowPositionSphere = fields[data + 11] == "1";
-			if (fields.size() > data + 12) component.characterEditorShowCameraSphere = fields[data + 12] == "1";
-			if (fields.size() > data + 13) component.characterEditorPreviewEnabled = fields[data + 13] == "1";
-						}
-						else if (component.componentClassName == "PlayerAttack")
-						{
-							if (fields.size() > componentLayout.dataIndex + 1) component.attackInstanceName = ProjectStateFormat::UnescapeField(fields[componentLayout.dataIndex + 1]);
-							if (fields.size() > componentLayout.dataIndex + 2) component.attackInstanceSpeed = std::stof(fields[componentLayout.dataIndex + 2]);
-							if (fields.size() > componentLayout.dataIndex + 5)
-							{
-								component.attackInstanceOffset.x = std::stof(fields[componentLayout.dataIndex + 3]);
-								component.attackInstanceOffset.y = std::stof(fields[componentLayout.dataIndex + 4]);
-								component.attackInstanceOffset.z = std::stof(fields[componentLayout.dataIndex + 5]);
-							}
-							if (fields.size() > componentLayout.dataIndex + 6) component.attackInstanceBoneName = ProjectStateFormat::UnescapeField(fields[componentLayout.dataIndex + 6]);
-							if (fields.size() > componentLayout.dataIndex + 7) component.attackDrawInstance = fields[componentLayout.dataIndex + 7] == "1";
-							if (fields.size() > componentLayout.dataIndex + 9
-								&& fields[componentLayout.dataIndex + 8] == "launchframe")
-								component.attackLaunchFrame = std::max(0, std::stoi(fields[componentLayout.dataIndex + 9]));
-							if (fields.size() > componentLayout.dataIndex + 11
-								&& fields[componentLayout.dataIndex + 10] == "targetinstance")
-							{
-								component.attackTargetInstanceName = ProjectStateFormat::UnescapeField(fields[componentLayout.dataIndex + 11]);
-								if (fields.size() > componentLayout.dataIndex + 12)
-									component.attackTargetBoneName = ProjectStateFormat::UnescapeField(fields[componentLayout.dataIndex + 12]);
 							}
 						}
 						else if (component.componentClassName == "ParticleSystem")

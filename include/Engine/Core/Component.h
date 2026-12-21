@@ -1,6 +1,10 @@
 #pragma once
 
 #include <string>
+#include <variant>
+#include <functional>
+#include <optional>
+#include <cmath>
 #include <type_traits>
 #include <vector>
 #include <glm/glm.hpp>
@@ -149,6 +153,42 @@ struct BindableEvent
 class Entity;
 class Camera;
 
+class Component;
+struct ComponentProperty
+{
+	using Value = std::variant<bool, int, float, std::string, glm::vec2, glm::vec3>;
+
+	std::string key;
+	std::string label;
+	std::function<Value(const Component&)> read;
+	std::function<bool(Component&, const Value&)> write;
+};
+
+template<class Owner, class T>
+ComponentProperty EditableProperty(const char* key, const char* label, T Owner::* member,
+	std::optional<std::pair<float, float>> range = std::nullopt)
+{
+	return { key, label,
+		[member](const Component& component) -> ComponentProperty::Value
+		{
+			return static_cast<const Owner&>(component).*member;
+		},
+		[member, range](Component& component, const ComponentProperty::Value& value)
+		{
+			const T* next = std::get_if<T>(&value);
+			if (!next)
+				return false;
+			if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>)
+			{
+				if (!std::isfinite(static_cast<double>(*next))
+					|| (range && (*next < range->first || *next > range->second)))
+					return false;
+			}
+			static_cast<Owner&>(component).*member = *next;
+			return true;
+		} };
+}
+
 class Component {
 public:
 	virtual ~Component();
@@ -158,6 +198,13 @@ public:
 	// - lifecycle methods are the runtime entry points
 	// - bindable metadata exposes editor-visible state
 	virtual const char* Name() const = 0;
+	// The factory name and property keys are persisted. Keep them stable across renames.
+	virtual bool RestoreLegacyProperties(const std::vector<std::string>&) { return true; }
+	virtual int PropertySchemaVersion() const { return 1; }
+	virtual std::vector<ComponentProperty> Properties() const { return {}; }
+	virtual bool DrawEditorProperties() { return false; }
+	std::vector<std::pair<std::string, std::string>> preservedProperties;
+
 	virtual int ExecutionOrder() const { return 0; }
 	virtual void startUp(Entity&) {}
 	virtual void Update(Entity&, float) {}
@@ -170,6 +217,7 @@ public:
 	// enters or exits a TriggerSphere.
 	virtual void OnTriggerEnter(Entity&) {}
 	virtual void OnTriggerExit(Entity&) {}
+	virtual void OnTriggerActorEnter(Entity&) {}
 	// Combat hooks keep Hitbox independent of game-specific health classes.
 	// A non-zero team id prevents friendly fire against the same team.
 	virtual int TeamId() const { return 0; }

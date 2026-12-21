@@ -2,6 +2,7 @@
 
 #include "Engine/Core/AquanactBuildSystem.h"
 #include "Engine/Core/FileSystem.h"
+#include "Engine/Core/GameBuildSettings.h"
 #include "Engine/Core/FrontEndManager.h"
 #include "Engine/Core/ProjectManager.h"
 #include "Engine/Core/Root.h"
@@ -148,6 +149,78 @@ void BuildGameWindow::AddToolOutputLine(const std::string& line)
 	std::lock_guard<std::mutex> lock(m_logMutex);
 	if (std::find(m_logLines.begin(), m_logLines.end(), summary) == m_logLines.end())
 		m_logLines.push_back(std::move(summary));
+}
+
+void BuildGameWindow::DrawSettings(bool& popupRequested, const std::filesystem::path& projectFile)
+{
+	constexpr const char* popup = "Settings##AquanactGameSettings";
+	if (popupRequested)
+	{
+		const auto settings = GameBuildSettings::Load(projectFile);
+		std::snprintf(m_gameName, sizeof(m_gameName), "%s", settings.name.c_str());
+		m_gameIcon = settings.icon;
+		m_settingsError.clear();
+	}
+	EngineGuiWidgets::ConsumePopupRequest(popup, popupRequested);
+	if (!ImGui::BeginPopupModal(popup, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+
+	ImGui::TextUnformatted("Built game");
+	const auto defaultName = GameBuildSettings{}.DisplayName(projectFile);
+	ImGui::SetNextItemWidth(300.0f);
+	ImGui::InputTextWithHint("Name", defaultName.c_str(), m_gameName, sizeof(m_gameName));
+
+	ImGui::SetNextItemWidth(300.0f);
+	if (ImGui::BeginCombo("Icon", m_gameIcon.empty() ? "Application icon" : m_gameIcon.c_str()))
+	{
+		if (ImGui::Selectable("Application icon", m_gameIcon.empty()))
+			m_gameIcon.clear();
+
+		const auto assets = projectFile.parent_path() / "assets";
+		std::vector<std::string> icons;
+		std::error_code error;
+		for (std::filesystem::recursive_directory_iterator it(assets, std::filesystem::directory_options::skip_permission_denied, error), end;
+			!error && it != end; it.increment(error))
+		{
+			const auto extension = it->path().extension();
+			if ((extension == ".png" || extension == ".PNG") && it->is_regular_file(error))
+			{
+				const auto relative = it->path().lexically_relative(assets).generic_u8string();
+				icons.emplace_back(relative.begin(), relative.end());
+			}
+		}
+		std::sort(icons.begin(), icons.end());
+		for (const auto& icon : icons)
+		{
+			if (ImGui::Selectable(icon.c_str(), icon == m_gameIcon))
+				m_gameIcon = icon;
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::TextDisabled("Custom icons use PNG files from the project's assets folder.");
+
+	if (ImGui::Button("Save"))
+	{
+		try
+		{
+			const GameBuildSettings settings{m_gameName, m_gameIcon};
+			settings.IconPath(projectFile);
+			if (settings.Save(projectFile))
+				ImGui::CloseCurrentPopup();
+			else
+				m_settingsError = "Could not save the game settings.";
+		}
+		catch (const std::exception& exception)
+		{
+			m_settingsError = exception.what();
+		}
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Cancel"))
+		ImGui::CloseCurrentPopup();
+	if (!m_settingsError.empty())
+		ImGui::TextWrapped("%s", m_settingsError.c_str());
+	ImGui::EndPopup();
 }
 
 void BuildGameWindow::Draw(bool& popupRequested)

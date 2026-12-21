@@ -25,8 +25,7 @@
 #include "Engine/Core/Mesh.h"
 #include "Engine/Core/Audio.h"
 #include "Engine/Core/EntityStateMachine.h"
-#include "Health.h"
-#include "PlayerController.h"
+#include "Engine/Core/InteractionCapabilities.h"
 
 #include <MYGUI/MyGUI_Button.h>
 #include <MYGUI/MyGUI_Colour.h>
@@ -649,15 +648,13 @@ void GameGUI::UpdateDeathOverlay()
 	{
 		for (const auto& entity : activeLevel->Entities())
 		{
-			if (!entity || !entity->GetComponent<PlayerController>())
+			if (!entity || !entity->GetCapability<IPlayerControlled>())
 			{
 				continue;
 			}
 
 			const EntityStateMachine* stateMachine = entity->GetEntityState();
-			const Health* health = entity->GetComponent<Health>();
-			playerDied = (stateMachine && stateMachine->CurrentState() == "death") ||
-				(health && health->IsDead());
+			playerDied = stateMachine && stateMachine->CurrentState() == "death";
 			break;
 		}
 	}

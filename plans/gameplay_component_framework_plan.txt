@@ -1,0 +1,157 @@
+Gameplay Component Framework Implementation Plan
+================================================
+
+Goal
+----
+
+Let game programmers create reusable and project-specific components without
+editing engine source. Components declare editable data, implement behavior,
+and expose capabilities. The engine uses those contracts through the component
+factory, inspector, and scene loader.
+
+First milestone
+---------------
+
+A programmer creates and registers PressureDoor in a sample project, rebuilds,
+and reopens the editor. They attach it to a door and tune Starts Open, Open
+Angle, and Open Time in the Entity Window. The door uses the existing trigger
+callbacks and queries IKeyAccess on the actor when a key is required. The same
+authored settings survive saving, reopening, and spawning a door from a saved
+instance definition. This workflow requires no changes to engine source.
+
+Phase 1 - Define project registration and build ownership
+---------------------------------------------------------
+
+- Define three build roles. Engine targets own the shared component API.
+  The project target owns developer-authored gameplay code and its registry.
+  The editor and game executables link the engine and the selected project.
+  Use static linking for the first version and preserve the respective
+  editor and game compile definitions.
+- Model registration as an explicit list of stable component IDs and factories.
+  Use one project manifest or registration entry point as the source of truth.
+  Support multiple components in a source file and helper files with no
+  components. Diagnose duplicate IDs at registration. Keep generated registry
+  glue in the build directory.
+- Have the executable register built-in types and the selected project's types
+  before loading any scene. As existing project-specific engine call sites are
+  migrated, remove their project include paths and enforce the build boundary.
+- Reuse the editor's create, rebuild, and restart workflow. The create dialog
+  writes the source and registration entry and records the intended attachment
+  for the next run. Report failures before closing the editor. Give manual
+  additions through the manifest the same build and registration path.
+- Record which project an executable was built for. Desktop export checks that
+  identity against the selected project and reports when a rebuild is needed.
+  Web export configures its build against that same project. Verify both paths
+  with a project switch between projects that register different components.
+
+Phase 2 - Define properties, build the inspector, and connect PressureDoor
+-------------------------------------------------------------------------
+
+- Keep Component ownership, lifecycle, execution order, bindable values, and
+  events. Give each component schema a stable ID and version. Keep serialized
+  field keys and binding keys stable across display-label and C++ renames.
+- Start with bool, int, float, and string properties. Each descriptor has a
+  stable key, label, default, getter, and optional setter and validation rules.
+  Specify which fields are saved, editable, or available for bindings. Add
+  vectors, colors, enums, and asset references as components need them.
+- Have EntityWindow render common controls from descriptors and validate
+  edits through the declared setters. For advanced controls, provide a
+  component-owned editor extension that receives a narrow editor context.
+  Keep ImGui dependencies out of the core Component API.
+- Use existing trigger callbacks for PressureDoor. Define IKeyAccess and add a
+  typed query such as actor.GetCapability<IKeyAccess>(). Test with one actor
+  that grants the required key and one that does not. A missing provider
+  denies access when a key is required.
+- Query capabilities on demand. For the initial single-provider capability,
+  use the first attached provider and document that order. Treat a returned
+  pointer as borrowed for immediate use and query again after component
+  removal. Add multi-provider queries only when a caller needs them.
+
+Phase 3 - Share component persistence between scenes and spawned instances
+---------------------------------------------------------------------------
+
+- Define a versioned component record with an owner reference, stable component
+  ID, schema version, and the component's property payload. Use the same record
+  and restoration path for scene entities and SpawnManager definitions.
+  Spawn a fresh component and apply its authored settings per instance.
+- Save declared properties through their descriptors. Allow a component to
+  provide migration or custom state handling for fields that require it.
+  Use declared defaults for absent fields, preserve unrecognized fields, and
+  report invalid values with the owner, component, and field named.
+- For an unregistered component or an unsupported newer schema, retain the
+  unresolved record, including its owner, version, and original payload.
+  Allow the rest of the scene or spawn definition to load. Show a diagnostic,
+  write the unresolved record back on save, and restore it when compatible
+  code becomes available.
+- Define load order before replacing legacy loaders. Create owners and required
+  engine resources first. Create and attach components, restore their fields,
+  then resolve cross-component and entity references before startup and
+  FirstFrame. Retain the existing requirement that animations be available
+  when the state graph resolves its clips.
+- Exercise PressureDoor with two different authored configurations. Reopen the
+  project and spawn both configurations. Reopen and save once with the door
+  registration absent, then restore it and confirm the payload survived.
+
+Phase 4 - Migrate active prototype components and enforce the boundary
+---------------------------------------------------------------------
+
+- Use the checked-in prototype as the first compatibility fixture. Read its
+  legacy playercontroller records, CharacterEditor settings, trigger subclass
+  records, and state machine and media records. Translate old records through
+  migration adapters. Keep writers on the new format once each migration path
+  is covered and preserve the source project if migration fails.
+- Move PlayerController and CharacterEditor data handling into the components
+  or their project registration code. Keep the existing camera preview and
+  camera direction handoff working. Replace the engine's concrete player
+  controller lookups with a typed player-control capability where needed.
+- Preserve saved binding references such as PlayerController.IsMoving and
+  PlayerController.IsHolding through stable keys, aliases, or migration.
+  Check the prototype's movement, animation transitions, camera, dresser
+  interaction, and ball pickup after loading and saving.
+- Keep the current engine Pickup and TriggerSphere paths available throughout
+  the migration. Audit any remaining project-class checks in scene creation,
+  loading, rendering, and GameGUI, including the GameManager lookup by name.
+  Move project-specific decisions behind registration or component hooks.
+- Build the engine targets without project sources or project include paths.
+  Build the editor and game hosts with the prototype and a minimal project
+  using the same rules. Check the boundary through target dependencies and
+  compile inputs.
+
+Phase 5 - Expand the authoring workflow and reusable gameplay library
+--------------------------------------------------------------------
+
+- Extend the existing component creation dialog with a property starter and
+  inspector preview once the first workflow is stable. Add descriptor types
+  and custom inspector features as concrete components need them.
+- Offer AquanactGameplay as an optional module for reusable behavior such as
+  health, interaction, and basic AI. Choose typed interfaces where callers need
+  them and account for existing damage, team, and trigger hooks before adding
+  overlapping APIs.
+- Add declared dependencies when components need them. Define when to validate
+  requirements, how to report missing providers, and how to handle removal.
+  Keep game rules and objectives in project components.
+
+Acceptance criteria
+-------------------
+
+- PressureDoor can be created, registered, attached, edited, triggered, saved,
+  reopened, and spawned without edits to engine code.
+- The Entity Window draws PressureDoor fields from metadata. Project components
+  can supply custom inspector controls through the editor extension.
+- Scene and spawn records round trip independently. Unknown or newer component
+  records retain their owner, schema version, and payload across saves.
+- The legacy prototype loads and saves with authored values and bindings
+  intact. Its camera, movement, dresser interaction, and pickup still work.
+- Engine targets build without project headers or sources. The editor and game
+  link the selected project, and desktop and web exports include the component
+  definitions for the project being packaged.
+- A minimal project builds and runs with the optional gameplay module omitted.
+
+Out of scope for the first version
+----------------------------------
+
+- Visual scripting or a node graph.
+- Replacing the entity and component model with a full ECS.
+- Runtime hot reload of native C++ components.
+- Reflection for arbitrary C++ types.
+- A large catalogue of gameplay components and capability interfaces.

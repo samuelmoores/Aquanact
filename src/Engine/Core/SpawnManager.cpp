@@ -1,6 +1,7 @@
 #include "Engine/Core/SpawnManager.h"
 
 #include "Engine/Core/BootLog.h"
+#include "Engine/Core/ComponentState.h"
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/ComponentFactory.h"
 #include "Engine/Core/Scene.h"
@@ -84,10 +85,15 @@ namespace
 	}
 	if (entity.Parent())
 		definition.attachToEntityName = entity.Parent()->Name();
+		definition.componentRecords = entity.unresolvedComponents;
 		for (const Component* component : entity.Components())
 		{
 			if (!component) continue;
 			definition.componentTypes.push_back(component->Name());
+			auto record = ComponentState::Capture(*component);
+			if (!record.empty() && std::none_of(definition.componentRecords.begin(), definition.componentRecords.end(),
+				[&](const auto& pending) { return pending.front() == record.front(); }))
+				definition.componentRecords.push_back(std::move(record));
 			if (const auto* trigger = dynamic_cast<const TriggerSphere*>(component))
 			{
 				definition.triggerRadius = trigger->Radius();
@@ -185,21 +191,6 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 		if (!recovered.name.empty() && (!recovered.modelPath.empty() || recovered.triggerVolume))
 			m_definitions[recovered.name] = std::move(recovered);
 	}
-	for (const auto& scene : scenes.Levels())
-	{
-		if (!scene) continue;
-		for (const auto& entity : scene->Objects())
-		{
-			if (!entity || m_definitions.find(entity->Name()) != m_definitions.end()
-				|| !entity->GetComponentByName("AIController") || !entity->GetEntityState())
-				continue;
-			InstanceDefinition recovered;
-			RecoverDefinitionFromEntity(recovered, *entity);
-			if (!recovered.name.empty() && (!recovered.modelPath.empty() || recovered.triggerVolume))
-				m_definitions[recovered.name] = std::move(recovered);
-		}
-	}
-
 	for (const auto& entry : m_definitions)
 	{
 		const InstanceDefinition& definition = entry.second;
@@ -293,6 +284,12 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 					+ ";" + std::to_string(event.frame) + ";" + std::to_string(event.volume)
 					+ ";" + std::to_string(event.randomSample ? 1 : 0);
 			}
+		}
+		contents += ";componentrecords;" + std::to_string(definition.componentRecords.size());
+		for (const auto& record : definition.componentRecords)
+		{
+			contents += ";" + std::to_string(record.size());
+			ComponentState::Append(contents, record);
 		}
 		contents += "\n";
 	}
@@ -531,6 +528,19 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 				if (!definition.soundEvents.empty())
 					addComponentType("Sounds");
 			}
+			if (index < fields.size() && fields[index] == "componentrecords")
+			{
+				++index;
+				const auto count = std::stoul(fields.at(index++));
+				for (std::size_t i = 0; i < count; ++i)
+				{
+					const auto size = std::stoul(fields.at(index++));
+					if (!size || size > fields.size() - index)
+						throw std::runtime_error("Invalid instance component record");
+					definition.componentRecords.emplace_back(fields.begin() + index, fields.begin() + index + size);
+					index += size;
+				}
+			}
 			if (!definition.name.empty() && (!definition.modelPath.empty() || definition.triggerVolume))
 				m_definitions[definition.name] = std::move(definition);
 		}
@@ -538,15 +548,6 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 		{
 			// Optional instance records must not make an otherwise valid project unloadable.
 		}
-	}
-
-	const auto canonicalSalvador = m_definitions.find("DrSalvador");
-	const auto redundantSalvador = m_definitions.find("drsalvador.fbx");
-	if (canonicalSalvador != m_definitions.end() && redundantSalvador != m_definitions.end()
-		&& PortableModelPath(canonicalSalvador->second.modelPath)
-			== PortableModelPath(redundantSalvador->second.modelPath))
-	{
-		m_definitions.erase(redundantSalvador);
 	}
 }
 
@@ -608,6 +609,12 @@ Entity* SpawnManager::SpawnInstance(Scene& scene, const std::string& definitionN
 			continue;
 		if (std::unique_ptr<Component> component = ComponentFactory::Instance().Create(componentType, *instance))
 			instance->AddComponent(std::move(component));
+	}
+	for (const auto& record : definition->second.componentRecords)
+	{
+		if (Component* component = instance->GetComponentByName(record.front());
+			!component || !ComponentState::Restore(*component, record))
+			instance->unresolvedComponents.push_back(record);
 	}
 	if (definition->second.triggerVolume && !instance->GetComponent<TriggerSphere>())
 		instance->AddComponent<TriggerSphere>();

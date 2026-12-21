@@ -34,17 +34,19 @@ std::string CodeCreationWindow::NormalizeClassName(const std::string& input)
 	return output;
 }
 
-void CodeCreationWindow::SaveNewClassConfiguration(const std::string& className, bool attachToExistingEntity,
+bool CodeCreationWindow::SaveNewClassConfiguration(const std::string& className, bool attachToExistingEntity,
 	const std::string& targetEntityName, bool attachToExistingInstance, const std::string& targetInstanceName)
 {
 	std::ofstream outFile(Root::Current().Projects().PendingClassConfigurationPath());
-	if (!outFile) return;
+	if (!outFile) return false;
 	outFile << "ClassName: " << className << "\n"
 		<< "AttachToExistingEntity: " << std::boolalpha << attachToExistingEntity << "\n"
 		<< "CreateNewEntity: " << std::boolalpha << (!attachToExistingEntity && !attachToExistingInstance) << "\n"
 		<< "TargetEntityName: " << targetEntityName << "\n"
 		<< "AttachToExistingInstance: " << std::boolalpha << attachToExistingInstance << "\n"
 		<< "TargetInstanceName: " << targetInstanceName << "\n";
+	outFile.close();
+	return static_cast<bool>(outFile);
 }
 
 void CodeCreationWindow::Draw(Window* window, bool& popupRequested, ProjectManager& projectManager)
@@ -52,6 +54,7 @@ void CodeCreationWindow::Draw(Window* window, bool& popupRequested, ProjectManag
 	if (popupRequested)
 	{
 		m_newCodeFileName[0] = '\0';
+		m_starterProperty[0] = '\0';
 		m_statusMessage.clear();
 		m_createAndBuildClassName.clear();
 		m_selectedEntityIndex = 0;
@@ -63,6 +66,17 @@ void CodeCreationWindow::Draw(Window* window, bool& popupRequested, ProjectManag
 	if (!ImGui::BeginPopupModal("Add Code File##AquanactAddCodeFile", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 	ImGui::TextUnformatted("Create a new gameplay class:");
 	ImGui::InputText("Class Name", m_newCodeFileName, sizeof(m_newCodeFileName));
+	ImGui::InputTextWithHint("Starter Float Property", "Optional label",
+		m_starterProperty, sizeof(m_starterProperty));
+	if (m_starterProperty[0] != '\0')
+	{
+		float preview = 0.0f;
+		ImGui::BeginDisabled();
+		ImGui::PushID("Inspector preview");
+		ImGui::InputFloat(m_starterProperty, &preview);
+		ImGui::PopID();
+		ImGui::EndDisabled();
+	}
 
 	Scene* activeScene = Root::Current().Scenes().ActiveLevel();
 	static const std::vector<std::unique_ptr<Entity>> emptyEntities;
@@ -103,11 +117,19 @@ void CodeCreationWindow::Draw(Window* window, bool& popupRequested, ProjectManag
 		const EngineGuiWidgets::DialogAction action = EngineGuiWidgets::ConfirmationButtons("Create and Exit");
 		if (action == EngineGuiWidgets::DialogAction::Confirm)
 		{
-			m_statusMessage = GameCodeMaintenance::CreateComponent(m_createAndBuildClassName).statusMessage;
-			SaveNewClassConfiguration(m_createAndBuildClassName, selectedEntity != nullptr,
-				selectedEntity ? selectedEntity->Name() : "", !selectedInstance.empty(), selectedInstance);
-			if (!projectManager.CurrentProjectPath().empty()) projectManager.SaveProject(projectManager.CurrentProjectPath(), Root::Current().Scenes());
-			if (window) glfwSetWindowShouldClose(window->GLFW(), GLFW_TRUE);
+			const auto result = GameCodeMaintenance::CreateComponent(m_createAndBuildClassName, m_starterProperty);
+			m_statusMessage = result.statusMessage;
+			if (result.success)
+			{
+				const auto projectPath = projectManager.CurrentProjectPath();
+				if (projectPath.empty() || !projectManager.SaveProject(projectPath, Root::Current().Scenes()))
+					m_statusMessage = "Component files were created, but the project could not be saved.";
+				else if (!SaveNewClassConfiguration(m_createAndBuildClassName, selectedEntity != nullptr,
+					selectedEntity ? selectedEntity->Name() : "", !selectedInstance.empty(), selectedInstance))
+					m_statusMessage = "Component files were created, but the pending attachment could not be saved.";
+				else if (window)
+					glfwSetWindowShouldClose(window->GLFW(), GLFW_TRUE);
+			}
 			ImGui::CloseCurrentPopup();
 		}
 		else if (action == EngineGuiWidgets::DialogAction::Cancel)

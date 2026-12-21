@@ -1,3 +1,4 @@
+// AQUA_REGISTER_COMPONENT TriggerSphereDresser TriggerSphereDresser.h
 #include "TriggerSphereDresser.h"
 
 #include "Engine/Core/FrontEndManager.h"

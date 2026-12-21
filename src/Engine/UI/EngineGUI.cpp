@@ -418,6 +418,7 @@ void EngineGUI::Draw(const Camera& camera, FileManager& fileManager, SceneManage
 		return;
 	}
 
+	m_buildGameWindow.DrawSettings(m_popupRequests.gameSettings, projectManager.CurrentProjectPath());
 	m_buildGameWindow.Draw(m_popupRequests.buildGame);
 	m_codeCreationWindow.Draw(m_window, m_popupRequests.addCodeFile, projectManager);
 	m_sceneWindow.DrawNewLevelPopup(SceneManager, m_popupRequests.newScene);

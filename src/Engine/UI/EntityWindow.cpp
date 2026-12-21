@@ -22,11 +22,6 @@
 #include "Engine/Core/FrontEndManager.h"
 #include "Engine/UI/EngineGuiWidgets.h"
 #include "Engine/UI/GameCodeMaintenance.h"
-#include "AIController.h"
-#include "Health.h"
-#include "PlayerAttack.h"
-#include "PlayerController.h"
-#include "CharacterEditor.h"
 
 #include <imgui.h>
 #include <GLFW/glfw3.h>
@@ -834,32 +829,47 @@ bool EntityWindow::DrawStateMachineButton() const
 
 void EntityWindow::DrawComponentControls(Component& component) const
 {
-	if (CharacterEditor* characterEditor = dynamic_cast<CharacterEditor*>(&component))
+	if (component.DrawEditorProperties())
+		return;
+	const auto properties = component.Properties();
+	if (!properties.empty())
 	{
-		glm::vec2 playerOffset = characterEditor->PlayerPositionOffset();
-		if (ImGui::DragFloat2("Player Position Offset (Dresser Local X/Z)", &playerOffset.x, 1.0f))
-			characterEditor->SetPlayerPositionOffset(playerOffset);
-		bool showPositionSphere = characterEditor->ShowPositionDebugSphere();
-		if (ImGui::Checkbox("Draw Player Position Sphere", &showPositionSphere))
-			characterEditor->SetShowPositionDebugSphere(showPositionSphere);
-
-		ImGui::SeparatorText("Character Editor Camera");
-		glm::vec3 cameraPosition = characterEditor->CameraPosition();
-		if (ImGui::DragFloat3("Camera Position", &cameraPosition.x, 1.0f))
-			characterEditor->SetCameraPosition(cameraPosition);
-		glm::vec3 cameraRotation = characterEditor->CameraRotation();
-		if (ImGui::DragFloat3("Camera Rotation (Degrees)", &cameraRotation.x, 0.5f))
-			characterEditor->SetCameraRotation(cameraRotation);
-		bool showCameraSphere = characterEditor->ShowCameraDebugSphere();
-		if (ImGui::Checkbox("Draw Camera Position Sphere", &showCameraSphere))
-			characterEditor->SetShowCameraDebugSphere(showCameraSphere);
-		bool previewEnabled = characterEditor->PreviewEnabled();
-		if (ImGui::Checkbox("Preview Camera View", &previewEnabled))
-			characterEditor->SetPreviewEnabled(previewEnabled);
-		if (ImGui::Button("Set From Engine Camera View"))
-			characterEditor->CaptureEngineCameraView();
+		for (const auto& property : properties)
+		{
+			ImGui::PushID(property.key.c_str());
+			ImGui::BeginDisabled(!property.write);
+			auto value = property.read(component);
+			const bool changed = std::visit([&](auto& current)
+			{
+				using T = std::decay_t<decltype(current)>;
+				if constexpr (std::is_same_v<T, bool>)
+					return ImGui::Checkbox(property.label.c_str(), &current);
+				else if constexpr (std::is_same_v<T, int>)
+					return ImGui::InputInt(property.label.c_str(), &current);
+				else if constexpr (std::is_same_v<T, float>)
+					return ImGui::InputFloat(property.label.c_str(), &current);
+				else if constexpr (std::is_same_v<T, glm::vec2>)
+					return ImGui::InputFloat2(property.label.c_str(), &current.x);
+				else if constexpr (std::is_same_v<T, glm::vec3>)
+					return ImGui::InputFloat3(property.label.c_str(), &current.x);
+				else
+				{
+					std::vector<char> buffer(std::max<std::size_t>(256, current.size() + 128), '\0');
+					std::copy(current.begin(), current.end(), buffer.begin());
+					if (!ImGui::InputText(property.label.c_str(), buffer.data(), buffer.size()))
+						return false;
+					current = buffer.data();
+					return true;
+				}
+			}, value);
+			if (changed && property.write && !property.write(component, value))
+				Root::Current().Debugger().LogMessage("Invalid component property: " + property.key);
+			ImGui::EndDisabled();
+			ImGui::PopID();
+		}
+		return;
 	}
-	else if (ParticleSystem* particles = dynamic_cast<ParticleSystem*>(&component))
+	if (ParticleSystem* particles = dynamic_cast<ParticleSystem*>(&component))
 	{
 		const ParticlePreset presets[] = {
 			ParticlePreset::Custom,
@@ -975,109 +985,6 @@ void EntityWindow::DrawComponentControls(Component& component) const
 		ImGui::SameLine();
 		if (ImGui::Button("Restart")) particles->Restart();
 	}
-	else if (PlayerAttack* attack = dynamic_cast<PlayerAttack*>(&component))
-	{
-		const auto& definitions = Root::Current().Spawns().Definitions();
-		const std::string& currentName = attack->AttackInstanceName();
-		if (ImGui::BeginCombo("Attack Instance", currentName.empty() ? "None" : currentName.c_str()))
-		{
-			if (ImGui::Selectable("None", currentName.empty()))
-				attack->SetAttackInstanceName({});
-			for (const auto& entry : definitions)
-			{
-				const bool selected = currentName == entry.first;
-				if (ImGui::Selectable(entry.first.c_str(), selected))
-					attack->SetAttackInstanceName(entry.first);
-				if (selected) ImGui::SetItemDefaultFocus();
-			}
-			ImGui::EndCombo();
-		}
-		float speed = attack->AttackInstanceSpeed();
-		if (ImGui::DragFloat("Attack Instance Speed", &speed, 0.5f, 0.0f, 10000.0f, "%.1f"))
-			attack->SetAttackInstanceSpeed(speed);
-		int launchFrame = attack->AttackLaunchFrame();
-		if (ImGui::InputInt("Attack Launch Frame", &launchFrame))
-			attack->SetAttackLaunchFrame(launchFrame);
-		glm::vec3 offset = attack->AttackInstanceOffset();
-		if (EngineGuiWidgets::Vector3Editor("Attack Instance Offset", offset, 0.1f))
-			attack->SetAttackInstanceOffset(offset);
-		Entity* owner = attack->Owner();
-		const std::vector<std::string> boneNames = owner && owner->GetMesh()
-			? owner->GetMesh()->BoneNames() : std::vector<std::string>{};
-		const char* bonePreview = attack->AttackInstanceBoneName().empty()
-			? "Entity origin" : attack->AttackInstanceBoneName().c_str();
-		if (ImGui::BeginCombo("Attack Instance Bone", bonePreview))
-		{
-			if (ImGui::Selectable("Entity origin", attack->AttackInstanceBoneName().empty()))
-				attack->SetAttackInstanceBoneName({});
-			for (const std::string& boneName : boneNames)
-			{
-				const bool selected = attack->AttackInstanceBoneName() == boneName;
-				if (ImGui::Selectable(boneName.c_str(), selected))
-					attack->SetAttackInstanceBoneName(boneName);
-				if (selected) ImGui::SetItemDefaultFocus();
-			}
-			ImGui::EndCombo();
-		}
-		if (boneNames.empty())
-			ImGui::TextDisabled("No skeletal bones available; using entity origin.");
-		bool drawAttackInstance = attack->DrawAttackInstance();
-		if (ImGui::Checkbox("Draw Attack Instance", &drawAttackInstance))
-			attack->SetDrawAttackInstance(drawAttackInstance);
-		const auto& instanceDefinitions = Root::Current().Spawns().Definitions();
-		const std::string& targetInstance = attack->AttackTargetInstanceName();
-		if (ImGui::BeginCombo("Attack Target Instance", targetInstance.empty() ? "None" : targetInstance.c_str()))
-		{
-			if (ImGui::Selectable("None", targetInstance.empty()))
-				attack->SetAttackTargetInstanceName({});
-			for (const auto& entry : instanceDefinitions)
-			{
-				const bool selected = targetInstance == entry.first;
-				if (ImGui::Selectable(entry.first.c_str(), selected))
-					attack->SetAttackTargetInstanceName(entry.first);
-				if (selected) ImGui::SetItemDefaultFocus();
-			}
-			ImGui::EndCombo();
-		}
-		if (!attack->AttackTargetInstanceName().empty())
-		{
-			std::vector<std::string> boneNames{ "Entity origin" };
-			if (Scene* scene = Root::Current().Scenes().ActiveLevel())
-			{
-				if (Entity* target = Root::Current().Spawns().FindActiveInstance(*scene, attack->AttackTargetInstanceName()))
-					if (target->GetMesh())
-					{
-						const std::vector<std::string> targetBones = target->GetMesh()->BoneNames();
-						boneNames.insert(boneNames.end(), targetBones.begin(), targetBones.end());
-					}
-			}
-			int selectedBone = 0;
-			for (std::size_t index = 1; index < boneNames.size(); ++index)
-				if (boneNames[index] == attack->AttackTargetBoneName()) selectedBone = static_cast<int>(index);
-			if (ImGui::Combo("Attack Target Bone", &selectedBone, [](void* data, int index, const char** outText)
-			{
-				const auto& values = *static_cast<const std::vector<std::string>*>(data);
-				if (index < 0 || index >= static_cast<int>(values.size())) return false;
-				*outText = values[static_cast<std::size_t>(index)].c_str();
-				return true;
-			}, &boneNames, static_cast<int>(boneNames.size())))
-				attack->SetAttackTargetBoneName(selectedBone > 0 ? boneNames[static_cast<std::size_t>(selectedBone)] : std::string{});
-			if (boneNames.size() == 1)
-				ImGui::TextDisabled("Spawn the selected instance to choose a skeletal bone.");
-		}
-	}
-	else if (PlayerController* player = dynamic_cast<PlayerController*>(&component))
-	{
-		float moveSpeed = player->MoveSpeed();
-		ImGui::SetNextItemWidth(140.0f);
-		if (ImGui::InputFloat("Move Speed", &moveSpeed, 0.0f, 0.0f, "%.1f")) player->SetMoveSpeed(moveSpeed);
-		float turnSpeed = player->TurnSpeed();
-		ImGui::SetNextItemWidth(140.0f);
-		if (ImGui::InputFloat("Turn Speed", &turnSpeed, 0.0f, 0.0f, "%.2f")) player->SetTurnSpeed(turnSpeed);
-		float slope = player->MaxSlopeAngle();
-		ImGui::SetNextItemWidth(140.0f);
-		if (ImGui::DragFloat("Max Slope Angle", &slope, 0.5f, 0.0f, 89.0f, "%.1f degrees")) player->SetMaxSlopeAngle(slope);
-	}
 	else if (Pickup* pickup = dynamic_cast<Pickup*>(&component))
 	{
 		bool enabled = pickup->Enabled();
@@ -1093,18 +1000,6 @@ void EntityWindow::DrawComponentControls(Component& component) const
 		if (ImGui::DragFloat3("Rotation Offset", &rotation.x, 0.01f))
 			pickup->SetAttachmentRotationOffset(rotation);
 		ImGui::TextDisabled("The holder's skeletal mesh must have this socket.");
-	}
-	else if (AIController* ai = dynamic_cast<AIController*>(&component))
-	{
-		float detectionRange = ai->DetectionRange();
-		if (ImGui::DragFloat("Detection Range", &detectionRange, 1.0f, 0.0f, 10000.0f)) ai->SetDetectionRange(detectionRange);
-		float attackRange = ai->AttackRange();
-		if (ImGui::DragFloat("Attack Range", &attackRange, 1.0f, 0.0f, 10000.0f)) ai->SetAttackRange(attackRange);
-		float cooldown = ai->AttackCooldown();
-		if (ImGui::DragFloat("Attack Cooldown", &cooldown, 0.01f, 0.0f, 60.0f)) ai->SetAttackCooldown(cooldown);
-		float turnSpeed = ai->TurnSpeed();
-		if (ImGui::DragFloat("Turn Speed", &turnSpeed, 0.1f, 0.0f, 100.0f)) ai->SetTurnSpeed(turnSpeed);
-		ImGui::Text("Target distance: %.1f", ai->TargetDistance());
 	}
 	else if (Controller* controller = dynamic_cast<Controller*>(&component))
 	{
@@ -1295,14 +1190,6 @@ void EntityWindow::DrawComponentControls(Component& component) const
 		}
 		if (boneNames.empty())
 			ImGui::TextDisabled("No skeletal bones available; using entity center.");
-	}
-	else if (Health* health = dynamic_cast<Health*>(&component))
-	{
-		float maxHealth = health->MaxHealth();
-		if (ImGui::DragFloat("Max Health", &maxHealth, 1.0f, 1.0f, 100000.0f, "%.1f"))
-			health->SetMaxHealth(maxHealth);
-		ImGui::Text("Current Health: %.1f", health->CurrentHealth());
-		ImGui::Text("Dead: %s", health->IsDead() ? "yes" : "no");
 	}
 	else
 	{

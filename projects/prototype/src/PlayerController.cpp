@@ -1,3 +1,4 @@
+// AQUA_REGISTER_COMPONENT PlayerController PlayerController.h
 #include "PlayerController.h"
 
 #include "Engine/Core/EntityStateMachine.h"
@@ -104,6 +105,29 @@ void PlayerController::OnTriggerEnter(Entity& triggerOwner)
 void PlayerController::OnTriggerExit(Entity& triggerOwner)
 {
 	SetPickupInRange(triggerOwner, false);
+}
+
+std::vector<ComponentProperty> PlayerController::Properties() const
+{
+	return {
+		EditableProperty("moveSpeed", "Move Speed", &PlayerController::m_moveSpeed),
+		EditableProperty("turnSpeed", "Turn Speed", &PlayerController::m_turnSpeed),
+		EditableProperty("maxSlopeAngle", "Max Slope Angle (degrees)", &PlayerController::m_maxSlopeAngle, {{0.0f, 89.0f}})
+	};
+}
+
+bool PlayerController::RestoreLegacyProperties(const std::vector<std::string>& fields)
+{
+	try
+	{
+		if (fields.size() > 1) SetMoveSpeed(std::stof(fields[1]));
+		if (fields.size() > 2) SetTurnSpeed(std::stof(fields[2]));
+		return true;
+	}
+	catch (const std::exception&)
+	{
+		return false;
+	}
 }
 
 void PlayerController::PreserveCameraDirection(const glm::vec3& direction)

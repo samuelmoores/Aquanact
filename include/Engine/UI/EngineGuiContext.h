@@ -47,6 +47,7 @@ struct EngineGuiWindowState
 struct EngineGuiPopupRequests
 {
 	bool buildGame = false;
+	bool gameSettings = false;
 	bool addCodeFile = false;
 	bool newScene = false;
 	bool deleteComponent = false;

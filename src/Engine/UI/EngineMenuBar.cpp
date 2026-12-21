@@ -214,7 +214,7 @@ EngineMenuBarResult EngineMenuBar::Draw(
 	ProjectManager& projectManager = *context.projectManager;
 
 	bool openProjectExplorer = false;
-	DrawAquanactMenu(context.window, windowState.showInputMapWindow, popupRequests.buildGame, openProjectExplorer);
+	DrawAquanactMenu(context.window, windowState.showInputMapWindow, popupRequests, openProjectExplorer, !projectManager.CurrentProjectPath().empty());
 	DrawFileMenu(sceneManager, projectManager);
 	result = DrawViewMenu(showAxis, showGrid, windowState);
 	result.openProjectExplorer = openProjectExplorer;
@@ -475,7 +475,7 @@ EngineMenuBarResult EngineMenuBar::DrawViewMenu(
 	return result;
 }
 
-void EngineMenuBar::DrawAquanactMenu(Window* window, bool& showInputMap, bool& buildGameRequested, bool& openProjectExplorer) const
+void EngineMenuBar::DrawAquanactMenu(Window* window, bool& showInputMap, EngineGuiPopupRequests& requests, bool& openProjectExplorer, bool hasProject) const
 {
 	if (!ImGui::BeginMenu("Aquanact"))
 	{
@@ -486,9 +486,13 @@ void EngineMenuBar::DrawAquanactMenu(Window* window, bool& showInputMap, bool& b
 	{
 		showInputMap = true;
 	}
+	if (ImGui::MenuItem("Settings", nullptr, false, hasProject))
+	{
+		requests.gameSettings = true;
+	}
 	if (ImGui::MenuItem("Build Game"))
 	{
-		buildGameRequested = true;
+		requests.buildGame = true;
 	}
 	if (ImGui::MenuItem("Project Explorer"))
 	{
