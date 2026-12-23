@@ -114,6 +114,7 @@ namespace {
 			}
 
 			shader->setUniform("model", command.modelMatrix);
+			shader->setUniform("baseTexture", 0);
 			UploadSkinning(command, shader);
 			const Frustum localLightFrustum = lightViewProjection
 				? Frustum::FromViewProjection(*lightViewProjection * command.modelMatrix)
@@ -129,6 +130,9 @@ namespace {
 				{
 					continue;
 				}
+				shader->setUniform("hasBaseTexture",
+					command.mesh->HasColorTexture(bufferIndex) && command.mesh->ColorTextureEnabled(bufferIndex));
+				shader->setUniform("materialOpacity", command.mesh->GetMaterial(bufferIndex).baseColor.a);
 				command.mesh->Bind(bufferIndex);
 				glDrawElements(GL_TRIANGLES, command.mesh->FacesSize(bufferIndex), GL_UNSIGNED_INT,
 					reinterpret_cast<void*>(static_cast<uintptr_t>(command.mesh->FacesOffset(bufferIndex) * sizeof(uint32_t))));
@@ -906,6 +910,17 @@ void OpenGLGraphicsDevice::DrawInternal(const RenderCommand& command, const Came
 	const Frustum localFrustum = frustum
 		? Frustum::FromViewProjection(camera.GetProjectionMatrix() * camera.GetViewMatrix() * command.modelMatrix)
 		: Frustum{};
+	const GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
+	GLint previousBlendSourceRgb = GL_ONE;
+	GLint previousBlendDestinationRgb = GL_ZERO;
+	GLint previousBlendSourceAlpha = GL_ONE;
+	GLint previousBlendDestinationAlpha = GL_ZERO;
+	glGetIntegerv(GL_BLEND_SRC_RGB, &previousBlendSourceRgb);
+	glGetIntegerv(GL_BLEND_DST_RGB, &previousBlendDestinationRgb);
+	glGetIntegerv(GL_BLEND_SRC_ALPHA, &previousBlendSourceAlpha);
+	glGetIntegerv(GL_BLEND_DST_ALPHA, &previousBlendDestinationAlpha);
+	glEnable(GL_BLEND);
+	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 
 	command.shader->activate();
 	command.shader->ApplyEditorUniforms();
@@ -973,6 +988,7 @@ void OpenGLGraphicsDevice::DrawInternal(const RenderCommand& command, const Came
 			continue;
 		}
 		const SubMeshMaterial& mat = command.mesh->GetMaterial(j);
+		command.shader->setUniform("materialBaseColor", mat.baseColor);
 		command.shader->setUniform("material", mat.phong);
 		command.shader->setUniform("ambientColor", mat.ambientColor);
 		command.shader->setUniform("emissiveEnabled", mat.emissiveEnabled);
@@ -1007,6 +1023,9 @@ void OpenGLGraphicsDevice::DrawInternal(const RenderCommand& command, const Came
 	glActiveTexture(GL_TEXTURE0 + SpotShadowTextureUnit);
 	glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 	glActiveTexture(GL_TEXTURE0);
+	glBlendFuncSeparate(previousBlendSourceRgb, previousBlendDestinationRgb,
+		previousBlendSourceAlpha, previousBlendDestinationAlpha);
+	if (!blendWasEnabled) glDisable(GL_BLEND);
 }
 
 void OpenGLGraphicsDevice::DrawSelected(const RenderCommand& command, const Camera& camera, const LightingManager& lightingManager)

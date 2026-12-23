@@ -78,25 +78,40 @@ namespace {
 	std::filesystem::path ResolveTextureOverridePath(const std::string& modelPath, const std::filesystem::path& requestedPath)
 	{
 		const std::filesystem::path texturePath = NormalizeTextureOverridePath(requestedPath);
-		if (texturePath.is_absolute())
+		std::error_code error;
+		if (texturePath.is_absolute() && std::filesystem::exists(texturePath, error))
 			return texturePath;
 		const std::filesystem::path modelDirectory = std::filesystem::path(modelPath).parent_path();
-		const std::filesystem::path directPath = modelDirectory / texturePath;
-		if (std::filesystem::exists(directPath))
-			return directPath;
+		if (!texturePath.is_absolute())
+		{
+			const std::filesystem::path directPath = modelDirectory / texturePath;
+			if (std::filesystem::exists(directPath, error))
+				return directPath;
+		}
+		const std::filesystem::path filename = texturePath.filename();
 		const std::filesystem::path modelTextureDirectory = modelDirectory /
 			(std::filesystem::path(modelPath).stem().string() + ".fbm");
-		const std::filesystem::path modelTexturePath = modelTextureDirectory / texturePath;
-		if (std::filesystem::exists(modelTexturePath))
+		const std::filesystem::path modelTexturePath = modelTextureDirectory /
+			(texturePath.is_absolute() ? filename : texturePath);
+		if (std::filesystem::exists(modelTexturePath, error))
 			return modelTexturePath;
-		std::error_code error;
+		if (texturePath.is_absolute())
+		{
+			const std::filesystem::path localPath = modelDirectory / filename;
+			if (std::filesystem::exists(localPath, error))
+				return localPath;
+		}
 		for (std::filesystem::directory_iterator it(modelDirectory, error), end; !error && it != end; it.increment(error))
 		{
 			if (!it->is_directory(error) || it->path().extension() != ".fbm")
 				continue;
-			const std::filesystem::path candidate = it->path() / texturePath;
-			if (std::filesystem::exists(candidate))
+			const std::filesystem::path candidate = it->path() /
+				(texturePath.is_absolute() ? filename : texturePath);
+			if (std::filesystem::exists(candidate, error))
 				return candidate;
+			const std::filesystem::path filenameCandidate = it->path() / filename;
+			if (std::filesystem::exists(filenameCandidate, error))
+				return filenameCandidate;
 		}
 		return {};
 	}
@@ -189,6 +204,7 @@ void Mesh::AdoptImportedModel(ImportedModel&& importedModel)
 	m_subMeshMinBounds = std::move(importedModel.subMeshMinBounds);
 	m_subMeshMaxBounds = std::move(importedModel.subMeshMaxBounds);
 	m_materials = std::move(importedModel.materials); // Per-submesh material parameters.
+	m_baseColorOverride.assign(m_materials.size(), false);
 	m_faceOffsets.clear();
 	int runningOffset = 0;
 	for (int faceCount : m_facesSize)
@@ -489,6 +505,23 @@ const SubMeshMaterial& Mesh::GetMaterial(int index) const
 	if (index < 0 || index >= static_cast<int>(m_materials.size()))
 		return s_defaultMaterial;
 	return m_materials[index];
+}
+
+void Mesh::SetBaseColor(int index, const glm::vec4& color)
+{
+	if (index >= 0 && index < static_cast<int>(m_materials.size()))
+	{
+		m_materials[index].baseColor = glm::clamp(color, glm::vec4(0.0f), glm::vec4(1.0f));
+		if (index >= static_cast<int>(m_baseColorOverride.size()))
+			m_baseColorOverride.resize(m_materials.size(), false);
+		m_baseColorOverride[static_cast<std::size_t>(index)] = true;
+	}
+}
+
+bool Mesh::HasBaseColorOverride(int index) const
+{
+	return index >= 0 && index < static_cast<int>(m_baseColorOverride.size()) &&
+		m_baseColorOverride[static_cast<std::size_t>(index)];
 }
 
 void Mesh::SetEmissiveEnabled(int index, bool enabled)
@@ -989,6 +1022,15 @@ void Mesh::LoadMaterialTextures(aiMaterial* mat, int subMeshIndex)
 		"\" rawSpecularRoughness=\"" + rawRoughnessPath);
 
 	LoadTexture(mat, aiTextureType_DIFFUSE); // Fallback to BASE_COLOR.
+	if (HasColorTexture(subMeshIndex) && subMeshIndex < static_cast<int>(m_materials.size()))
+	{
+		// Base-color maps already carry the authored surface color. Imported
+		// diffuse values are often gray defaults, so only explicit editor
+		// overrides should tint a textured surface.
+		m_materials[subMeshIndex].baseColor.r = 1.0f;
+		m_materials[subMeshIndex].baseColor.g = 1.0f;
+		m_materials[subMeshIndex].baseColor.b = 1.0f;
+	}
 
 	aiString specularPath;
 	const bool hasSpecular = mat->GetTexture(aiTextureType_SPECULAR, 0, &specularPath) == AI_SUCCESS;
@@ -1079,9 +1121,9 @@ void Mesh::LoadTexture(aiMaterial* mat, aiTextureType textureType, TextureSlot s
 		return;
 	}
 
-	const std::filesystem::path modelDirectory = std::filesystem::path(m_sourcePath).parent_path();
-	const std::filesystem::path resolvedPath = modelDirectory / std::filesystem::path(texturePath.C_Str());
-	if (!std::filesystem::exists(resolvedPath))
+	const std::filesystem::path resolvedPath = ResolveTextureOverridePath(
+		m_sourcePath, std::filesystem::path(texturePath.C_Str()));
+	if (resolvedPath.empty() || !std::filesystem::exists(resolvedPath))
 	{
 		TexturesForSlot(slot).push_back(0);
 		Root::Current().Debugger().LogTagged(

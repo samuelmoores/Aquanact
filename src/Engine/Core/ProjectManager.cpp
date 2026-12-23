@@ -315,6 +315,9 @@ namespace {
 								if (mesh->SubMeshName(meshIndex) == saved.name) { submeshIndex = static_cast<std::size_t>(meshIndex); break; }
 						if (submeshIndex >= static_cast<std::size_t>(mesh->NumBuffers())) continue;
 						const int index = static_cast<int>(submeshIndex);
+						if (saved.hasBaseColor &&
+							(saved.hasBaseColorOverride || !mesh->HasColorTexture(index)))
+							mesh->SetBaseColor(index, saved.baseColor);
 						mesh->SetEmissiveEnabled(index, saved.emissiveEnabled);
 						mesh->SetEmissiveColor(index, saved.emissiveColor);
 						mesh->SetEmissiveBlendFactor(index, saved.emissiveBlendFactor);

@@ -1764,6 +1764,40 @@ namespace ProjectStateSerializer {
 						catch (...) { object.submeshMaterialSettings.clear(); }
 						continue;
 					}
+					if (fields[marker] == "submeshbasecolors" || fields[marker] == "submeshbasecoloroverrides")
+					{
+						try
+						{
+							const bool isOverride = fields[marker] == "submeshbasecoloroverrides";
+							const std::size_t count = std::min<std::size_t>(std::stoul(fields[marker + 1]), (fields.size() - marker - 2) / 5);
+							for (std::size_t i = 0; i < count; ++i)
+							{
+								const std::size_t offset = marker + 2 + i * 5;
+								const std::string name = ProjectStateFormat::UnescapeField(fields[offset]);
+								auto setting = std::find_if(object.submeshMaterialSettings.begin(), object.submeshMaterialSettings.end(),
+									[&name](const auto& candidate) { return candidate.name == name; });
+								if (setting == object.submeshMaterialSettings.end())
+								{
+									PendingLevel::PendingObject::SubmeshMaterialData data;
+									data.name = name;
+									data.baseColor = glm::vec4(std::stof(fields[offset + 1]), std::stof(fields[offset + 2]),
+										std::stof(fields[offset + 3]), std::stof(fields[offset + 4]));
+									data.hasBaseColor = true;
+									data.hasBaseColorOverride = isOverride;
+									object.submeshMaterialSettings.push_back(std::move(data));
+								}
+								else
+								{
+									setting->baseColor = glm::vec4(std::stof(fields[offset + 1]), std::stof(fields[offset + 2]),
+										std::stof(fields[offset + 3]), std::stof(fields[offset + 4]));
+									setting->hasBaseColor = true;
+									setting->hasBaseColorOverride = setting->hasBaseColorOverride || isOverride;
+								}
+							}
+						}
+						catch (...) { object.submeshMaterialSettings.clear(); }
+						continue;
+					}
 					if (fields[marker] != "submeshcolliders") continue;
 					try
 					{

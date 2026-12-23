@@ -375,6 +375,9 @@ void EntityWindow::DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex,
 	if (ImGui::CollapsingHeader("Material"))
 	{
 		ImGui::Indent();
+		glm::vec4 baseColor = material.baseColor;
+		if (ImGui::ColorEdit4("Base Color", &baseColor.x, ImGuiColorEditFlags_AlphaBar))
+			mesh->SetBaseColor(selectedIndex, baseColor);
 		const auto drawTextureToggle = [&](const char* label, bool enabled, auto setEnabled)
 		{
 			bool value = enabled;

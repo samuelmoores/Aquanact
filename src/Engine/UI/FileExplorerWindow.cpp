@@ -31,6 +31,15 @@ void FileExplorerWindow::Draw(FileManager& fileManager, bool& open)
 	{
 		fileManager.SetRootDirectory(fileManager.RootDirectory());
 	}
+	ImGui::SameLine();
+	ImGui::BeginDisabled(fileManager.CurrentDirectory() == fileManager.RootDirectory());
+	if (ImGui::Button("Up"))
+	{
+		fileManager.GoUpOneDirectory();
+	}
+	ImGui::EndDisabled();
+
+	ImGui::TextWrapped("%s", fileManager.CurrentDirectory().string().c_str());
 
 	if (fileManager.CanImportSelection() && ImGui::Button("Import Selected"))
 	{
@@ -40,10 +49,22 @@ void FileExplorerWindow::Draw(FileManager& fileManager, bool& open)
 	ImGui::Separator();
 	for (const std::filesystem::directory_entry& entry : fileManager.Entries())
 	{
-		if (entry.is_directory()) continue;
-
 		const std::filesystem::path entryPath = entry.path();
 		const std::string label = entryPath.filename().string();
+		std::error_code error;
+		const bool isDirectory = entry.is_directory(error);
+		if (error) continue;
+		if (isDirectory)
+		{
+			const std::string folderLabel = "[Folder] " + label;
+			if (ImGui::Selectable(folderLabel.c_str()))
+			{
+				fileManager.SetCurrentDirectory(entryPath);
+				break;
+			}
+			continue;
+		}
+
 		const bool selected = fileManager.HasSelection() && fileManager.SelectedPath() == entryPath;
 		if (ImGui::Selectable(label.c_str(), selected))
 		{

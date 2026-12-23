@@ -203,6 +203,9 @@ namespace ProjectStateData {
 				bool worldSpace = false;
 			};
 			struct SubmeshMaterialData {
+				bool hasBaseColor = false;
+				bool hasBaseColorOverride = false;
+				glm::vec4 baseColor{1.0f};
 				bool emissiveEnabled = false;
 				glm::vec3 emissiveColor{ 0.0f };
 				float emissiveBlendFactor = 0.5f;

@@ -309,10 +309,14 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 
 		aiMaterial* mat = model.scene->mMaterials[mesh->mMaterialIndex];
 		aiColor4D ambient(0.2f, 0.2f, 0.2f, 1.0f);
+		aiColor4D diffuse(0.2f, 0.2f, 0.2f, 1.0f);
 		aiColor4D specular(0.5f, 0.5f, 0.5f, 1.0f);
+		float opacity = 1.0f;
 		float shininess = 32.0f;
 		float roughness = 0.0f;
 		mat->Get(AI_MATKEY_COLOR_AMBIENT, ambient);
+		mat->Get(AI_MATKEY_COLOR_DIFFUSE, diffuse);
+		mat->Get(AI_MATKEY_OPACITY, opacity);
 		mat->Get(AI_MATKEY_COLOR_SPECULAR, specular);
 		if (mat->Get(AI_MATKEY_ROUGHNESS_FACTOR, roughness) == AI_SUCCESS)
 		{
@@ -328,6 +332,8 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 
 		float specStrength = glm::length(glm::vec3(specular.r, specular.g, specular.b)) / glm::sqrt(3.0f);
 		SubMeshMaterial submeshMat;
+		submeshMat.baseColor = glm::vec4(diffuse.r, diffuse.g, diffuse.b,
+			std::clamp(diffuse.a * opacity, 0.0f, 1.0f));
 		submeshMat.phong = glm::vec4(1.0f, 1.0f, specStrength, glm::max(shininess, 1.0f));
 		submeshMat.ambientColor = glm::vec3(ambient.r, ambient.g, ambient.b);
 		submeshMat.directionalColor = glm::vec3(1.0f, 1.0f, 1.0f);

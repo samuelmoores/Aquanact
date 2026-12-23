@@ -52,6 +52,7 @@ uniform sampler2D normalTexture;
 uniform sampler2D roughnessTexture;
 uniform sampler2D heightTexture;
 uniform vec4 material;
+uniform vec4 materialBaseColor;
 uniform bool emissiveEnabled;
 uniform vec3 emissiveColor;
 uniform float emissiveBlendFactor;
@@ -305,7 +306,16 @@ void main()
 	}
 
 	vec3 viewDirection = normalize(ViewPos - FragWorldPos);
-	vec3 baseColor = hasBaseTexture ? texture(baseTexture, materialTexCoord).rgb : vec3(0.20);
+	vec4 baseSample = hasBaseTexture ? texture(baseTexture, materialTexCoord) : materialBaseColor;
+	float outputAlpha = (hasBaseTexture ? baseSample.a : 1.0) * materialBaseColor.a;
+	if (outputAlpha <= 0.0)
+		discard;
+	// Texture filtering mixes RGB from transparent texels into edge samples.
+	// Recover the straight-alpha color before lighting so transparent black
+	// pixels do not create a dark fringe around otherwise opaque texels.
+	vec3 baseColor = hasBaseTexture
+		? clamp(baseSample.rgb / max(baseSample.a, 1e-6), vec3(0.0), vec3(1.0)) * materialBaseColor.rgb
+		: baseSample.rgb;
 	// Keep the material's ordinary specular response when no specular mask is
 	// assigned. A specular map then modulates that response per fragment, just
 	// like the diffuse/specular map setup in LearnOpenGL's lighting chapter.
@@ -346,5 +356,5 @@ void main()
 	
 	const float outputColorStep = 1.0 / 255.0;
 	float dither = (InterleavedGradientNoise(gl_FragCoord.xy) - 0.5) * outputColorStep;
-	FragColor = vec4(max(litColor + vec3(dither), vec3(0.0)), 1.0);
+	FragColor = vec4(max(litColor + vec3(dither), vec3(0.0)), outputAlpha);
 }

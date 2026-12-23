@@ -272,6 +272,24 @@ namespace ProjectStateFormat {
 					for (int submeshIndex = 0; submeshIndex < mesh->NumBuffers(); ++submeshIndex)
 						contents += ";" + EscapeField(mesh->SubMeshName(submeshIndex))
 							+ ";" + std::to_string(mesh->RoughnessValue(submeshIndex));
+					std::size_t baseColorOverrideCount = 0;
+					for (int submeshIndex = 0; submeshIndex < mesh->NumBuffers(); ++submeshIndex)
+					{
+						if (mesh->HasBaseColorOverride(submeshIndex))
+							++baseColorOverrideCount;
+					}
+					contents += ";submeshbasecoloroverrides;" + std::to_string(baseColorOverrideCount);
+					for (int submeshIndex = 0; submeshIndex < mesh->NumBuffers(); ++submeshIndex)
+					{
+						if (!mesh->HasBaseColorOverride(submeshIndex))
+							continue;
+						const glm::vec4& color = mesh->GetMaterial(submeshIndex).baseColor;
+						contents += ";" + EscapeField(mesh->SubMeshName(submeshIndex))
+							+ ";" + std::to_string(color.r)
+							+ ";" + std::to_string(color.g)
+							+ ";" + std::to_string(color.b)
+							+ ";" + std::to_string(color.a);
+					}
 				}
 				if (object->IsSubmeshComponentOwner())
 					contents += ";submeshcomponent;"

@@ -37,6 +37,7 @@ struct SubMeshMaterial {
 	glm::vec3 emissiveColor{0.0f};
 	bool emissiveEnabled = false;
 	float emissiveBlendFactor = 0.5f;
+	glm::vec4 baseColor{0.2f, 0.2f, 0.2f, 1.0f};
 };
 
 class Mesh {
@@ -73,6 +74,8 @@ class Mesh {
 		const Skeleton& GetSkeleton() const;
 		Skeleton* GetSkeletonPtr();
 		const SubMeshMaterial& GetMaterial(int index) const;
+	void SetBaseColor(int index, const glm::vec4& color);
+	bool HasBaseColorOverride(int index) const;
 		void SetEmissiveEnabled(int index, bool enabled);
 		void SetEmissiveColor(int index, const glm::vec3& color);
 		void SetEmissiveBlendFactor(int index, float factor);
@@ -182,6 +185,7 @@ class Mesh {
 		std::vector<aiAnimation*> m_animations;
 		std::vector<std::string> m_animationSources;
 		std::vector<SubMeshMaterial> m_materials;
+	std::vector<bool> m_baseColorOverride;
 		std::string m_sourcePath;
 		static SubMeshMaterial s_defaultMaterial;
 
