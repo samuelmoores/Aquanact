@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cctype>
 #include <cfloat>
@@ -8,8 +9,11 @@
 #include <stdexcept>
 #include <filesystem>
 #include <system_error>
+#include <tuple>
+#include <limits>
 
 #include "Engine/Core/GLHeaders.h"
+#include "Engine/Core/Window.h"
 #include "Engine/Core/BootLog.h"
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/RenderManager.h"
@@ -151,6 +155,20 @@ Mesh::Mesh(ImportedModel&& importedModel)
 	AdoptImportedModel(std::move(importedModel));
 }
 
+Mesh::~Mesh()
+{
+	// A project can be unloaded while the GL context is live. At application
+	// shutdown the window can already be gone, in which case GL freed its textures.
+	if ((m_indexBuffer != 0 || !m_embeddedTextures.empty()) && Root::HasCurrent() &&
+		Root::Current().WindowRef().GLFW() && glfwGetCurrentContext())
+	{
+		if (m_indexBuffer != 0)
+			glDeleteBuffers(1, &m_indexBuffer);
+		for (const auto& entry : m_embeddedTextures)
+			glDeleteTextures(1, &entry.second);
+	}
+}
+
 std::vector<std::string> Mesh::BoneNames() const
 {
 	std::vector<std::string> names;
@@ -278,6 +296,7 @@ void Mesh::AdoptImportedModel(ImportedModel&& importedModel)
 			+ " indices=" + std::to_string(m_faces.size()));
 		const auto bufferUploadStart = std::chrono::steady_clock::now();
 		SetBuffers(m_vertices, m_faces);
+		StaticDrawBatches();
 		const double bufferUploadMs = std::chrono::duration<double, std::milli>(
 			std::chrono::steady_clock::now() - bufferUploadStart).count();
 		BootLog::WriteProfiler("Model import: GPU buffers uploaded model='" + m_sourcePath
@@ -511,7 +530,9 @@ void Mesh::SetBaseColor(int index, const glm::vec4& color)
 {
 	if (index >= 0 && index < static_cast<int>(m_materials.size()))
 	{
-		m_materials[index].baseColor = glm::clamp(color, glm::vec4(0.0f), glm::vec4(1.0f));
+		const glm::vec4 clamped = glm::clamp(color, glm::vec4(0.0f), glm::vec4(1.0f));
+		m_staticDrawBatchesDirty |= m_materials[index].baseColor != clamped;
+		m_materials[index].baseColor = clamped;
 		if (index >= static_cast<int>(m_baseColorOverride.size()))
 			m_baseColorOverride.resize(m_materials.size(), false);
 		m_baseColorOverride[static_cast<std::size_t>(index)] = true;
@@ -527,19 +548,30 @@ bool Mesh::HasBaseColorOverride(int index) const
 void Mesh::SetEmissiveEnabled(int index, bool enabled)
 {
 	if (index >= 0 && index < static_cast<int>(m_materials.size()))
+	{
+		m_staticDrawBatchesDirty |= m_materials[index].emissiveEnabled != enabled;
 		m_materials[index].emissiveEnabled = enabled;
+	}
 }
 
 void Mesh::SetEmissiveColor(int index, const glm::vec3& color)
 {
 	if (index >= 0 && index < static_cast<int>(m_materials.size()))
-		m_materials[index].emissiveColor = glm::max(color, glm::vec3(0.0f));
+	{
+		const glm::vec3 clamped = glm::max(color, glm::vec3(0.0f));
+		m_staticDrawBatchesDirty |= m_materials[index].emissiveColor != clamped;
+		m_materials[index].emissiveColor = clamped;
+	}
 }
 
 void Mesh::SetEmissiveBlendFactor(int index, float factor)
 {
 	if (index >= 0 && index < static_cast<int>(m_materials.size()))
-		m_materials[index].emissiveBlendFactor = glm::clamp(factor, 0.0f, 1.0f);
+	{
+		const float clamped = glm::clamp(factor, 0.0f, 1.0f);
+		m_staticDrawBatchesDirty |= m_materials[index].emissiveBlendFactor != clamped;
+		m_materials[index].emissiveBlendFactor = clamped;
+	}
 }
 
 bool Mesh::CastsShadow(int index) const
@@ -599,7 +631,9 @@ void Mesh::SetRoughnessValue(int index, float roughness)
 	if (index < 0 || index >= static_cast<int>(m_materials.size()))
 		return;
 	const float clampedRoughness = glm::clamp(roughness, 0.0f, 1.0f);
-	m_materials[index].phong.w = 128.0f - 126.0f * clampedRoughness * clampedRoughness;
+	const float shininess = 128.0f - 126.0f * clampedRoughness * clampedRoughness;
+	m_staticDrawBatchesDirty |= m_materials[index].phong.w != shininess;
+	m_materials[index].phong.w = shininess;
 }
 
 const std::string& Mesh::ColorTexturePath(int index) const
@@ -637,10 +671,12 @@ namespace
 		return index < 0 || index >= static_cast<int>(enabled.size()) || enabled[index];
 	}
 
-	void SetTextureEnabled(std::vector<bool>& enabled, int index, bool value)
+	bool SetTextureEnabled(std::vector<bool>& enabled, int index, bool value)
 	{
-		if (index >= 0 && index < static_cast<int>(enabled.size()))
-			enabled[index] = value;
+		if (index < 0 || index >= static_cast<int>(enabled.size()) || enabled[index] == value)
+			return false;
+		enabled[index] = value;
+		return true;
 	}
 }
 
@@ -649,11 +685,11 @@ bool Mesh::SpecularTextureEnabled(int index) const { return TextureEnabled(m_spe
 bool Mesh::NormalTextureEnabled(int index) const { return TextureEnabled(m_normalTextureEnabled, index); }
 bool Mesh::RoughnessTextureEnabled(int index) const { return TextureEnabled(m_roughnessTextureEnabled, index); }
 bool Mesh::HeightTextureEnabled(int index) const { return TextureEnabled(m_heightTextureEnabled, index); }
-void Mesh::SetColorTextureEnabled(int index, bool enabled) { SetTextureEnabled(m_colorTextureEnabled, index, enabled); }
-void Mesh::SetSpecularTextureEnabled(int index, bool enabled) { SetTextureEnabled(m_specularTextureEnabled, index, enabled); }
-void Mesh::SetNormalTextureEnabled(int index, bool enabled) { SetTextureEnabled(m_normalTextureEnabled, index, enabled); }
-void Mesh::SetRoughnessTextureEnabled(int index, bool enabled) { SetTextureEnabled(m_roughnessTextureEnabled, index, enabled); }
-void Mesh::SetHeightTextureEnabled(int index, bool enabled) { SetTextureEnabled(m_heightTextureEnabled, index, enabled); }
+void Mesh::SetColorTextureEnabled(int index, bool enabled) { m_staticDrawBatchesDirty |= SetTextureEnabled(m_colorTextureEnabled, index, enabled); }
+void Mesh::SetSpecularTextureEnabled(int index, bool enabled) { m_staticDrawBatchesDirty |= SetTextureEnabled(m_specularTextureEnabled, index, enabled); }
+void Mesh::SetNormalTextureEnabled(int index, bool enabled) { m_staticDrawBatchesDirty |= SetTextureEnabled(m_normalTextureEnabled, index, enabled); }
+void Mesh::SetRoughnessTextureEnabled(int index, bool enabled) { m_staticDrawBatchesDirty |= SetTextureEnabled(m_roughnessTextureEnabled, index, enabled); }
+void Mesh::SetHeightTextureEnabled(int index, bool enabled) { m_staticDrawBatchesDirty |= SetTextureEnabled(m_heightTextureEnabled, index, enabled); }
 
 uint32_t Mesh::FacesOffset(int index) const
 {
@@ -675,7 +711,10 @@ const glm::vec3& Mesh::SubMeshMaxBounds(int index) const
 void Mesh::SetAmbientColor(int index, glm::vec3 color)
 {
 	if (index >= 0 && index < static_cast<int>(m_materials.size()))
+	{
+		m_staticDrawBatchesDirty |= m_materials[index].ambientColor != color;
 		m_materials[index].ambientColor = color;
+	}
 }
 
 bool Mesh::Skinned() const
@@ -785,11 +824,162 @@ void Mesh::SetBuffers(std::vector<Vertex3D> vertices, std::vector<uint32_t> face
 
 	uint32_t ebo;
 	glGenBuffers(1, &ebo);
+	if (m_vao.size() == 1)
+		m_indexBuffer = ebo;
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
 	glBufferData(GL_ELEMENT_ARRAY_BUFFER, faces.size() * sizeof(uint32_t), faces.data(), GL_STATIC_DRAW);
 
 	glBindVertexArray(0);
 	m_facesSize.push_back(static_cast<int>(faces.size()));
+	m_staticDrawBatchesDirty = true;
+}
+
+const std::vector<Mesh::StaticDrawBatch>& Mesh::StaticDrawBatches()
+{
+	if (m_staticDrawBatchesDirty)
+		BuildStaticDrawBatches();
+	return m_staticDrawBatches;
+}
+
+void Mesh::BuildStaticDrawBatches()
+{
+	m_staticDrawBatchesDirty = false;
+	m_staticDrawBatches.clear();
+	const int submeshCount = NumBuffers();
+	if (m_skinned || m_indexBuffer == 0 || submeshCount < 2 ||
+		m_subMeshMinBounds.size() < static_cast<std::size_t>(submeshCount) ||
+		m_subMeshMaxBounds.size() < static_cast<std::size_t>(submeshCount) ||
+		m_faces.size() > std::numeric_limits<GLint>::max() / (2 * sizeof(uint32_t)))
+		return;
+
+	constexpr int cellsPerAxis = 4;
+	const glm::vec3 extent = glm::max(m_maxBounds - m_minBounds, glm::vec3(1e-4f));
+	using TextureIds = std::array<uint32_t, 5>;
+	using MaterialValues = std::array<float, 15>;
+	using BatchKey = std::tuple<int, int, int, TextureIds, MaterialValues, bool>;
+	std::map<BatchKey, std::size_t> groups;
+	std::vector<StaticDrawBatch> batches;
+	batches.reserve(static_cast<std::size_t>(submeshCount));
+	for (int index = 0; index < submeshCount; ++index)
+	{
+		const uint32_t firstIndex = FacesOffset(index);
+		const uint32_t indexCount = FacesSize(index);
+		if (firstIndex > m_faces.size() || indexCount > m_faces.size() - firstIndex)
+			return;
+
+		const glm::vec3& min = SubMeshMinBounds(index);
+		const glm::vec3& max = SubMeshMaxBounds(index);
+		const SubMeshMaterial& mat = GetMaterial(index);
+		const auto texture = [index](const std::vector<uint32_t>& textures, bool enabled)
+		{
+			return enabled && index < static_cast<int>(textures.size()) ? textures[index] : 0u;
+		};
+		const TextureIds ids{
+			texture(m_textureColor, ColorTextureEnabled(index)),
+			texture(m_textureSpecular, SpecularTextureEnabled(index)),
+			texture(m_textureNormal, NormalTextureEnabled(index)),
+			texture(m_textureRoughness, RoughnessTextureEnabled(index)),
+			texture(m_textureHeight, HeightTextureEnabled(index))
+		};
+		if (mat.baseColor.a != 1.0f || (ids[0] != 0 && !m_opaqueTextures.contains(ids[0])))
+		{
+			// A blended surface is a draw-order barrier, even if it is later culled.
+			groups.clear();
+			batches.push_back({{index}, min, max, firstIndex});
+			continue;
+		}
+
+		const glm::vec3 relativeCenter = ((min + max) * 0.5f - m_minBounds) / extent;
+		const MaterialValues values{
+			mat.baseColor.r, mat.baseColor.g, mat.baseColor.b, mat.baseColor.a,
+			mat.phong.x, mat.phong.y, mat.phong.z, mat.phong.w,
+			mat.ambientColor.r, mat.ambientColor.g, mat.ambientColor.b,
+			mat.emissiveColor.r, mat.emissiveColor.g, mat.emissiveColor.b, mat.emissiveBlendFactor
+		};
+		if (!std::isfinite(relativeCenter.x) || !std::isfinite(relativeCenter.y) ||
+			!std::isfinite(relativeCenter.z) || glm::any(glm::greaterThan(min, max)) ||
+			!std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); }))
+		{
+			batches.push_back({{index}, min, max, firstIndex});
+			continue;
+		}
+
+		const glm::ivec3 cell = glm::ivec3(glm::floor(
+			glm::clamp(relativeCenter, glm::vec3(0.0f), glm::vec3(0.999999f)) * static_cast<float>(cellsPerAxis)));
+		const BatchKey key{cell.x, cell.y, cell.z, ids, values, mat.emissiveEnabled};
+		const auto [entry, inserted] = groups.try_emplace(key, batches.size());
+		if (inserted)
+		{
+			batches.push_back({{index}, min, max, firstIndex});
+		}
+		else
+		{
+			StaticDrawBatch& batch = batches[entry->second];
+			batch.submeshes.push_back(index);
+			batch.minBounds = glm::min(batch.minBounds, min);
+			batch.maxBounds = glm::max(batch.maxBounds, max);
+		}
+	}
+
+	if (batches.size() == static_cast<std::size_t>(submeshCount))
+		return;
+
+	// Keep the original index ranges first for shadows and individual submesh
+	// draws. Appended ranges contain each group's triangles in submesh order.
+	std::vector<uint32_t> packedIndices;
+	packedIndices.reserve(m_faces.size() * 2);
+	packedIndices.assign(m_faces.begin(), m_faces.end());
+	for (StaticDrawBatch& batch : batches)
+	{
+		if (batch.submeshes.size() == 1)
+			continue;
+		batch.firstIndex = static_cast<uint32_t>(packedIndices.size());
+		for (int index : batch.submeshes)
+		{
+			const auto first = m_faces.begin() + FacesOffset(index);
+			packedIndices.insert(packedIndices.end(), first, first + FacesSize(index));
+		}
+	}
+
+	uint32_t buffer = 0;
+	glGenBuffers(1, &buffer);
+	if (buffer == 0)
+		return;
+	glBindBuffer(GL_COPY_WRITE_BUFFER, buffer);
+	const GLsizeiptr bytes = static_cast<GLsizeiptr>(packedIndices.size() * sizeof(uint32_t));
+	glBufferData(GL_COPY_WRITE_BUFFER, bytes, packedIndices.data(), GL_STATIC_DRAW);
+	GLint allocatedBytes = 0;
+	glGetBufferParameteriv(GL_COPY_WRITE_BUFFER, GL_BUFFER_SIZE, &allocatedBytes);
+	glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+	if (allocatedBytes != bytes)
+	{
+		glDeleteBuffers(1, &buffer);
+		return;
+	}
+
+	glBindVertexArray(m_vao.front());
+	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffer);
+	glBindVertexArray(0);
+	glDeleteBuffers(1, &m_indexBuffer);
+	m_indexBuffer = buffer;
+	m_staticDrawBatches = std::move(batches);
+	BootLog::WriteProfiler("Static draw batches: model='" + m_sourcePath + "' submeshes=" +
+		std::to_string(submeshCount) + " ranges=" + std::to_string(m_staticDrawBatches.size()));
+}
+
+uint32_t Mesh::UploadMaterialTexture(const StbImage& image)
+{
+	const auto* pixels = image.getData();
+	const uint32_t id = CreateTextureFromPixels(image.getWidth(), image.getHeight(), pixels, true);
+	const std::size_t pixelCount = static_cast<std::size_t>(image.getWidth()) * image.getHeight();
+	for (std::size_t pixel = 0; pixel < pixelCount; ++pixel)
+	{
+		if (pixels[pixel * 4 + 3] != 255)
+			return id;
+	}
+	if (id != 0)
+		m_opaqueTextures.insert(id);
+	return id;
 }
 
 void Mesh::SetTexture(const char* colorFile)
@@ -813,8 +1003,7 @@ bool Mesh::SetColorTextureFile(int index, const std::filesystem::path& texturePa
 		{
 			StbImage image;
 			image.loadFromFile(resolvedPath.string().c_str());
-			const uint32_t texture = CreateTextureFromPixels(
-				image.getWidth(), image.getHeight(), image.getData(), true);
+			const uint32_t texture = UploadMaterialTexture(image);
 			cached = m_colorTextureOverrides.emplace(key, texture).first;
 		}
 		catch (const std::exception& exception)
@@ -824,6 +1013,7 @@ bool Mesh::SetColorTextureFile(int index, const std::filesystem::path& texturePa
 			return false;
 		}
 	}
+	m_staticDrawBatchesDirty |= m_textureColor[index] != cached->second;
 	m_textureColor[index] = cached->second;
 	if (index >= static_cast<int>(m_colorTexturePaths.size()))
 		m_colorTexturePaths.resize(static_cast<std::size_t>(index) + 1);
@@ -849,7 +1039,7 @@ bool Mesh::SetRoughnessTextureFile(int index, const std::filesystem::path& textu
 		{
 			StbImage image;
 			image.loadFromFile(resolvedPath.string().c_str());
-			const uint32_t texture = CreateTextureFromPixels(image.getWidth(), image.getHeight(), image.getData(), true);
+			const uint32_t texture = UploadMaterialTexture(image);
 			cached = m_roughnessTextureOverrides.emplace(key, texture).first;
 		}
 		catch (const std::exception& exception)
@@ -859,6 +1049,7 @@ bool Mesh::SetRoughnessTextureFile(int index, const std::filesystem::path& textu
 			return false;
 		}
 	}
+	m_staticDrawBatchesDirty |= m_textureRoughness[index] != cached->second;
 	m_textureRoughness[index] = cached->second;
 	SetRoughnessTextureEnabled(index, true);
 	if (index >= static_cast<int>(m_roughnessTextureOverridePaths.size()))
@@ -917,7 +1108,7 @@ void Mesh::LoadTextureFile(TextureSlot slot, const std::filesystem::path& textur
 	{
 		StbImage image;
 		image.loadFromFile(texturePath.string().c_str());
-		TexturesForSlot(slot).push_back(CreateTextureFromPixels(image.getWidth(), image.getHeight(), image.getData(), true));
+		TexturesForSlot(slot).push_back(UploadMaterialTexture(image));
 		Root::Current().Debugger().LogTagged(
 			"MaterialTexture",
 			std::string("Loaded ") + TextureSlotName(slot) + " map: " + texturePath.string() +
@@ -934,11 +1125,23 @@ void Mesh::LoadTextureFile(TextureSlot slot, const std::filesystem::path& textur
 	}
 }
 
-void Mesh::LoadTextureMemory(TextureSlot slot, aiTexture* texture)
+void Mesh::LoadTextureMemory(TextureSlot slot, const aiTexture* texture, const char* reference)
 {
+	const auto cached = m_embeddedTextures.find(texture);
+	if (cached != m_embeddedTextures.end())
+	{
+		TexturesForSlot(slot).push_back(cached->second);
+		return;
+	}
+
 	StbImage image;
 	image.loadFromMemory(texture);
-	TexturesForSlot(slot).push_back(CreateTextureFromPixels(image.getWidth(), image.getHeight(), image.getData(), true));
+	auto inserted = m_embeddedTextures.emplace(texture, 0).first;
+	inserted->second = UploadMaterialTexture(image);
+	TexturesForSlot(slot).push_back(inserted->second);
+	Root::Current().Debugger().LogTagged("MaterialTexture",
+		std::string("Uploaded embedded ") + TextureSlotName(slot) + " map: " + reference +
+		" (" + std::to_string(image.getWidth()) + "x" + std::to_string(image.getHeight()) + ")");
 }
 
 Mesh::TextureSlot Mesh::SlotForTextureType(aiTextureType textureType) const
@@ -1091,6 +1294,7 @@ void Mesh::LoadTexture(aiMaterial* mat, aiTextureType textureType)
 
 void Mesh::LoadTexture(aiMaterial* mat, aiTextureType textureType, TextureSlot slot)
 {
+	m_staticDrawBatchesDirty = true;
 	aiString texturePath;
 	const aiReturn result = GetMaterialTexturePath(mat, textureType, texturePath);
 
@@ -1105,10 +1309,7 @@ void Mesh::LoadTexture(aiMaterial* mat, aiTextureType textureType, TextureSlot s
 	const aiTexture* embeddedTexture = m_scene ? m_scene->GetEmbeddedTexture(texturePath.C_Str()) : nullptr;
 	if (embeddedTexture && embeddedTexture->pcData && embeddedTexture->mHeight == 0)
 	{
-		LoadTextureMemory(slot, const_cast<aiTexture*>(embeddedTexture));
-		Root::Current().Debugger().LogTagged(
-			"MaterialTexture",
-			std::string("Loaded embedded ") + TextureSlotName(slot) + " map: " + texturePath.C_Str());
+		LoadTextureMemory(slot, embeddedTexture, texturePath.C_Str());
 		return;
 	}
 

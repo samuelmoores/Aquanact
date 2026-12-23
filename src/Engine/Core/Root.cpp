@@ -23,6 +23,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <string_view>
 #include <thread>
 
 #ifdef __EMSCRIPTEN__
@@ -207,6 +208,18 @@ void Root::startUp(int argc, char** argv)
 		m_frontEndManager->RuntimeGUI().SetUIMode(GameGUIManager::UIMode::MainMenu);
 	}
 
+#ifndef __EMSCRIPTEN__
+	for (int index = 1; index < argc; ++index)
+	{
+		if (std::string_view(argv[index]) == "--render-capture")
+		{
+			m_renderManager->StartRenderCapture();
+			if (!m_renderManager->RenderCaptureError().empty())
+				m_debug->LogMessage(m_renderManager->RenderCaptureError());
+			break;
+		}
+	}
+#endif
 	m_started = true;
 }
 
@@ -329,6 +342,10 @@ void Root::RunFrame()
 		}
 
 		// Frame pacing is independent from optional profiler sampling.
+		const bool capturing = m_renderManager->IsRenderCaptureActive();
+		const double beforePacingMs = capturing
+			? std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frameStart).count()
+			: 0.0;
 		if (reportBootProgress)
 			BootLog::SetStage(m_firstFrame ? "first frame pacing" : "startup frame pacing");
 		if (m_frameCapEnabled && m_targetFrameRate > 0.0)
@@ -343,6 +360,9 @@ void Root::RunFrame()
 			}
 		}
 		m_profiler->EndFrame();
+		if (capturing)
+			m_renderManager->RecordRenderCaptureFrame(m_profiler->FrameMs(), beforePacingMs,
+				m_frameCapEnabled ? m_targetFrameRate : 0.0);
 		if (reportBootProgress)
 		{
 			BootLog::SetStage(m_firstFrame ? "first frame complete" : "startup frame complete");

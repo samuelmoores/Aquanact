@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 class Camera;
@@ -20,10 +21,16 @@ enum class GraphicsBackend
 
 class GraphicsDevice {
 public:
+	struct GpuSceneTiming {
+		std::uint64_t frame;
+		double milliseconds;
+	};
+
 	struct FrameStats {
 		static constexpr std::size_t MaxPointLights = 8;
 		static constexpr std::size_t MaxSpotLights = 8;
 		std::size_t mainDrawCalls = 0;
+		std::size_t mainDrawCallsSavedByBatching = 0;
 		std::size_t shadowDrawCalls = 0;
 		std::size_t directionalShadowDrawCalls = 0;
 		std::array<std::size_t, MaxPointLights> pointShadowDrawCalls{};
@@ -47,6 +54,9 @@ public:
 	virtual void BeginFrame() = 0;
 	virtual void Clear(float r, float g, float b, float a) = 0;
 	virtual void EndFrame() = 0;
+	virtual void BeginSceneGpuTiming(std::uint64_t frame) = 0;
+	virtual void EndSceneGpuTiming() = 0;
+	virtual std::optional<GpuSceneTiming> PollSceneGpuTiming() = 0;
 	virtual bool SetSplashTexture(const std::string& path) = 0;
 	virtual void RenderShadowMaps(const RenderCommand* commands, std::size_t commandCount,
 		const LightingManager& lightingManager) = 0;

@@ -16,7 +16,7 @@ public:
     StbImage();
 
     void loadFromFile(const std::string& filepath);
-    void loadFromMemory(aiTexture* embeddedTexture);
+    void loadFromMemory(const aiTexture* embeddedTexture);
 
     int getWidth() const;
     int getHeight() const;

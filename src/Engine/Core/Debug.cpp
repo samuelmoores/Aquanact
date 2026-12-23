@@ -846,6 +846,22 @@ void Debug::DrawRenderStatsWindow()
 	const std::uint64_t totalTriangles = graphics.mainTriangles + graphics.shadowTriangles;
 	const double frameMs = Root::Current().Profiler().FrameMs();
 	ImGui::Begin("Render Stats", &m_showStatsWindow, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus);
+#ifndef __EMSCRIPTEN__
+	if (render.IsRenderCaptureActive())
+	{
+		if (ImGui::Button("Stop Capture"))
+			render.StopRenderCapture();
+	}
+	else if (ImGui::Button("Start Capture"))
+	{
+		render.StartRenderCapture();
+	}
+	if (!render.RenderCapturePath().empty())
+		ImGui::TextWrapped("%s", render.RenderCapturePath().c_str());
+	if (!render.RenderCaptureError().empty())
+		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.2f, 1.0f), "%s", render.RenderCaptureError().c_str());
+	ImGui::Separator();
+#endif
 	ImGui::Text("FPS: %.1f", Root::Current().Profiler().SmoothedFps());
 	ImGui::Text("Frame time: %.3f ms", frameMs);
 	constexpr double frameBudgetMs = 16.67;
@@ -864,6 +880,7 @@ void Debug::DrawRenderStatsWindow()
 		"Main draw calls saved: %zu", render.LastFrameDrawCallsSaved());
 	ImGui::Separator();
 	ImGui::Text("Camera draw calls actually issued: %zu", graphics.mainDrawCalls);
+	ImGui::Text("Draw calls saved by static batching: %zu", graphics.mainDrawCallsSavedByBatching);
 	ImGui::Text("Shadow-map draw calls (camera-independent): %zu", graphics.shadowDrawCalls);
 	ImGui::Text("Total GPU draw calls: %zu", totalDrawCalls);
 	ImGui::Text("Main triangles: %llu", static_cast<unsigned long long>(graphics.mainTriangles));

@@ -1,6 +1,7 @@
 #include "Engine/Core/RenderManager.h"
 #include "Engine/Core/FrontEndManager.h"
 #include "Engine/Core/Root.h"
+#include "Engine/Core/FileSystem.h"
 #include "Engine/Core/GameplayManager.h"
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/EngineCamera.h"
@@ -25,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <locale>
 #include <filesystem>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -231,6 +233,7 @@ RenderManager::~RenderManager()
 
 void RenderManager::shutDown()
 {
+	StopRenderCapture();
 	//-----Reverse order from startUp------
 
 	//Lighting
@@ -914,6 +917,8 @@ void RenderManager::Flush(const Camera& camera, unsigned int /*selectedEntityId*
 
 	const LightingManager& lighting = Lights();
 	m_device->RenderShadowMaps(m_commands, m_commandCount, lighting);
+	if (m_captureFramePending)
+		m_device->BeginSceneGpuTiming(m_captureFrameNumber);
 
 	const Frustum frustum = Frustum::FromViewProjection(
 		camera.GetProjectionMatrix() * camera.GetViewMatrix());
@@ -991,10 +996,98 @@ void RenderManager::Flush(const Camera& camera, unsigned int /*selectedEntityId*
 	m_lastFrameDrawCallsSaved += culledParticleEmitters;
 	m_lastFrameCommandCount += m_particleCommands.size();
 	m_device->DrawParticles(m_particleCommands.data(), m_particleCommands.size(), camera, lighting);
+	if (m_captureFramePending)
+		m_device->EndSceneGpuTiming();
 
 	m_commandCount = 0;
 	const auto flushEnd = std::chrono::high_resolution_clock::now();
 	m_lastFrameFlushTime = flushEnd - flushStart;
+}
+
+void RenderManager::StartRenderCapture()
+{
+	if (IsRenderCaptureActive())
+		return;
+
+	m_captureError.clear();
+	m_capturePath.clear();
+	const auto directory = Root::Current().FileSystemRef().ExecutableDirectory() / "logs";
+	std::error_code error;
+	std::filesystem::create_directories(directory, error);
+	if (error)
+	{
+		m_captureError = "Could not create the render capture directory: " + error.message();
+		return;
+	}
+	const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+		std::chrono::system_clock::now().time_since_epoch()).count();
+	const auto path = directory / ("render-capture-" + std::to_string(timestamp) + ".csv");
+	m_capturePath = path.string();
+	m_renderCapture.clear();
+	m_renderCapture.open(path);
+	if (!m_renderCapture)
+	{
+		m_captureError = "Could not open the render capture file.";
+		return;
+	}
+	m_renderCapture.imbue(std::locale::classic());
+	m_renderCapture << std::fixed << std::setprecision(4)
+		<< "frame,elapsed_ms,scene,build,camera_x,camera_y,camera_z,facing_x,facing_y,facing_z,width,height,"
+		<< "frame_ms,before_pacing_ms,cap_fps,build_cpu_ms,flush_cpu_ms,visibility_cpu_ms,shadow_cpu_ms,"
+		<< "frontend_cpu_ms,present_cpu_ms,candidate_buffers,frustum_culled,main_draws,main_triangles,"
+		<< "shadow_draws,shadow_triangles,batch_draws_saved,gpu_sample_frame,gpu_main_ms\n";
+	m_captureStart = std::chrono::steady_clock::now();
+	m_captureFirstFrame = m_captureFrameNumber + 1;
+}
+
+void RenderManager::StopRenderCapture()
+{
+	m_captureFramePending = false;
+	if (m_renderCapture.is_open())
+	{
+		m_renderCapture.close();
+		if (!m_renderCapture)
+			m_captureError = "Could not finish writing the render capture.";
+	}
+}
+
+void RenderManager::RecordRenderCaptureFrame(double frameMs, double beforePacingMs, double frameCapFps)
+{
+	if (!m_captureFramePending || !IsRenderCaptureActive())
+		return;
+
+	m_captureFramePending = false;
+	const CaptureFrame& frame = m_captureFrame;
+	const auto& graphics = frame.graphics;
+#ifdef NDEBUG
+	constexpr const char* build = "optimized";
+#else
+	constexpr const char* build = "debug";
+#endif
+	m_renderCapture << m_captureFrameNumber << ',' << frame.elapsedMs << ','
+		<< std::quoted(frame.scene, '"', '"') << ',' << build << ','
+		<< frame.cameraPosition.x << ',' << frame.cameraPosition.y << ',' << frame.cameraPosition.z << ','
+		<< frame.cameraFacing.x << ',' << frame.cameraFacing.y << ',' << frame.cameraFacing.z << ','
+		<< frame.width << ',' << frame.height << ',' << frameMs << ',' << beforePacingMs << ','
+		<< frameCapFps << ',' << LastFrameBuildMs() << ',' << LastFrameFlushMs() << ','
+		<< graphics.mainVisibilityTestMs << ',' << graphics.shadowPassMs << ','
+		<< frame.frontendMs << ',' << frame.presentMs << ','
+		<< m_lastFrameCommandCount << ',' << m_lastFrameFrustumCulledObjects << ','
+		<< graphics.mainDrawCalls << ',' << graphics.mainTriangles << ','
+		<< graphics.shadowDrawCalls << ',' << graphics.shadowTriangles << ','
+		<< graphics.mainDrawCallsSavedByBatching << ',';
+	// GPU results typically become available several frames after submission.
+	// The sample frame column identifies the CPU row they belong to.
+	const auto gpu = m_device->PollSceneGpuTiming();
+	if (gpu && gpu->frame >= m_captureFirstFrame)
+		m_renderCapture << gpu->frame << ',' << gpu->milliseconds;
+	else
+		m_renderCapture << ',';
+	m_renderCapture << '\n';
+	if ((m_captureFrameNumber - m_captureFirstFrame + 1) % 120 == 0)
+		m_renderCapture.flush();
+	if (!m_renderCapture)
+		StopRenderCapture();
 }
 
 void RenderManager::Loop(FrontEndManager& frontEndManager, FileManager& fileManager, SceneManager& SceneManager, ProjectManager& projectManager, Debug& debug, Input& input, Window& window, EngineState& engineState)
@@ -1047,6 +1140,18 @@ void RenderManager::Loop(FrontEndManager& frontEndManager, FileManager& fileMana
 	const auto buildEnd = std::chrono::high_resolution_clock::now();
 	m_lastFrameBuildTime = buildEnd - buildStart;
 
+	m_captureFramePending = IsRenderCaptureActive();
+	if (m_captureFramePending)
+	{
+		++m_captureFrameNumber;
+		const Scene* scene = SceneManager.ActiveLevel();
+		m_captureFrame.scene = scene ? scene->Name() : "";
+		m_captureFrame.cameraPosition = ActiveCamera().GetPosition();
+		m_captureFrame.cameraFacing = ActiveCamera().GetFacing();
+		window.GetFramebufferSize(m_captureFrame.width, m_captureFrame.height);
+		m_captureFrame.elapsedMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - m_captureStart).count();
+	}
 	{
 		FrameProfiler::Scope scope(Root::Current().Profiler(), "Flush");
 	unsigned int selectedEntityId = 0;
@@ -1054,15 +1159,31 @@ void RenderManager::Loop(FrontEndManager& frontEndManager, FileManager& fileMana
 		selectedEntityId = frontEndManager.SelectedEditorEntityId();
 		Flush(ActiveCamera(), selectedEntityId);
 	}
+	std::chrono::steady_clock::time_point frontendStart;
+	if (m_captureFramePending)
+	{
+		m_captureFrame.graphics = m_device->Stats();
+		frontendStart = std::chrono::steady_clock::now();
+	}
 	{
 		FrameProfiler::Scope scope(Root::Current().Profiler(), "Frontend");
 		DrawFrame(frontEndManager, fileManager, SceneManager, projectManager, debug, input, engineState);
 	}
 
+	std::chrono::steady_clock::time_point presentStart;
+	if (m_captureFramePending)
+	{
+		presentStart = std::chrono::steady_clock::now();
+		m_captureFrame.frontendMs = std::chrono::duration<double, std::milli>(
+			presentStart - frontendStart).count();
+	}
 	{
 		FrameProfiler::Scope scope(Root::Current().Profiler(), "Present");
 		PresentFrame(window);
 	}
+	if (m_captureFramePending)
+		m_captureFrame.presentMs = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - presentStart).count();
 }
 
 std::size_t RenderManager::LastFrameCommandCount() const

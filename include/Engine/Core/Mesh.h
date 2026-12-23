@@ -4,6 +4,7 @@
 #include <vector>
 #include <memory>
 #include <filesystem>
+#include <unordered_set>
 #include "Engine/Core/StbImage.h"
 #include "Engine/Core/ShaderProgram.h"
 #include <assimp/Importer.hpp>
@@ -42,14 +43,23 @@ struct SubMeshMaterial {
 
 class Mesh {
 	public:
+		struct StaticDrawBatch {
+			std::vector<int> submeshes;
+			glm::vec3 minBounds{0.0f};
+			glm::vec3 maxBounds{0.0f};
+			uint32_t firstIndex = 0;
+		};
+
 		Mesh();
 		Mesh(std::vector<Vertex3D> vertices, std::vector<uint32_t> faces);
 		Mesh(ImportedModel&& importedModel);
+		~Mesh();
 
 		//open gl
 		void Bind(int index = 0);
 		void UnBind();
 		uint32_t FacesSize(int index) const;
+		const std::vector<StaticDrawBatch>& StaticDrawBatches();
 
 		//bounding box
 		void updateAABB(glm::vec3 position, glm::vec3 scale);
@@ -135,10 +145,12 @@ class Mesh {
 		};
 
 		void AdoptImportedModel(ImportedModel&& importedModel);
+		void BuildStaticDrawBatches();
+		uint32_t UploadMaterialTexture(const StbImage& image);
 		void LoadMaterialTextures(aiMaterial* mat, int subMeshIndex);
 		void LoadTexture(aiMaterial* mat, aiTextureType textureType, TextureSlot slot);
 		void LoadTextureFile(TextureSlot slot, const std::filesystem::path& texturePath);
-		void LoadTextureMemory(TextureSlot slot, aiTexture* texture);
+		void LoadTextureMemory(TextureSlot slot, const aiTexture* texture, const char* reference);
 		TextureSlot SlotForTextureType(aiTextureType textureType) const;
 		const char* TextureSlotName(TextureSlot slot) const;
 		bool IsFbxSource() const;
@@ -147,7 +159,13 @@ class Mesh {
 		std::vector<Vertex3D> m_vertices;
 		std::vector<uint32_t> m_faces;
 		std::vector<uint32_t> m_vao;
+		uint32_t m_indexBuffer = 0;
+		std::vector<StaticDrawBatch> m_staticDrawBatches;
+		bool m_staticDrawBatchesDirty = true;
+		std::unordered_set<uint32_t> m_opaqueTextures;
 		std::vector<uint32_t> m_textureColor;
+		// The imported scene owns the texture keys. Material slots borrow the GL IDs.
+		std::map<const aiTexture*, uint32_t> m_embeddedTextures;
 		std::map<std::string, uint32_t> m_colorTextureOverrides;
 		std::map<std::string, uint32_t> m_roughnessTextureOverrides;
 		std::vector<std::string> m_colorTexturePaths;

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 class Window;
 class LightingManager;
@@ -29,6 +30,9 @@ public:
 	void BeginFrame() override;
 	void Clear(float r, float g, float b, float a) override;
 	void EndFrame() override;
+	void BeginSceneGpuTiming(std::uint64_t frame) override;
+	void EndSceneGpuTiming() override;
+	std::optional<GpuSceneTiming> PollSceneGpuTiming() override;
 	// Called immediately before GUI submission so overlays do not inherit scene GL state.
 	bool SetSplashTexture(const std::string& path) override;
 	void RenderShadowMaps(const RenderCommand* commands, std::size_t commandCount,
@@ -81,6 +85,20 @@ private:
 	int32_t m_particleSplashBrightnessUniform = -1;
 	int32_t m_particleSplashOpacityUniform = -1;
 	uint32_t m_particleSplashTexture = 0;
+	struct SceneQuery {
+		uint32_t id = 0;
+		std::uint64_t frame = 0;
+	};
+	std::array<SceneQuery, 8> m_sceneQueries{};
+	std::size_t m_sceneQueryRead = 0;
+	std::size_t m_sceneQueriesPending = 0;
+	bool m_sceneQueryActive = false;
+	struct MeshDrawRange {
+		int materialIndex;
+		uint32_t firstIndex;
+		uint32_t indexCount;
+	};
+	std::vector<MeshDrawRange> m_visibleMeshDraws;
 	GraphicsDevice::FrameStats m_frameStats;
 };
 

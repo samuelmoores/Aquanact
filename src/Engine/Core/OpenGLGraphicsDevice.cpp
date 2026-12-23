@@ -468,6 +468,15 @@ void OpenGLGraphicsDevice::ReleaseShadowMap()
 
 void OpenGLGraphicsDevice::shutDown()
 {
+	for (SceneQuery& query : m_sceneQueries)
+	{
+		if (query.id != 0)
+			glDeleteQueries(1, &query.id);
+		query = {};
+	}
+	m_sceneQueryRead = 0;
+	m_sceneQueriesPending = 0;
+	m_sceneQueryActive = false;
 	ReleaseShadowMap();
 	if (m_platform)
 	{
@@ -511,6 +520,58 @@ void OpenGLGraphicsDevice::EndFrame()
 	{
 		m_platform->SwapBuffers();
 	}
+}
+
+void OpenGLGraphicsDevice::BeginSceneGpuTiming(std::uint64_t frame)
+{
+#ifndef __EMSCRIPTEN__
+	if (!GLAD_GL_VERSION_3_3 || !glGetQueryObjectui64v ||
+		m_sceneQueriesPending == m_sceneQueries.size() || m_sceneQueryActive)
+		return;
+
+	SceneQuery& query = m_sceneQueries[(m_sceneQueryRead + m_sceneQueriesPending) % m_sceneQueries.size()];
+	if (query.id == 0)
+		glGenQueries(1, &query.id);
+	if (query.id == 0)
+		return;
+	query.frame = frame;
+	glBeginQuery(GL_TIME_ELAPSED, query.id);
+	m_sceneQueryActive = true;
+#else
+	(void)frame;
+#endif
+}
+
+void OpenGLGraphicsDevice::EndSceneGpuTiming()
+{
+#ifndef __EMSCRIPTEN__
+	if (!m_sceneQueryActive)
+		return;
+	glEndQuery(GL_TIME_ELAPSED);
+	m_sceneQueryActive = false;
+	++m_sceneQueriesPending;
+#endif
+}
+
+std::optional<GraphicsDevice::GpuSceneTiming> OpenGLGraphicsDevice::PollSceneGpuTiming()
+{
+#ifndef __EMSCRIPTEN__
+	if (m_sceneQueriesPending != 0)
+	{
+		const SceneQuery& query = m_sceneQueries[m_sceneQueryRead];
+		GLuint ready = GL_FALSE;
+		glGetQueryObjectuiv(query.id, GL_QUERY_RESULT_AVAILABLE, &ready);
+		if (ready == GL_TRUE)
+		{
+			GLuint64 elapsedNanoseconds = 0;
+			glGetQueryObjectui64v(query.id, GL_QUERY_RESULT, &elapsedNanoseconds);
+			m_sceneQueryRead = (m_sceneQueryRead + 1) % m_sceneQueries.size();
+			--m_sceneQueriesPending;
+			return GpuSceneTiming{ query.frame, static_cast<double>(elapsedNanoseconds) / 1000000.0 };
+		}
+	}
+#endif
+	return std::nullopt;
 }
 
 void OpenGLGraphicsDevice::ConfigureDefaultState()
@@ -875,41 +936,72 @@ void OpenGLGraphicsDevice::DrawInternal(const RenderCommand& command, const Came
 	const LightingManager& lightingManager, const Frustum* frustum,
 	std::size_t* visibleSubMeshes, std::size_t* culledSubMeshes)
 {
-	// Test the complete batch before doing any shader, lighting, or texture work.
-	// This matters for grouped level entities whose aggregate AABB intersects the
-	// frustum even though every individual imported mesh is outside it.
-	if (frustum)
-	{
-		const auto visibilityStart = std::chrono::high_resolution_clock::now();
-		const Frustum localFrustum = Frustum::FromViewProjection(
-			camera.GetProjectionMatrix() * camera.GetViewMatrix() * command.modelMatrix);
-
-		bool anyVisible = false;
-
-		for (int bufferIndex = FirstBuffer(command); bufferIndex < BufferEnd(command); ++bufferIndex)
-		{
-			if (SubMeshVisible(command, bufferIndex, localFrustum))
-			{
-				anyVisible = true;
-				if (visibleSubMeshes) ++(*visibleSubMeshes);
-			}
-			else if (culledSubMeshes)
-			{
-				++(*culledSubMeshes);
-			}
-		}
-		if (!anyVisible)
-		{
-			m_frameStats.mainVisibilityTestMs += std::chrono::duration<double, std::milli>(
-				std::chrono::high_resolution_clock::now() - visibilityStart).count();
-			return;
-		}
-		m_frameStats.mainVisibilityTestMs += std::chrono::duration<double, std::milli>(
-			std::chrono::high_resolution_clock::now() - visibilityStart).count();
-	}
+	const auto visibilityStart = std::chrono::steady_clock::now();
 	const Frustum localFrustum = frustum
 		? Frustum::FromViewProjection(camera.GetProjectionMatrix() * camera.GetViewMatrix() * command.modelMatrix)
 		: Frustum{};
+	m_visibleMeshDraws.clear();
+	const auto appendVisible = [&](int index, uint32_t firstIndex, uint32_t indexCount, bool extendRange)
+	{
+		if (visibleSubMeshes) ++(*visibleSubMeshes);
+		if (extendRange)
+		{
+			m_visibleMeshDraws.back().indexCount += indexCount;
+			++m_frameStats.mainDrawCallsSavedByBatching;
+		}
+		else
+		{
+			m_visibleMeshDraws.push_back({index, firstIndex, indexCount});
+		}
+	};
+	const auto* batches = frustum && !command.isSkinned && command.subMeshIndex < 0
+		? &command.mesh->StaticDrawBatches() : nullptr;
+	if (batches && !batches->empty())
+	{
+		for (const Mesh::StaticDrawBatch& batch : *batches)
+		{
+			if (!localFrustum.IntersectsAabb(batch.minBounds, batch.maxBounds))
+			{
+				if (culledSubMeshes) *culledSubMeshes += batch.submeshes.size();
+				continue;
+			}
+			uint32_t firstIndex = batch.firstIndex;
+			bool extendRange = false;
+			for (int index : batch.submeshes)
+			{
+				const uint32_t count = command.mesh->FacesSize(index);
+				if (SubMeshVisible(command, index, localFrustum))
+				{
+					// Consecutive visible submeshes occupy one packed index range.
+					appendVisible(index, firstIndex, count, extendRange);
+					extendRange = true;
+				}
+				else
+				{
+					if (culledSubMeshes) ++(*culledSubMeshes);
+					extendRange = false;
+				}
+				firstIndex += count;
+			}
+		}
+	}
+	else
+	{
+		const int end = BufferEnd(command);
+		for (int index = FirstBuffer(command); index < end; ++index)
+		{
+			if (!frustum || SubMeshVisible(command, index, localFrustum))
+				appendVisible(index, command.mesh->FacesOffset(index), command.mesh->FacesSize(index), false);
+			else if (culledSubMeshes)
+				++(*culledSubMeshes);
+		}
+	}
+	if (frustum)
+		m_frameStats.mainVisibilityTestMs += std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - visibilityStart).count();
+	if (m_visibleMeshDraws.empty())
+		return;
+
 	const GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
 	GLint previousBlendSourceRgb = GL_ONE;
 	GLint previousBlendDestinationRgb = GL_ZERO;
@@ -981,12 +1073,9 @@ void OpenGLGraphicsDevice::DrawInternal(const RenderCommand& command, const Came
 	glActiveTexture(GL_TEXTURE0 + SpotShadowTextureUnit);
 	glBindTexture(GL_TEXTURE_2D_ARRAY, m_spotShadowDepthTextureArray);
 
-	for (int j = FirstBuffer(command); j < BufferEnd(command); ++j) 
+	for (const MeshDrawRange& range : m_visibleMeshDraws)
 	{
-		if (frustum && !SubMeshVisible(command, j, localFrustum))
-		{
-			continue;
-		}
+		const int j = range.materialIndex;
 		const SubMeshMaterial& mat = command.mesh->GetMaterial(j);
 		command.shader->setUniform("materialBaseColor", mat.baseColor);
 		command.shader->setUniform("material", mat.phong);
@@ -1006,9 +1095,10 @@ void OpenGLGraphicsDevice::DrawInternal(const RenderCommand& command, const Came
 			command.mesh->HasHeightTexture(j) && command.mesh->HeightTextureEnabled(j));
 		command.mesh->Bind(j);
 
-		glDrawElements(GL_TRIANGLES, command.mesh->FacesSize(j), GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<uintptr_t>(command.mesh->FacesOffset(j) * sizeof(uint32_t))));
+		glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(range.indexCount), GL_UNSIGNED_INT,
+			reinterpret_cast<const void*>(static_cast<uintptr_t>(range.firstIndex) * sizeof(uint32_t)));
 		++m_frameStats.mainDrawCalls;
-		m_frameStats.mainTriangles += static_cast<std::uint64_t>(command.mesh->FacesSize(j)) / 3u;
+		m_frameStats.mainTriangles += range.indexCount / 3u;
 		command.mesh->UnBind();
 	}
 

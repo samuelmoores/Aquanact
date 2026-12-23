@@ -334,6 +334,7 @@ namespace {
 						if (saved.roughnessValue >= 0.0f)
 							mesh->SetRoughnessValue(index, saved.roughnessValue);
 					}
+					mesh->StaticDrawBatches();
 				}
 				BootLog::WriteProfiler("Project boot profiler: saved material settings finished for '" + objectLabel + "'");
 				object->SetDefaultPosition(object->Position());

@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <chrono>
+#include <fstream>
 #include <memory>
 #include <string>
 #include "Engine/Core/FrameAllocator.h"
@@ -80,6 +81,12 @@ public:
 	std::size_t FrameAllocatorPeakBytes() const;
 	const GraphicsDevice::FrameStats& LastFrameGraphicsStats() const { return m_device->Stats(); }
 	bool SetSplashTexture(const std::string& path);
+	void StartRenderCapture();
+	void StopRenderCapture();
+	bool IsRenderCaptureActive() const { return m_renderCapture.is_open(); }
+	const std::string& RenderCapturePath() const { return m_capturePath; }
+	const std::string& RenderCaptureError() const { return m_captureError; }
+	void RecordRenderCaptureFrame(double frameMs, double beforePacingMs, double frameCapFps);
 
 private:
 	void ResetFrameState();
@@ -126,6 +133,26 @@ private:
 	std::chrono::duration<double, std::milli> m_lastFrameEditorGuiTime{ 0.0 };
 	std::chrono::duration<double, std::milli> m_lastFrameUiCreatorTime{ 0.0 };
 	std::chrono::duration<double, std::milli> m_lastFrameRuntimeGuiTime{ 0.0 };
+
+	std::ofstream m_renderCapture;
+	std::string m_capturePath;
+	std::string m_captureError;
+	std::uint64_t m_captureFrameNumber = 0;
+	std::uint64_t m_captureFirstFrame = 0;
+	std::chrono::steady_clock::time_point m_captureStart;
+	struct CaptureFrame {
+		std::string scene;
+		glm::vec3 cameraPosition{0.0f};
+		glm::vec3 cameraFacing{0.0f};
+		GraphicsDevice::FrameStats graphics;
+		int width = 0;
+		int height = 0;
+		double elapsedMs = 0.0;
+		double frontendMs = 0.0;
+		double presentMs = 0.0;
+	};
+	CaptureFrame m_captureFrame;
+	bool m_captureFramePending = false;
 };
 
 

@@ -19,10 +19,10 @@ void StbImage::loadFromFile(const std::string& filepath) {
     m_data = std::unique_ptr<unsigned char[]>(data);
 }
 
-void StbImage::loadFromMemory(aiTexture* embeddedTexture)
+void StbImage::loadFromMemory(const aiTexture* embeddedTexture)
 {
     unsigned char* data = stbi_load_from_memory(
-        (unsigned char*)embeddedTexture->pcData,
+        reinterpret_cast<const unsigned char*>(embeddedTexture->pcData),
         embeddedTexture->mWidth,
         &m_width, &m_height, &m_bpp, 4
     );
