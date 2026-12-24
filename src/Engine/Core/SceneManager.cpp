@@ -434,6 +434,90 @@ Scene* SceneManager::CreateCutscene(std::string name)
 	return rawLevel;
 }
 
+bool SceneManager::RenameLevel(const std::string& name, const std::string& newName)
+{
+	Scene* scene = FindLevel(name);
+	if (!scene || IsMainMenuScene(name) || newName.empty() || IsMainMenuScene(newName) || FindLevel(newName))
+		return false;
+	if (newName.find_first_not_of(" ") == std::string::npos ||
+		!std::all_of(newName.begin(), newName.end(), [](unsigned char c)
+			{ return std::isalnum(c) || c == ' ' || c == '-' || c == '_'; }))
+		return false;
+
+	const SceneKind kind = SceneKindFor(name);
+	m_sceneKinds.insert_or_assign(newName, kind);
+	m_sceneKinds.erase(name);
+	if (m_startupLevelName == name)
+		m_startupLevelName = newName;
+	scene->SetName(newName);
+	return true;
+}
+
+bool SceneManager::RemoveLevel(const std::string& name)
+{
+	if (IsMainMenuScene(name))
+		return false;
+	const auto entry = std::find_if(m_levels.begin(), m_levels.end(), [&name](const auto& scene)
+		{ return scene && scene->Name() == name; });
+	if (entry == m_levels.end())
+		return false;
+
+	Scene& removed = **entry;
+	Scene* fallback = FindLevel(m_startupLevelName);
+	if (fallback == &removed || !fallback || IsMainMenuScene(fallback->Name()))
+	{
+		fallback = nullptr;
+		for (const auto& scene : m_levels)
+		{
+			if (!scene || scene.get() == &removed)
+				continue;
+			if (!fallback)
+				fallback = scene.get();
+			if (SceneKindFor(scene->Name()) == SceneKind::Level && !IsMainMenuScene(scene->Name()))
+			{
+				fallback = scene.get();
+				break;
+			}
+		}
+	}
+
+	const bool wasActive = m_activeLevel == &removed;
+	if (Root::HasCurrent())
+	{
+		Root& root = Root::Current();
+		if (wasActive)
+		{
+			root.Render().ClearPathedCameraTarget();
+			root.SetCutscenePreviewCamera(false);
+			root.Render().SetEditorMode();
+		}
+		root.Spawns().DespawnRuntimeInstances(removed);
+	}
+	for (const auto& entity : removed.Objects())
+		m_editorTransformSnapshots.erase(entity.get());
+
+	if (m_startupLevelName == name)
+		m_startupLevelName = fallback ? fallback->Name() : std::string{};
+	if (wasActive)
+	{
+		if (fallback)
+		{
+			SetActiveLevel(fallback->Name());
+			PhysicsWorld::Instance().RegisterScene(*fallback);
+		}
+		else
+		{
+			PhysicsWorld::Instance().Clear();
+			m_activeLevel = nullptr;
+			if (Root::HasCurrent())
+				Root::Current().FrontEnd().EditorGUI().CameraPath().Clear();
+		}
+	}
+	m_sceneKinds.erase(removed.Name());
+	m_levels.erase(entry);
+	return true;
+}
+
 Scene* SceneManager::FindLevel(const std::string& name) const
 {
 	for (const std::unique_ptr<Scene>& level : m_levels)

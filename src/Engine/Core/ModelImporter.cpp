@@ -226,6 +226,8 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 		}
 		const int numVertices = static_cast<int>(mesh->mNumVertices);
 		const int numBones = static_cast<int>(mesh->mNumBones);
+		if (Root::HasCurrent())
+			Root::Current().Debugger().LogProjectSubmeshLoad(path, meshName, model.subMeshNames.size());
 		BootLog::WriteProfiler("Model import: processing mesh model='" + path
 			+ "' mesh='" + meshName + "' index=" + std::to_string(i)
 			+ " vertices=" + std::to_string(numVertices)

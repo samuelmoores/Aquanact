@@ -277,7 +277,7 @@ namespace {
 
 		const auto& vertices = mesh->Vertices();
 		const auto& faces = mesh->Faces();
-		const glm::mat4 model = const_cast<Entity&>(object).BuildModelMatrix();
+		const glm::mat4 model = object.BuildColliderModelMatrix(submeshIndex, const_cast<Entity&>(object).BuildModelMatrix());
 		const std::size_t firstFace = submeshIndex < 0 ? 0
 			: std::min<std::size_t>(mesh->FacesOffset(submeshIndex), faces.size());
 		const std::size_t lastFace = submeshIndex < 0 ? faces.size()
@@ -815,7 +815,7 @@ void Debug::draw(const Camera& camera, const EngineGUI& gui)
 
 	DrawHitboxVolumes(camera, !suppressDebugSpheres);
 
-	DrawEntityColliderVolumes(camera, !suppressDebugSpheres);
+	DrawEntityColliderVolumes(camera, !suppressDebugSpheres, &gui);
 
 	if (m_showLogWindow)
 	{
@@ -1601,7 +1601,7 @@ void Debug::DrawPhysicsBoundingVolumes(const Camera& camera)
 
 }
 
-void Debug::DrawEntityColliderVolumes(const Camera& camera, bool drawRoundedVolumes)
+void Debug::DrawEntityColliderVolumes(const Camera& camera, bool drawRoundedVolumes, const EngineGUI* editor)
 {
 	const std::vector<PhysicsCollider>& colliders = PhysicsWorld::Instance().Colliders();
 	while (m_entityBoundingBoxes.size() < colliders.size())
@@ -1614,21 +1614,47 @@ void Debug::DrawEntityColliderVolumes(const Camera& camera, bool drawRoundedVolu
 
 	const glm::mat4 projection = camera.GetProjectionMatrix();
 	const glm::mat4 view = camera.GetViewMatrix();
+	struct ModelVolume
+	{
+		Line* line;
+		glm::vec3 min;
+		glm::vec3 max;
+	};
+	std::unordered_map<const Entity*, ModelVolume> modelVolumes;
 	for (std::size_t handle = 0; handle < colliders.size(); ++handle)
 	{
 		const PhysicsCollider& collider = colliders[handle];
 		Entity* object = collider.owner;
 		if (!collider.enabled || collider.isHitbox || !object ||
-			(collider.submeshIndex < 0 && !collider.isBaseMeshCollider)
-			|| !object->ShowPhysicsBoundingBox())
+			(collider.submeshIndex < 0 && !collider.isBaseMeshCollider))
 		{
 			continue;
 		}
+		Line* volume = m_entityBoundingBoxes[handle];
+		bool drawModelCollider = object->ShowPhysicsBoundingBox();
+		const Entity* child = object->FindSubmeshChild(collider.submeshIndex);
+		const bool drawSubmesh = child && child->ShowPhysicsBoundingBox();
+		if (editor && drawModelCollider && !collider.isBaseMeshCollider)
+		{
+			const Mesh* mesh = object->GetMesh();
+			if (mesh && mesh->NumBuffers() > 1)
+			{
+				const auto [entry, inserted] = modelVolumes.try_emplace(object,
+					ModelVolume{volume, collider.minBounds, collider.maxBounds});
+				if (!inserted)
+				{
+					entry->second.min = glm::min(entry->second.min, collider.minBounds);
+					entry->second.max = glm::max(entry->second.max, collider.maxBounds);
+				}
+				drawModelCollider = false;
+			}
+		}
+		if (!drawModelCollider && !drawSubmesh)
+			continue;
 		if (!drawRoundedVolumes && (collider.shape == PhysicsColliderShape::Sphere
 			|| collider.shape == PhysicsColliderShape::Capsule))
 			continue;
 
-		Line* volume = m_entityBoundingBoxes[handle];
 		const glm::vec3 color = SubmeshColliderDebugColor(collider.submeshIndex);
 		glm::mat4 model(1.0f);
 		if (collider.shape == PhysicsColliderShape::Capsule)
@@ -1664,6 +1690,13 @@ void Debug::DrawEntityColliderVolumes(const Camera& camera, bool drawRoundedVolu
 
 		volume->UpdateProjection(projection);
 		volume->draw(view, model);
+	}
+	for (const auto& entry : modelVolumes)
+	{
+		const ModelVolume& volume = entry.second;
+		volume.line->SetBounds(volume.min, volume.max, SubmeshColliderDebugColor(-1));
+		volume.line->UpdateProjection(projection);
+		volume.line->draw(view);
 	}
 }
 
@@ -2246,6 +2279,7 @@ void Debug::BeginProjectLoadLog(const std::filesystem::path& projectPath)
 {
 	BootLog::ClearProfilerLines();
 	m_projectLoadStatus.clear();
+	m_projectLoadInProgress = true;
 #ifndef AQUANACT_GAME
 	try
 	{
@@ -2280,9 +2314,24 @@ void Debug::LogProjectLoadStatus(const std::string& status)
 	}
 }
 
+void Debug::LogProjectSubmeshLoad(const std::string& modelPath, const std::string& submeshName,
+	std::size_t submeshIndex, bool loadingTextures)
+{
+	if (!m_projectLoadInProgress)
+		return;
+
+	const char* action = loadingTextures ? "Loading textures for submesh " : "Loading submesh ";
+	LogProjectLoadStatus(action + std::to_string(submeshIndex + 1) + ": " +
+		(submeshName.empty() ? "<unnamed>" : submeshName) +
+		" (" + std::filesystem::path(modelPath).filename().string() + ")");
+}
+
 void Debug::EndProjectLoadLog(bool succeeded)
 {
 	LogProjectLoadStatus(succeeded ? "Project load complete" : "Project load failed");
+	m_projectLoadInProgress = false;
+	if (m_projectLoadLog.is_open())
+		m_projectLoadLog.close();
 }
 
 void Debug::DrawProjectLoadOverlay() const

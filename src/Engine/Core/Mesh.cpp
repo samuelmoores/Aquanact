@@ -144,6 +144,8 @@ Mesh::Mesh(std::vector<Vertex3D> vertices, std::vector<uint32_t> faces)
 	m_maxBounds = glm::vec3(0.5f, 0.5f, 0.5f);
 	m_meshMinBounds = m_minBounds;
 	m_meshMaxBounds = m_maxBounds;
+	m_subMeshMinBounds.push_back(m_minBounds);
+	m_subMeshMaxBounds.push_back(m_maxBounds);
 
 	SetBuffers(m_vertices, m_faces);
 	SetTexture("models/brick_wall_diff.png");
@@ -270,8 +272,10 @@ void Mesh::AdoptImportedModel(ImportedModel&& importedModel)
 			if (sourceIndex >= m_scene->mNumMeshes)
 				continue;
 			aiMaterial* mat = m_scene->mMaterials[m_scene->mMeshes[sourceIndex]->mMaterialIndex];
-			const std::string submeshName = i < m_subMeshNames.size()
+			const std::string submeshName = i < m_subMeshNames.size() && !m_subMeshNames[i].empty()
 				? m_subMeshNames[i] : "<unnamed>";
+			if (Root::HasCurrent())
+				Root::Current().Debugger().LogProjectSubmeshLoad(m_sourcePath, submeshName, i, true);
 			BootLog::WriteProfiler("Model import: loading material textures model='" + m_sourcePath
 				+ "' mesh='" + submeshName + "' index=" + std::to_string(i));
 			const auto textureLoadStart = std::chrono::steady_clock::now();
@@ -410,8 +414,10 @@ bool Mesh::SphereAABBOverlap(const glm::vec3& center, float radius)
 	return glm::length2(center - closest) < radius * radius;
 }
 
-bool Mesh::RayHit(const glm::vec3& ro, const glm::vec3& rd, float& tHit)
+bool Mesh::RayHit(const glm::vec3& ro, const glm::vec3& rd, float& tHit, int submeshIndex) const
 {
+	const glm::vec3& minBounds = submeshIndex < 0 ? m_meshMinBounds : SubMeshMinBounds(submeshIndex);
+	const glm::vec3& maxBounds = submeshIndex < 0 ? m_meshMaxBounds : SubMeshMaxBounds(submeshIndex);
 	const float directionLength = glm::length(rd);
 	if (!std::isfinite(directionLength) || directionLength <= 0.0f)
 		return false;
@@ -426,13 +432,13 @@ bool Mesh::RayHit(const glm::vec3& ro, const glm::vec3& rd, float& tHit)
 	{
 		if (std::abs(rd[axis]) <= parallelThreshold)
 		{
-			if (ro[axis] < m_meshMinBounds[axis] || ro[axis] > m_meshMaxBounds[axis])
+			if (ro[axis] < minBounds[axis] || ro[axis] > maxBounds[axis])
 				return false;
 			continue;
 		}
 
-		float nearDistance = (m_meshMinBounds[axis] - ro[axis]) / rd[axis];
-		float farDistance = (m_meshMaxBounds[axis] - ro[axis]) / rd[axis];
+		float nearDistance = (minBounds[axis] - ro[axis]) / rd[axis];
+		float farDistance = (maxBounds[axis] - ro[axis]) / rd[axis];
 		if (nearDistance > farDistance)
 			std::swap(nearDistance, farDistance);
 		tNear = std::max(tNear, nearDistance);
@@ -450,7 +456,7 @@ bool Mesh::RayHit(const glm::vec3& ro, const glm::vec3& rd, float& tHit)
 bool Mesh::IntersectsTriangles(
 	const glm::vec3& rayOrigin,
 	const glm::vec3& rayDirection,
-	float& tHit) const
+	float& tHit, int submeshIndex) const
 {
 	// Moller-Trumbore intersection in mesh-local space. The caller deliberately
 	// leaves rayDirection unnormalized after applying inverse(model), so the hit
@@ -463,7 +469,10 @@ bool Mesh::IntersectsTriangles(
 
 	bool hit = false;
 	float closest = std::numeric_limits<float>::max();
-	for (std::size_t index = 0; index + 2 < m_faces.size(); index += 3)
+	const std::size_t first = submeshIndex < 0 ? 0 : FacesOffset(submeshIndex);
+	const std::size_t end = submeshIndex < 0 ? m_faces.size() :
+		std::min(first + FacesSize(submeshIndex), m_faces.size());
+	for (std::size_t index = first; index + 2 < end; index += 3)
 	{
 		const uint32_t index0 = m_faces[index];
 		const uint32_t index1 = m_faces[index + 1];

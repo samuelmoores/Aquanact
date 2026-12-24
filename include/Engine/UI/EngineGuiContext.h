@@ -30,6 +30,7 @@ struct EngineGuiSelection
 struct EngineGuiWindowState
 {
 	bool showSceneWindow = true;
+	bool showSceneListWindow = false;
 	bool showLevelColliderWindow = false;
 	bool showEntityWindow = false;
 	bool showFileExplorer = false;

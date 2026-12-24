@@ -10,6 +10,7 @@
 
 #include <iostream>
 #include <algorithm>
+#include <cctype>
 
 Scene::Scene(std::string name)
 	: m_name(std::move(name))
@@ -117,6 +118,33 @@ Entity* Scene::AddObject(std::unique_ptr<Entity> entity)
 	Entity* rawEntity = entity.get();
 	m_entities.push_back(std::move(entity));
 	return rawEntity;
+}
+
+Entity* Scene::EnsureSubmeshComponentEntity(Entity& parent, int submeshIndex)
+{
+	if (Entity* child = parent.FindSubmeshChild(submeshIndex))
+		return child;
+	const Mesh* mesh = parent.GetMesh();
+	if (!mesh || submeshIndex < 0 || submeshIndex >= mesh->NumBuffers())
+		return nullptr;
+
+	std::string name = parent.Name();
+	if (name.size() >= 4)
+	{
+		std::string extension = name.substr(name.size() - 4);
+		std::transform(extension.begin(), extension.end(), extension.begin(),
+			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		if (extension == ".fbx")
+			name.resize(name.size() - 4);
+	}
+	const std::string& sourceName = mesh->SubMeshName(submeshIndex);
+	auto child = std::make_unique<Entity>(name + " / " +
+		(sourceName.empty() ? "Mesh " + std::to_string(submeshIndex + 1) : sourceName), false);
+	const glm::vec3 center = mesh->SubMeshCenter(submeshIndex);
+	child->SetSubmeshComponentOwner(parent.Id(), submeshIndex);
+	child->AttachTo(parent, center);
+	child->SetDefaultPosition(center);
+	return AddObject(std::move(child));
 }
 
 Entity* Scene::FindObjectByName(const std::string& name) const

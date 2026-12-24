@@ -641,6 +641,7 @@ void EngineMenuBar::DrawSceneMenu(
 	{
 		newLevelRequested = true;
 	}
+	EngineGuiWidgets::ToggleMenuItem("Scene List", windowState.showSceneListWindow);
 	ImGui::EndMenu();
 }
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Engine/Core/ColliderDimensions.h"
+
 #include "Engine/Core/Component.h"
 #include "Engine/Core/Mesh.h"
 #include "Engine/Core/ShaderProgram.h"
@@ -47,6 +49,8 @@ struct SubmeshColliderSettings
 	// Untouched submesh settings follow the entity-level shape, including when
 	// legacy project data changes that default after entity construction.
 	bool useEntityDefaultShape = true;
+	ColliderDimensions dimensions;
+	glm::vec3 positionOffset{0.0f};
 };
 
 struct SkeletalMeshSocket
@@ -196,6 +200,10 @@ public:
 	bool IsSubmeshComponentOwner() const { return m_submeshComponentParentId != 0 && m_submeshComponentIndex >= 0; }
 	unsigned int SubmeshComponentParentId() const { return m_submeshComponentParentId; }
 	int SubmeshComponentIndex() const { return m_submeshComponentIndex; }
+	Entity* FindSubmeshChild(int index) const;
+	bool HasSubmeshTransform() const;
+	glm::mat4 BuildSubmeshModelMatrix(int index, const glm::mat4& baseModel) const;
+	glm::mat4 BuildColliderModelMatrix(int index, const glm::mat4& baseModel) const;
 	void SetDefaultPosition(glm::vec3 position);
 	void SetDefaultRotation(glm::vec3 rotation);
 	void ResetToDefaultPosition();
@@ -305,9 +313,13 @@ public:
 	void SetPhysicsColliderShape(PhysicsColliderShape shape);
 	PhysicsColliderShape GetPhysicsColliderShape() const { return m_physicsColliderShape; }
 	void SetCapsuleRadiusOverride(float radius);
-	float CapsuleRadiusOverride() const { return m_capsuleRadiusOverride; }
+	float CapsuleRadiusOverride() const { return m_colliderDimensions.capsuleRadius; }
 	void SetSphereRadiusOverride(float radius);
-	float SphereRadiusOverride() const { return m_sphereRadiusOverride; }
+	float SphereRadiusOverride() const { return m_colliderDimensions.sphereRadius; }
+	const ColliderDimensions& DefaultColliderDimensions() const { return m_colliderDimensions; }
+	void SetDefaultColliderDimensions(const ColliderDimensions& dimensions) { m_colliderDimensions = dimensions.Sanitized(); }
+	const glm::vec3& ColliderPositionOffset() const { return m_colliderPositionOffset; }
+	void SetColliderPositionOffset(const glm::vec3& offset);
 	void SetUseBaseMeshCollider(bool enabled) { m_useBaseMeshCollider = enabled; }
 	bool UseBaseMeshCollider() const { return m_useBaseMeshCollider; }
 	void SyncSubmeshColliderSettings();
@@ -340,8 +352,8 @@ protected:
 	glm::vec3 m_angularVelocity{ 0.0f };
 	bool m_showPhysicsBoundingBox = false;
 	PhysicsColliderShape m_physicsColliderShape = PhysicsColliderShape::Box;
-	float m_capsuleRadiusOverride = 0.0f;
-	float m_sphereRadiusOverride = 0.0f;
+	ColliderDimensions m_colliderDimensions;
+	glm::vec3 m_colliderPositionOffset{0.0f};
 	bool m_useBaseMeshCollider = false;
 	std::vector<SubmeshColliderSettings> m_submeshColliderSettings;
 	std::string m_name;

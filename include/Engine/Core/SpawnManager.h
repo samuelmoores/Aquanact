@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Engine/Core/EntityStateMachine.h"
+#include "Engine/Core/ColliderDimensions.h"
 
 class Entity;
 class Scene;
@@ -17,7 +18,15 @@ class SceneManager;
 
 struct InstanceDefinition
 {
-	struct SubmeshColliderSetting { bool enabled = true; int shape = 0; bool useEntityDefaultShape = true; std::string name; };
+	struct SubmeshColliderSetting
+	{
+		bool enabled = true;
+		int shape = 0;
+		bool useEntityDefaultShape = true;
+		std::string name;
+		ColliderDimensions dimensions;
+		glm::vec3 positionOffset{0.0f};
+	};
 	std::string name;
 	std::string modelPath;
 	bool triggerVolume = false;
@@ -36,8 +45,8 @@ struct InstanceDefinition
 	int rigidBodyPreset = 0;
 	int rollingPreset = 0;
 	int physicsColliderShape = 0;
-	float capsuleRadiusOverride = 0.0f;
-	float sphereRadiusOverride = 0.0f;
+	ColliderDimensions colliderDimensions;
+	glm::vec3 colliderPositionOffset{0.0f};
 	bool useBaseMeshCollider = false;
 	std::vector<SubmeshColliderSetting> submeshColliderSettings;
 	Sounds::EventMap soundEvents;

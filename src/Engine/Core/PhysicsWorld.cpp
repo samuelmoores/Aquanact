@@ -196,7 +196,7 @@ namespace
 		}
 
 		const auto& vertices = mesh->Vertices();
-		const glm::mat4 model = object->BuildModelMatrix();
+		const glm::mat4 model = object->BuildColliderModelMatrix(submeshIndex, object->BuildModelMatrix());
 		const auto& faces = mesh->Faces();
 		std::size_t firstFaceIndex = 0;
 		std::size_t lastFaceIndex = faces.size();
@@ -472,7 +472,7 @@ namespace
 			: std::min<std::size_t>(mesh->FacesOffset(submeshIndex), faces.size());
 		const std::size_t lastFace = submeshIndex < 0 ? faces.size()
 			: std::min<std::size_t>(firstFace + mesh->FacesSize(submeshIndex), faces.size());
-		const glm::mat4 model = object->BuildModelMatrix();
+		const glm::mat4 model = object->BuildColliderModelMatrix(submeshIndex, object->BuildModelMatrix());
 		std::vector<glm::vec3> worldVertices;
 		worldVertices.reserve(vertices.size());
 		for (const Vertex3D& vertex : vertices)
@@ -771,7 +771,7 @@ bool PhysicsWorld::FindConvexSurfacePoint(
 
 	const auto& vertices = mesh->Vertices();
 	const auto& faces = mesh->Faces();
-	const glm::mat4 model = object->BuildModelMatrix();
+	const glm::mat4 baseModel = object->BuildModelMatrix();
 	const bool baseMeshCollider = entity.UseBaseMeshCollider();
 	const int firstSubmesh = baseMeshCollider ? -1 : 0;
 	const int submeshLimit = baseMeshCollider ? 0 : mesh->NumBuffers();
@@ -783,6 +783,7 @@ bool PhysicsWorld::FindConvexSurfacePoint(
 		if (!settings.enabled || settings.shape != PhysicsColliderShape::Convex)
 			continue;
 
+		const glm::mat4 model = object->BuildColliderModelMatrix(submeshIndex, baseModel);
 		PhysicsCollider collider;
 		collider.owner = object;
 		collider.submeshIndex = submeshIndex;
@@ -1090,7 +1091,7 @@ Physics::SweepCollision PhysicsWorld::Sweep(
 		{
 			continue;
 		}
-		if (candidate.owner && !candidate.owner->BlocksCollision())
+		if (candidate.owner && !candidate.owner->IsRigidBody() && !candidate.owner->BlocksCollision())
 		{
 			continue;
 		}
@@ -1586,8 +1587,7 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 	collider.isBaseMeshCollider = baseMeshCollider;
 	collider.enabled = settings.enabled;
 	collider.shape = settings.shape;
-	collider.capsuleRadiusOverride = entity.CapsuleRadiusOverride();
-	collider.sphereRadiusOverride = entity.SphereRadiusOverride();
+	collider.dimensions = settings.dimensions.WithFallback(entity.DefaultColliderDimensions());
 	collider.isStatic = mutableEntity.GetController() == nullptr && !entity.IsRigidBody();
 	const auto& vertices = mesh->Vertices();
 	const auto& faces = mesh->Faces();
@@ -1673,7 +1673,7 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 	}
 	// Transform all eight corners so rotation, nonuniform scale, and parent
 	// transforms produce a conservative world-space AABB for this submesh.
-	const glm::mat4 model = mutableEntity.BuildModelMatrix();
+	const glm::mat4 model = entity.BuildColliderModelMatrix(submeshIndex, mutableEntity.BuildModelMatrix());
 	collider.cachedModelMatrix = model;
 	collider.hasCachedModelMatrix = true;
 	const glm::vec3 first = glm::vec3(model * glm::vec4(localMin, 1.0f));
@@ -1696,7 +1696,20 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 		}
 	}
 
-	if (collider.shape == PhysicsColliderShape::Convex)
+	if (collider.shape == PhysicsColliderShape::Box)
+	{
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			if (collider.dimensions.boxSize[axis] > 0.0f)
+			{
+				const float center = (collider.minBounds[axis] + collider.maxBounds[axis]) * 0.5f;
+				const float halfSize = collider.dimensions.boxSize[axis] * 0.5f;
+				collider.minBounds[axis] = center - halfSize;
+				collider.maxBounds[axis] = center + halfSize;
+			}
+		}
+	}
+	else if (collider.shape == PhysicsColliderShape::Convex)
 	{
 		collider.convexPlanes = BuildConvexPlanes(
 			collider, submeshIndex, &collider.convexFromThinPlane);
@@ -1769,14 +1782,15 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 			lowestVertexY = collider.minBounds.y;
 			highestVertexY = collider.maxBounds.y;
 		}
-		const float halfHeight = (highestVertexY - lowestVertexY) * 0.5f;
-		const float halfCapsuleHeight = glm::max(halfHeight, 0.001f);
+		const float meshHalfHeight = (highestVertexY - lowestVertexY) * 0.5f;
+		const float halfCapsuleHeight = collider.dimensions.capsuleHeight > 0.0f
+			? collider.dimensions.capsuleHeight * 0.5f : meshHalfHeight;
 		capsuleCenter.y = (lowestVertexY + highestVertexY) * 0.5f;
 		const float meshDerivedRadius = glm::max(
-			glm::min(glm::min(halfWidthX, halfWidthZ), halfHeight), 0.001f);
-		collider.capsuleRadius = glm::min(entity.CapsuleRadiusOverride() > 0.0f
-			? entity.CapsuleRadiusOverride() : meshDerivedRadius, halfCapsuleHeight);
-		collider.capsuleHalfLength = glm::max(halfHeight - collider.capsuleRadius, 0.0f);
+			glm::min(glm::min(halfWidthX, halfWidthZ), meshHalfHeight), 0.001f);
+		collider.capsuleRadius = glm::min(collider.dimensions.capsuleRadius > 0.0f
+			? collider.dimensions.capsuleRadius : meshDerivedRadius, glm::max(halfCapsuleHeight, 0.001f));
+		collider.capsuleHalfLength = glm::max(halfCapsuleHeight - collider.capsuleRadius, 0.0f);
 		collider.capsuleRadii = glm::vec3(collider.capsuleRadius);
 		collider.capsuleAxis = glm::vec3(0.0f, 1.0f, 0.0f);
 		const glm::vec3 capsuleExtents(collider.capsuleRadius,
@@ -1792,8 +1806,8 @@ PhysicsCollider PhysicsWorld::BuildSubmeshCollider(
 			glm::length(glm::vec3(model[2])));
 		const glm::vec3 localHalfExtents = (localMax - localMin) * 0.5f;
 		const glm::vec3 center = glm::vec3(model * glm::vec4((localMin + localMax) * 0.5f, 1.0f));
-		collider.sphereRadius = entity.SphereRadiusOverride() > 0.0f
-			? entity.SphereRadiusOverride()
+		collider.sphereRadius = collider.dimensions.sphereRadius > 0.0f
+			? collider.dimensions.sphereRadius
 			: std::max(localHalfExtents.x * worldScale.x,
 				std::max(localHalfExtents.y * worldScale.y, localHalfExtents.z * worldScale.z));
 		collider.minBounds = center - glm::vec3(collider.sphereRadius);
@@ -1948,6 +1962,7 @@ void PhysicsWorld::Update(Entity& entity)
 	Mesh* mesh = entity.GetMesh();
 	const std::size_t submeshCount = mesh
 		? entity.GetSubmeshColliderSettings().size() : 0;
+	const bool shouldBeStatic = !entity.GetController() && !entity.IsRigidBody();
 	std::vector<bool> updatedSubmeshes(submeshCount, false);
 	bool updatedBaseMesh = false;
 	auto logSlowUpdate = [&]()
@@ -1975,7 +1990,8 @@ void PhysicsWorld::Update(Entity& entity)
 			if (!attachedOwner || attachedOwner == &entity || collider.isHitbox
 				|| !attachedOwner->IsTransformDescendantOf(entity))
 				continue;
-			const glm::mat4 attachedModel = attachedOwner->BuildModelMatrix();
+			const glm::mat4 attachedModel = attachedOwner->BuildColliderModelMatrix(
+				collider.submeshIndex, attachedOwner->BuildModelMatrix());
 			if (!collider.hasCachedModelMatrix || !SameMatrix(collider.cachedModelMatrix, attachedModel))
 				collider = BuildSubmeshCollider(*attachedOwner, collider.submeshIndex);
 		}
@@ -1993,16 +2009,13 @@ void PhysicsWorld::Update(Entity& entity)
 				existing = PhysicsCollider{};
 			else
 			{
-				const glm::mat4 model = entity.BuildModelMatrix();
+				const glm::mat4 model = entity.BuildColliderModelMatrix(-1, entity.BuildModelMatrix());
 				const PhysicsColliderShape shape = entity.GetPhysicsColliderShape();
 				const bool shouldBeEnabled = true;
-				if (!existing.isStatic || !existing.hasCachedModelMatrix
+				if (!existing.isStatic || !shouldBeStatic || !existing.hasCachedModelMatrix
 					|| !SameMatrix(existing.cachedModelMatrix, model)
 					|| existing.shape != shape || existing.enabled != shouldBeEnabled
-					|| (shape == PhysicsColliderShape::Capsule
-						&& existing.capsuleRadiusOverride != entity.CapsuleRadiusOverride())
-					|| (shape == PhysicsColliderShape::Sphere
-						&& existing.sphereRadiusOverride != entity.SphereRadiusOverride()))
+					|| existing.dimensions != entity.DefaultColliderDimensions())
 					existing = BuildSubmeshCollider(entity, -1);
 				updatedBaseMesh = true;
 			}
@@ -2023,14 +2036,11 @@ void PhysicsWorld::Update(Entity& entity)
 			continue;
 		}
 		const SubmeshColliderSettings settings = entity.GetSubmeshColliderSettings(submeshIndex);
-		const glm::mat4 model = entity.BuildModelMatrix();
-		if (!existing.isStatic || !existing.hasCachedModelMatrix
+		const glm::mat4 model = entity.BuildColliderModelMatrix(existing.submeshIndex, entity.BuildModelMatrix());
+		if (!existing.isStatic || !shouldBeStatic || !existing.hasCachedModelMatrix
 			|| !SameMatrix(existing.cachedModelMatrix, model)
 			|| existing.shape != settings.shape || existing.enabled != settings.enabled
-			|| (settings.shape == PhysicsColliderShape::Capsule
-				&& existing.capsuleRadiusOverride != entity.CapsuleRadiusOverride())
-			|| (settings.shape == PhysicsColliderShape::Sphere
-				&& existing.sphereRadiusOverride != entity.SphereRadiusOverride()))
+			|| existing.dimensions != settings.dimensions.WithFallback(entity.DefaultColliderDimensions()))
 			existing = BuildSubmeshCollider(entity, static_cast<int>(submeshIndex));
 		updatedSubmeshes[submeshIndex] = true;
 	}

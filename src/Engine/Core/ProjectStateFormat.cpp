@@ -10,8 +10,41 @@
 #include "Engine/Core/Controller.h"
 
 #include <glm/glm.hpp>
+#include <algorithm>
 
 namespace ProjectStateFormat {
+	void AppendColliderDimensions(std::string& contents, const ColliderDimensions& dimensions)
+	{
+		for (float value : {dimensions.boxSize.x, dimensions.boxSize.y, dimensions.boxSize.z,
+			dimensions.sphereRadius, dimensions.capsuleRadius, dimensions.capsuleHeight})
+			contents += ";" + std::to_string(value);
+	}
+
+	ColliderDimensions ReadColliderDimensions(const std::vector<std::string>& fields, std::size_t offset)
+	{
+		const auto number = [&](std::size_t index)
+		{
+			try { return std::stof(fields.at(offset + index)); }
+			catch (...) { return 0.0f; }
+		};
+		return ColliderDimensions{{number(0), number(1), number(2)}, number(3), number(4), number(5)}.Sanitized();
+	}
+
+	void AppendColliderOffset(std::string& contents, const glm::vec3& offset)
+	{
+		for (float value : {offset.x, offset.y, offset.z})
+			contents += ";" + std::to_string(value);
+	}
+
+	glm::vec3 ReadColliderOffset(const std::vector<std::string>& fields, std::size_t offset)
+	{
+		try
+		{
+			return {std::stof(fields.at(offset)), std::stof(fields.at(offset + 1)), std::stof(fields.at(offset + 2))};
+		}
+		catch (...) { return glm::vec3(0.0f); }
+	}
+
 	namespace {
 		bool IsRelativeToParent(const std::filesystem::path& relativePath)
 		{
@@ -232,8 +265,24 @@ namespace ProjectStateFormat {
 				contents += ";basecollider;" + std::to_string(object->UseBaseMeshCollider() ? 1 : 0);
 				contents += ";capsuleradius;" + std::to_string(object->CapsuleRadiusOverride());
 				contents += ";sphereradius;" + std::to_string(object->SphereRadiusOverride());
+				const ColliderDimensions& dimensions = object->DefaultColliderDimensions();
+				if (dimensions != ColliderDimensions{})
+				{
+					contents += ";colliderdimensions";
+					AppendColliderDimensions(contents, dimensions);
+				}
+				if (object->ColliderPositionOffset() != glm::vec3(0.0f))
+				{
+					contents += ";collideroffset";
+					AppendColliderOffset(contents, object->ColliderPositionOffset());
+				}
 				const auto& submeshSettings = object->GetSubmeshColliderSettings();
-				contents += ";submeshcolliders;" + std::to_string(submeshSettings.size());
+				const bool saveOffsets = std::any_of(submeshSettings.begin(), submeshSettings.end(),
+					[](const auto& setting) { return setting.positionOffset != glm::vec3(0.0f); });
+				const bool saveDimensions = saveOffsets || std::any_of(submeshSettings.begin(), submeshSettings.end(),
+					[](const auto& setting) { return setting.dimensions != ColliderDimensions{}; });
+				contents += (saveOffsets ? ";submeshcolliders3;" : saveDimensions ? ";submeshcolliders2;" : ";submeshcolliders;")
+					+ std::to_string(submeshSettings.size());
 				for (std::size_t submeshIndex = 0; submeshIndex < submeshSettings.size(); ++submeshIndex)
 				{
 					const auto& setting = submeshSettings[submeshIndex];
@@ -241,6 +290,10 @@ namespace ProjectStateFormat {
 						+ ";" + std::to_string(static_cast<int>(setting.shape))
 						+ ";" + std::to_string(setting.useEntityDefaultShape ? 1 : 0)
 						+ ";" + EscapeField(object->GetMesh()->SubMeshName(static_cast<int>(submeshIndex)));
+					if (saveDimensions)
+						AppendColliderDimensions(contents, setting.dimensions);
+					if (saveOffsets)
+						AppendColliderOffset(contents, setting.positionOffset);
 				}
 				if (Mesh* mesh = object->GetMesh())
 				{
@@ -295,6 +348,8 @@ namespace ProjectStateFormat {
 					contents += ";submeshcomponent;"
 						+ std::to_string(object->SubmeshComponentParentId())
 						+ ";" + std::to_string(object->SubmeshComponentIndex());
+				if (object->HasSubmeshTransform())
+					contents += ";localtransform";
 				if (!object->SkeletalSockets().empty())
 				{
 					contents += ";skeletalsocketsv3;" + std::to_string(object->SkeletalSockets().size());

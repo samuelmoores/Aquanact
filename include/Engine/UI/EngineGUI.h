@@ -4,6 +4,7 @@
 #include "Engine/UI/EngineGuiContext.h"
 #include "Engine/UI/EngineMenuBar.h"
 #include "Engine/UI/SceneWindow.h"
+#include "Engine/UI/SceneListWindow.h"
 #include "Engine/UI/EntityWindow.h"
 #include "Engine/UI/EntityStateMachineWindow.h"
 #include "Engine/UI/InputMapWindow.h"
@@ -64,6 +65,7 @@ public:
 	CameraPathCreator& CameraPath();
 	const CameraPathCreator& CameraPath() const;
 	unsigned int SelectedEntityId() const { return m_selection.entityId; }
+	int SelectedSubmeshIndex() const { return m_selection.submeshIndex; }
 
 private:
 	void PresentBootProgress() const;
@@ -85,6 +87,7 @@ private:
 	bool m_boxFaceDragMode = false;
 	EngineMenuBar m_menuBar;
 	SceneWindow m_sceneWindow;
+	SceneListWindow m_sceneListWindow;
 	EntityWindow m_entityWindow;
 	EditorSceneInteraction m_sceneInteraction;
 

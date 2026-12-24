@@ -1533,17 +1533,34 @@ namespace ProjectStateSerializer {
 				for (std::size_t marker = 0; marker + 1 < fields.size(); ++marker)
 					if (fields[marker] == "capsuleradius")
 					{
-						try { object.capsuleRadiusOverride = std::max(0.0f, std::stof(fields[marker + 1])); }
-						catch (...) { object.capsuleRadiusOverride = 0.0f; }
+						try { object.colliderDimensions.capsuleRadius = std::max(0.0f, std::stof(fields[marker + 1])); }
+						catch (...) { object.colliderDimensions.capsuleRadius = 0.0f; }
 						break;
 					}
 				for (std::size_t marker = 0; marker + 1 < fields.size(); ++marker)
 					if (fields[marker] == "sphereradius")
 					{
-						try { object.sphereRadiusOverride = std::max(0.0f, std::stof(fields[marker + 1])); }
-						catch (...) { object.sphereRadiusOverride = 0.0f; }
+						try { object.colliderDimensions.sphereRadius = std::max(0.0f, std::stof(fields[marker + 1])); }
+						catch (...) { object.colliderDimensions.sphereRadius = 0.0f; }
 						break;
 					}
+				for (std::size_t marker = 0; marker + ProjectStateFormat::ColliderDimensionFieldCount < fields.size(); ++marker)
+					if (fields[marker] == "colliderdimensions")
+					{
+						object.colliderDimensions = ProjectStateFormat::ReadColliderDimensions(fields, marker + 1);
+						break;
+					}
+				for (std::size_t marker = 19; marker + ProjectStateFormat::ColliderOffsetFieldCount < fields.size(); ++marker)
+				{
+					if (fields[marker] == "submeshcolliders" || fields[marker] == "submeshcolliders2" ||
+						fields[marker] == "submeshcolliders3")
+						break;
+					if (fields[marker] == "collideroffset")
+					{
+						object.colliderPositionOffset = ProjectStateFormat::ReadColliderOffset(fields, marker + 1);
+						break;
+					}
+				}
 				object.position = glm::vec3(std::stof(fields[2]), std::stof(fields[3]), std::stof(fields[4]));
 				object.rotation = glm::vec3(std::stof(fields[5]), std::stof(fields[6]), std::stof(fields[7]));
 				object.scale = glm::vec3(std::stof(fields[8]), std::stof(fields[9]), std::stof(fields[10]));
@@ -1662,6 +1679,7 @@ namespace ProjectStateSerializer {
 							object.isSubmeshComponentEntity = true;
 							object.submeshComponentParentId = static_cast<unsigned int>(std::stoul(fields[marker + 1]));
 							object.submeshComponentIndex = std::stoi(fields[marker + 2]);
+							object.hasSubmeshTransform = marker + 3 < fields.size() && fields[marker + 3] == "localtransform";
 						}
 						catch (...)
 						{
@@ -1798,19 +1816,28 @@ namespace ProjectStateSerializer {
 						catch (...) { object.submeshMaterialSettings.clear(); }
 						continue;
 					}
-					if (fields[marker] != "submeshcolliders") continue;
+					const bool hasOffsets = fields[marker] == "submeshcolliders3";
+					const bool hasDimensions = hasOffsets || fields[marker] == "submeshcolliders2";
+					if (!hasDimensions && fields[marker] != "submeshcolliders") continue;
 					try
 					{
-						const std::size_t count = std::min<std::size_t>(std::stoul(fields[marker + 1]), (fields.size() - marker - 2) / 4);
+						const std::size_t stride = 4 + (hasDimensions ? ProjectStateFormat::ColliderDimensionFieldCount : 0) +
+							(hasOffsets ? ProjectStateFormat::ColliderOffsetFieldCount : 0);
+						const std::size_t count = std::min<std::size_t>(std::stoul(fields[marker + 1]), (fields.size() - marker - 2) / stride);
 						for (std::size_t i = 0; i < count; ++i)
 						{
-							const std::size_t offset = marker + 2 + i * 4;
+							const std::size_t offset = marker + 2 + i * stride;
 							PendingLevel::PendingObject::SubmeshColliderData setting;
 							setting.enabled = fields[offset] == "1" || fields[offset] == "true" || fields[offset] == "True";
 							const int shape = std::stoi(fields[offset + 1]);
 							setting.shape = shape >= 0 && shape <= 3 ? shape : 0;
 							setting.useEntityDefaultShape = fields[offset + 2] == "1" || fields[offset + 2] == "true" || fields[offset + 2] == "True";
 							setting.name = ProjectStateFormat::UnescapeField(fields[offset + 3]);
+							if (hasDimensions)
+								setting.dimensions = ProjectStateFormat::ReadColliderDimensions(fields, offset + 4);
+							if (hasOffsets)
+								setting.positionOffset = ProjectStateFormat::ReadColliderOffset(
+									fields, offset + 4 + ProjectStateFormat::ColliderDimensionFieldCount);
 							object.submeshColliderSettings.push_back(setting);
 						}
 					}

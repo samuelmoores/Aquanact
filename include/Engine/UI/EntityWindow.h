@@ -34,16 +34,11 @@ public:
 	bool DrawStateMachineButton() const;
 	bool DrawEntityMedia(Entity& owner, bool allowRemoval = false) const;
 	void DrawComponentControls(Component& component) const;
-	void DrawAddComponent(Entity& entity, Entity& animationOwner, bool cutscene, const EngineGuiFrameContext& context) const;
-	void DrawTriggerSphereCodePopup(const EngineGuiFrameContext& context) const;
+	void DrawAddComponent(Entity& entity, Entity& animationOwner, bool cutscene) const;
 	bool DrawDeletePopup(const Entity& entity) const;
 	static bool DrawRemoveComponentPopup(const Entity& entity, const Component& component, const char* popupId);
 	EntityComponentHeaderResult DrawComponentHeader(Component& component) const;
 
-	mutable std::string m_pendingTriggerClassName;
-	mutable std::string m_triggerCodeStatusMessage;
-	mutable unsigned int m_pendingTriggerEntityId = 0;
-	mutable bool m_openTriggerCodePopupRequested = false;
 	mutable const void* m_materialPathMesh = nullptr;
 	mutable int m_materialPathSubmesh = -1;
 	mutable std::array<char, 1024> m_baseColorPathInput{};

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "Engine/Core/CameraPathData.h"
+#include "Engine/Core/ColliderDimensions.h"
 #include "Engine/Core/CutsceneTimeline.h"
 #include "Engine/Core/WeatherSystem.h"
 
@@ -188,7 +189,15 @@ namespace ProjectStateData {
 		std::vector<PointLightData> pointLights;
 		std::vector<SpotLightData> spotLights;
 		struct PendingObject {
-			struct SubmeshColliderData { bool enabled = true; int shape = 0; bool useEntityDefaultShape = true; std::string name; };
+			struct SubmeshColliderData
+			{
+				bool enabled = true;
+				int shape = 0;
+				bool useEntityDefaultShape = true;
+				std::string name;
+				ColliderDimensions dimensions;
+				glm::vec3 positionOffset{0.0f};
+			};
 			struct SkeletalSocketData {
 				std::string name;
 				std::string boneName;
@@ -234,10 +243,11 @@ namespace ProjectStateData {
 			int rigidBodyPreset = 0;
 			int rollingPreset = 0;
 			int physicsColliderShape = 0;
-			float capsuleRadiusOverride = 0.0f;
-			float sphereRadiusOverride = 0.0f;
+			ColliderDimensions colliderDimensions;
+			glm::vec3 colliderPositionOffset{0.0f};
 			bool useBaseMeshCollider = false;
 			bool isSubmeshComponentEntity = false;
+			bool hasSubmeshTransform = false;
 			unsigned int submeshComponentParentId = 0;
 			int submeshComponentIndex = -1;
 			std::vector<SubmeshColliderData> submeshColliderSettings;

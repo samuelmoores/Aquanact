@@ -156,8 +156,10 @@ namespace {
 				continue;
 			}
 
-			const glm::vec3 localMin = command.mesh->LocalMinBounds();
-			const glm::vec3 localMax = command.mesh->LocalMaxBounds();
+			const glm::vec3 localMin = command.subMeshIndex >= 0
+				? command.mesh->SubMeshMinBounds(command.subMeshIndex) : command.mesh->LocalMinBounds();
+			const glm::vec3 localMax = command.subMeshIndex >= 0
+				? command.mesh->SubMeshMaxBounds(command.subMeshIndex) : command.mesh->LocalMaxBounds();
 			for (int x = 0; x < 2; ++x)
 			{
 				for (int y = 0; y < 2; ++y)

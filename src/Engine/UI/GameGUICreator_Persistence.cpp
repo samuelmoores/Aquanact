@@ -77,6 +77,14 @@ void GameGUICreator::SaveAllRoleGUIs()
 	LoadNavigationSettingsFromAsset();
 }
 
+void GameGUICreator::ReplaceSceneDestination(const std::string& previous, const std::string& replacement)
+{
+	for (GameGUIAsset& asset : m_assets)
+		for (GameGUIWidgetDef& widget : asset.widgets)
+			if (widget.action == GameGUIActionType::NewGame && widget.launchLevel == previous)
+				widget.launchLevel = replacement;
+}
+
 void GameGUICreator::ApplyProjectState(const std::vector<ProjectStateData::PendingGameGUIAction>& actions)
 {
 	ReloadAssetsFromDisk();
@@ -246,6 +254,7 @@ void GameGUICreator::SaveSelectedRoleGUI()
 	}
 	else
 	{
+		Root::Current().FrontEnd().RuntimeGUI().RememberSceneDestinations(asset);
 		Root::Current().Debugger().LogMessage("Saved project GUI asset: " + projectAssetPath.string());
 	}
 	if (!executableSaved)
@@ -272,6 +281,7 @@ void GameGUICreator::LoadSelectedRoleGUI()
 	}
 
 	GameGUIAsset loadedAsset = GameGUICreatorHelpers::LoadAssetFile(assetPath);
+	Root::Current().FrontEnd().RuntimeGUI().ApplySceneDestinations(loadedAsset);
 	asset = std::move(loadedAsset);
 	const std::string skins[] = { "WindowFrameSkin", "PanelSkin", "ButtonSkin", "ButtonEmptySkin", "TabPanelSkin", "ClientDefaultSkin" };
 	m_boxSkinIndex = 0;

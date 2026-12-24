@@ -23,6 +23,9 @@ public:
 	void Draw();
 	void EndFrame();
 	void ReloadAssetsFromDisk();
+	void ReplaceSceneDestination(const std::string& previous, const std::string& replacement);
+	void RememberSceneDestinations(const GameGUIAsset& asset);
+	void ApplySceneDestinations(GameGUIAsset& asset) const;
 	void LoadUIAsset(const GameGUIAsset& asset);
 	void LoadPreviewAsset(const GameGUIAsset& asset);
 	void FocusFirstControllerButton();
@@ -79,6 +82,7 @@ private:
 	static const char* AssetNameForMode(UIMode mode);
 	std::unique_ptr<GameGUI> m_runtime;
 	std::vector<GameGUIAsset> m_assets;
+	std::vector<ProjectStateData::PendingGameGUIAction> m_sceneDestinations;
 	GameGUIAsset m_previewAsset;
 	bool m_previewActive = false;
 	std::vector<std::string> m_sceneAssets;

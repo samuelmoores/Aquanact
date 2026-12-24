@@ -710,12 +710,27 @@ void RenderManager::BuildRenderCommands(FrontEndManager& frontEndManager, SceneM
 		else
 		{
 			const Skeleton* previewPose = object->EditorPreviewSkeleton();
-			glm::vec3 worldBoundsMin(0.0f);
-			glm::vec3 worldBoundsMax(0.0f);
-			const bool hasWorldBounds = object->WorldAABB(worldBoundsMin, worldBoundsMax);
-			Submit(RenderCommand{ mesh, shader,
-				modelMatrix, object->skinned(), object->Id(),
-				worldBoundsMin, worldBoundsMax, hasWorldBounds, -1, previewPose });
+			const bool skinned = object->skinned();
+			const auto& children = object->Children();
+			const bool hasMovedSubmeshes = std::any_of(children.begin(), children.end(),
+				[](const Entity* child) { return child->HasSubmeshTransform(); });
+			if (hasMovedSubmeshes)
+			{
+				for (int index = 0; index < mesh->NumBuffers(); ++index)
+				{
+					Submit(RenderCommand{ mesh, shader,
+						object->BuildSubmeshModelMatrix(index, modelMatrix), skinned, object->Id(),
+						glm::vec3(0.0f), glm::vec3(0.0f), false, index, previewPose });
+				}
+			}
+			else
+			{
+				glm::vec3 worldBoundsMin(0.0f);
+				glm::vec3 worldBoundsMax(0.0f);
+				const bool hasWorldBounds = object->WorldAABB(worldBoundsMin, worldBoundsMax);
+				Submit(RenderCommand{ mesh, shader, modelMatrix, skinned, object->Id(),
+					worldBoundsMin, worldBoundsMax, hasWorldBounds, -1, previewPose });
+			}
 
 #ifdef AQUANACT_EDITOR
 			if (mesh->HasSkeleton() && engineState.IsEditorMode())
@@ -918,8 +933,9 @@ void RenderManager::Flush(const Camera& camera, unsigned int /*selectedEntityId*
 
 	for (std::size_t i = 0; i < m_commandCount; ++i)
 	{
-		m_lastFrameCommandCount += static_cast<std::size_t>(
-			std::max(m_commands[i].mesh->NumBuffers(), 0));
+		const RenderCommand& command = m_commands[i];
+		m_lastFrameCommandCount += command.subMeshIndex >= 0 ? 1 :
+			static_cast<std::size_t>(std::max(command.mesh->NumBuffers(), 0));
 	}
 
 	const LightingManager& lighting = Lights();

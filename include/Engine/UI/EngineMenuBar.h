@@ -44,4 +44,5 @@ private:
 	void DrawCodeMenu(bool& addCodeFileRequested, bool& deleteComponentRequested) const;
 	void DrawUiMenu() const;
 	void DrawGameMenu(ProjectManager& projectManager, SceneManager& sceneManager) const;
+
 };

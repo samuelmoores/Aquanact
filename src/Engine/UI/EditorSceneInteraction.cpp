@@ -19,6 +19,7 @@
 #define GLM_ENABLE_EXPERIMENTAL
 #endif
 #include <glm/gtx/euler_angles.hpp>
+#include <glm/gtx/matrix_decompose.hpp>
 #include <glm/gtx/quaternion.hpp>
 #endif
 
@@ -95,15 +96,12 @@ bool EditorSceneInteraction::PickEntity(
 	const EngineGuiFrameContext& context,
 	const glm::vec3& rayOrigin,
 	const glm::vec3& rayDirection,
-	unsigned int& entityId,
+	Entity*& entity,
+	int& submeshIndex,
 	float& distance)
 {
-	entityId = 0;
-	if (context.selection)
-	{
-		context.selection->submeshIndex = -1;
-		context.selection->submeshComponentEntityId = 0;
-	}
+	entity = nullptr;
+	submeshIndex = -1;
 	distance = std::numeric_limits<float>::max();
 	if (!context.sceneManager)
 		return false;
@@ -111,45 +109,35 @@ bool EditorSceneInteraction::PickEntity(
 	if (!activeScene)
 		return false;
 
-	Entity* closestEntity = nullptr;
-	float closestDistance = std::numeric_limits<float>::max();
 	for (const auto& object : activeScene->Objects())
 	{
-		if (!object || !object->GetMesh())
+		const Mesh* mesh = object ? object->GetMesh() : nullptr;
+		if (!mesh)
 			continue;
 
-		const glm::mat4 model = object->BuildModelMatrix();
-		const glm::mat4 inverseModel = glm::inverse(model);
-		const glm::vec3 localOrigin = glm::vec3(inverseModel * glm::vec4(rayOrigin, 1.0f));
-		const glm::vec3 localDirection = glm::vec3(inverseModel * glm::vec4(rayDirection, 0.0f));
-		if (glm::dot(localDirection, localDirection) <= 1e-12f)
-			continue;
-
-		float boundsDistance = 0.0f;
-		if (!object->GetMesh()->RayHit(localOrigin, localDirection, boundsDistance))
-			continue;
-
-		float hitDistance = boundsDistance;
-		// Static meshes use their actual triangles after the inexpensive bounds
-		// broad phase. This prevents a large floor AABB from stealing clicks aimed
-		// at smaller entities above it. Animated meshes retain bounds picking until
-		// posed CPU vertex data is available.
-		if (!object->skinned() && !object->GetMesh()->Faces().empty())
+		const glm::mat4 baseModel = object->BuildModelMatrix();
+		const bool pickTriangles = !object->skinned() && !mesh->Faces().empty();
+		const bool pickSubmeshes = mesh->NumBuffers() > 1 || object->FindSubmeshChild(0);
+		for (int index = pickSubmeshes ? 0 : -1; index < (pickSubmeshes ? mesh->NumBuffers() : 0); ++index)
 		{
-			if (!object->GetMesh()->IntersectsTriangles(localOrigin, localDirection, hitDistance))
+			const glm::mat4 inverseModel = glm::inverse(object->BuildSubmeshModelMatrix(index, baseModel));
+			const glm::vec3 localOrigin = glm::vec3(inverseModel * glm::vec4(rayOrigin, 1.0f));
+			const glm::vec3 localDirection = glm::vec3(inverseModel * glm::vec4(rayDirection, 0.0f));
+			float hitDistance = 0.0f;
+			if (!mesh->RayHit(localOrigin, localDirection, hitDistance, index) || hitDistance >= distance)
 				continue;
-		}
-
-		if (hitDistance >= 0.0f && hitDistance < closestDistance)
-		{
-			closestDistance = hitDistance;
-			closestEntity = object.get();
+			// Animated meshes use bounds until posed CPU vertices are available.
+			if (pickTriangles && !mesh->IntersectsTriangles(localOrigin, localDirection, hitDistance, index))
+				continue;
+			if (hitDistance < distance)
+			{
+				distance = hitDistance;
+				entity = object.get();
+				submeshIndex = index;
+			}
 		}
 	}
-
-	entityId = closestEntity ? closestEntity->Id() : 0;
-	distance = closestDistance;
-	return closestEntity != nullptr;
+	return entity != nullptr;
 }
 
 bool EditorSceneInteraction::PickPointLight(
@@ -351,6 +339,15 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 			return;
 		}
 	Entity* selectedEntity = FindSelectedEntity(context);
+	Entity* submeshParent = nullptr;
+	if (selectedEntity && context.selection->submeshIndex >= 0)
+	{
+		if (Entity* child = selectedEntity->FindSubmeshChild(context.selection->submeshIndex))
+		{
+			submeshParent = selectedEntity;
+			selectedEntity = child;
+		}
+	}
 	SkeletalMeshSocket* selectedSocket = nullptr;
 	if (selectedEntity && context.selection && context.selection->skeletalSocketIndex >= 0
 		&& static_cast<std::size_t>(context.selection->skeletalSocketIndex) < selectedEntity->SkeletalSockets().size())
@@ -500,6 +497,7 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 		}
 		if (!selectedSocket && !selectedCameraPathPoint && !selectedCameraPathWhole && !selectedPointLight && !selectedSpotLight && context.gizmoScale && *context.gizmoScale) gizmoOperationFlags |= ImGuizmo::SCALE;
 		const bool gizmoEnabled = gizmoOperationFlags != 0;
+		const glm::mat4 originalGizmoMatrix = gizmoMatrix;
 		const bool manipulated = gizmoEnabled && ImGuizmo::Manipulate(
 			glm::value_ptr(viewMatrix),
 			glm::value_ptr(projectionMatrix),
@@ -525,6 +523,31 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 					if (selectedSocket->rotationGizmoEnabled)
 						glm::extractEulerAngleYXZ(localSocketTransform,
 							selectedSocket->localRotation.y, selectedSocket->localRotation.x, selectedSocket->localRotation.z);
+				}
+			}
+			else if (selectedEntity && submeshParent)
+			{
+				const glm::mat4 local = glm::inverse(submeshParent->BuildModelMatrix()) * gizmoMatrix;
+				const glm::vec3 position(local[3]);
+				if (std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z))
+				{
+					selectedEntity->Translate(position - selectedEntity->Position());
+					if (glm::mat3(gizmoMatrix) != glm::mat3(originalGizmoMatrix))
+					{
+						glm::vec3 scale, translation, skew;
+						glm::vec4 perspective;
+						glm::quat rotation;
+						if (glm::decompose(local, scale, rotation, translation, skew, perspective))
+						{
+							glm::vec3 angles;
+							glm::extractEulerAngleYXZ(glm::mat4_cast(rotation), angles.y, angles.x, angles.z);
+							if (context.gizmoRotate && *context.gizmoRotate)
+								selectedEntity->SetRotation(angles);
+							if (context.gizmoScale && *context.gizmoScale)
+								selectedEntity->SetScale(scale);
+						}
+					}
+					PhysicsWorld::Instance().Update(*submeshParent);
 				}
 			}
 			else if (selectedEntity)
@@ -617,9 +640,10 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 	if (!BuildWorldRay(*context.camera, io.MousePos, io.DisplaySize, rayOrigin, rayDirection))
 		return;
 
-	unsigned int pickedEntityId = 0;
+	Entity* pickedEntity = nullptr;
+	int pickedSubmesh = -1;
 	float entityDistance = std::numeric_limits<float>::max();
-	PickEntity(context, rayOrigin, rayDirection, pickedEntityId, entityDistance);
+	PickEntity(context, rayOrigin, rayDirection, pickedEntity, pickedSubmesh, entityDistance);
 
 	int pickedPointLightIndex = -1;
 	float pointLightDistance = std::numeric_limits<float>::max();
@@ -744,9 +768,20 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 	else
 	{
 		if (context.cameraPath) context.cameraPath->SelectPoint(-1);
-		context.selection->entityId = pickedEntityId;
+		context.selection->entityId = pickedEntity ? pickedEntity->Id() : 0;
 		context.selection->submeshIndex = -1;
 		context.selection->submeshComponentEntityId = 0;
+		context.selection->skeletalSocketIndex = -1;
+		if (pickedEntity && pickedSubmesh >= 0)
+		{
+			Scene* scene = context.sceneManager->ActiveLevel();
+			if (Entity* child = scene->EnsureSubmeshComponentEntity(*pickedEntity, pickedSubmesh))
+			{
+				context.selection->submeshIndex = pickedSubmesh;
+				context.selection->submeshComponentEntityId = child->Id();
+				if (context.cameraPath) context.cameraPath->SetMoveEntirePathGizmo(false);
+			}
+		}
 		context.selection->pointLightIndex = -1;
 		context.selection->spotLightIndex = -1;
 		context.selection->levelColliderIndex = -1;

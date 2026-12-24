@@ -66,14 +66,14 @@ class Mesh {
 		glm::vec3 centerAABB();
 		glm::vec3 dimensionAABB();
 		bool intersectsRay(const glm::vec3& rayOrigin, const glm::vec3& rayDir) const;
-		bool IntersectsTriangles(const glm::vec3& rayOrigin, const glm::vec3& rayDirection, float& tHit) const;
+		bool IntersectsTriangles(const glm::vec3& rayOrigin, const glm::vec3& rayDirection, float& tHit, int submeshIndex = -1) const;
 		glm::vec3 minBounds();
 		glm::vec3 maxBounds();
 		const glm::vec3& LocalMinBounds() const { return m_minBounds; }
 		const glm::vec3& LocalMaxBounds() const { return m_maxBounds; }
 		void DrawBoundingBox();
 		bool SphereAABBOverlap(const glm::vec3& center, float radius);
-		bool RayHit(const glm::vec3& ro, const glm::vec3& rd, float& tHit);
+		bool RayHit(const glm::vec3& ro, const glm::vec3& rd, float& tHit, int submeshIndex = -1) const;
 
 		//getter setter
 		void SetBuffers(std::vector<Vertex3D> vertices, std::vector<uint32_t> faces);
@@ -117,6 +117,7 @@ class Mesh {
 		uint32_t FacesOffset(int index) const;
 		const glm::vec3& SubMeshMinBounds(int index) const;
 		const glm::vec3& SubMeshMaxBounds(int index) const;
+		glm::vec3 SubMeshCenter(int index) const { return (SubMeshMinBounds(index) + SubMeshMaxBounds(index)) * 0.5f; }
 		void SetAmbientColor(int index, glm::vec3 color);
 		bool Skinned() const;
 		bool HasSkeleton() const;

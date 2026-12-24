@@ -4,7 +4,6 @@
 #include "Engine/Core/Component.h"
 #include "Engine/Core/Controller.h"
 #include "Engine/Core/Root.h"
-#include "Engine/Core/Window.h"
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/ComponentFactory.h"
 #include "Engine/Core/TriggerSphere.h"
@@ -21,58 +20,66 @@
 #include "Engine/Core/ParticleSystem.h"
 #include "Engine/Core/FrontEndManager.h"
 #include "Engine/UI/EngineGuiWidgets.h"
-#include "Engine/UI/GameCodeMaintenance.h"
 
 #include <imgui.h>
-#include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <cfloat>
 #include <cstdint>
 #include <algorithm>
-#include <cctype>
 #include <cstring>
-#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace
 {
-	std::string TriggerSphereClassName(Entity& entity)
+	bool DrawColliderDimensions(PhysicsColliderShape shape, ColliderDimensions& dimensions, bool useModelDefaults)
 	{
-		std::string entityName = entity.Name();
-		if (entity.IsSubmeshComponentOwner())
+		const char* automatic = useModelDefaults
+			? "World units. Zero uses the model default or fits the mesh."
+			: "World units. Zero fits the mesh.";
+		const auto dragDimension = [&](const char* label, float& value, const char* tooltip)
 		{
-			Entity* parent = entity.Parent();
-			const Mesh* mesh = parent ? parent->GetMesh() : nullptr;
-			const int submeshIndex = entity.SubmeshComponentIndex();
-			if (mesh && submeshIndex >= 0 && submeshIndex < mesh->NumBuffers())
-			{
-				const std::string& meshName = mesh->SubMeshName(submeshIndex);
-				if (!meshName.empty())
-					entityName = meshName;
-			}
-			else if (const std::size_t separator = entityName.rfind(" / "); separator != std::string::npos)
-			{
-				entityName = entityName.substr(separator + 3);
-			}
-		}
-		std::string suffix;
-		suffix.reserve(entityName.size());
-		bool capitalizeNext = true;
-		for (unsigned char character : entityName)
+			const bool changed = ImGui::DragFloat(label, &value, 0.5f, 0.0f, FLT_MAX, "%.2f");
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", tooltip);
+			return changed;
+		};
+
+		switch (shape)
 		{
-			if (std::isalnum(character))
-			{
-				suffix.push_back(capitalizeNext
-					? static_cast<char>(std::toupper(character)) : static_cast<char>(character));
-				capitalizeNext = false;
-			}
-			else
-				capitalizeNext = true;
+		case PhysicsColliderShape::Box:
+		{
+			const bool changed = ImGui::DragFloat3("Box Size (X, Y, Z)", &dimensions.boxSize.x,
+				0.5f, 0.0f, FLT_MAX, "%.2f");
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", automatic);
+			return changed;
 		}
-		return "TriggerSphere" + (suffix.empty() ? std::string("Entity") : suffix);
+		case PhysicsColliderShape::Sphere:
+			return dragDimension("Sphere Radius", dimensions.sphereRadius, automatic);
+		case PhysicsColliderShape::Capsule:
+		{
+			const bool changedRadius = dragDimension("Capsule Radius", dimensions.capsuleRadius, automatic);
+			const bool changedHeight = dragDimension("Capsule Height", dimensions.capsuleHeight,
+				"Full height including both ends. Zero uses the default. The radius cannot exceed half the height.");
+			return changedRadius || changedHeight;
+		}
+		case PhysicsColliderShape::Convex:
+			return false;
+		}
+		return false;
 	}
+
+	bool DrawColliderOffset(glm::vec3& offset, bool submesh)
+	{
+		const bool changed = ImGui::DragFloat3("Position Offset (X, Y, Z)", &offset.x, 0.5f);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", submesh ? "Local to this mesh. Adds to the model's collider offset."
+				: "Local to the model. Moves its colliders with the mesh left in place.");
+		return changed;
+	}
+
 }
 
 EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool& open) const
@@ -273,7 +280,7 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 			{
 				ImGui::Spacing();
 				if (!isGameManager)
-					DrawTransform(object);
+					DrawTransform(*componentOwner);
 				if (!cutscene)
 				{
 					ImGui::Spacing();
@@ -324,7 +331,7 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 					}
 					ImGui::PopID();
 				}
-				DrawAddComponent(*componentOwner, animationOwner, cutscene, context);
+				DrawAddComponent(*componentOwner, animationOwner, cutscene);
 				ImGui::Spacing();
 				if (!isGameManager && ImGui::Button("Delete"))
 					ImGui::OpenPopup("Delete Entity##Confirm");
@@ -426,39 +433,6 @@ void EntityWindow::DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex,
 		ImGui::Unindent();
 	}
 
-	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
-	if (ImGui::CollapsingHeader("Mesh Collider"))
-	{
-		ImGui::Indent();
-		const std::size_t submeshIndex = static_cast<std::size_t>(selectedIndex);
-		const SubmeshColliderSettings settings = entity.GetSubmeshColliderSettings(submeshIndex);
-		bool collisionEnabled = settings.enabled;
-		if (ImGui::Checkbox("Collider Enabled", &collisionEnabled))
-		{
-			entity.SetSubmeshColliderEnabled(submeshIndex, collisionEnabled);
-			PhysicsWorld::Instance().Update(entity);
-		}
-		const char* colliderShapes[] = { "Box", "Capsule", "Convex", "Sphere" };
-		int colliderShape = static_cast<int>(settings.shape);
-		if (entity.UseBaseMeshCollider())
-			ImGui::BeginDisabled();
-		if (!collisionEnabled)
-			ImGui::BeginDisabled();
-		if (ImGui::Combo("Collision Shape", &colliderShape, colliderShapes, IM_ARRAYSIZE(colliderShapes)))
-		{
-			entity.SetSubmeshColliderShape(submeshIndex,
-				static_cast<PhysicsColliderShape>(colliderShape));
-			PhysicsWorld::Instance().Update(entity);
-		}
-		if (!collisionEnabled)
-			ImGui::EndDisabled();
-		if (entity.UseBaseMeshCollider())
-		{
-			ImGui::EndDisabled();
-			ImGui::TextDisabled("Inactive while Base Mesh Collision is enabled.");
-		}
-		ImGui::Unindent();
-	}
 	ImGui::Unindent();
 }
 
@@ -697,14 +671,27 @@ void EntityWindow::DrawTransform(Entity& entity) const
 		entity.SetRotation(glm::vec3(rotation.x, rotation.y, glm::radians(rz)));
 		transformChanged = true;
 	}
+	if (entity.IsSubmeshComponentOwner())
+	{
+		glm::vec3 scale = entity.Scale();
+		if (EngineGuiWidgets::Vector3Editor("Scale", scale, 0.01f))
+		{
+			entity.SetScale(scale);
+			transformChanged = true;
+		}
+	}
 	if (transformChanged)
-		PhysicsWorld::Instance().Update(entity);
+	{
+		Entity* parent = entity.IsSubmeshComponentOwner() ? entity.Parent() : nullptr;
+		PhysicsWorld::Instance().Update(parent ? *parent : entity);
+	}
 	ImGui::Unindent(28.0f);
 }
 
 void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) const
 {
-	if (!entity.GetMesh())
+	const Mesh* mesh = entity.GetMesh();
+	if (!mesh)
 	{
 		return;
 	}
@@ -715,13 +702,30 @@ void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) c
 	}
 	ImGui::Indent(28.0f);
 
-	// Mesh selections are component proxies, not independent physics bodies.
-	// Their model parent's body owns the mesh colliders and blocking behavior.
 	const bool submeshSelected = &selectedComponentOwner != &entity;
-	if (submeshSelected)
-		ImGui::TextDisabled("Physics is owned by the model object; meshes use its rigid body.");
+	const int selectedMesh = submeshSelected ? selectedComponentOwner.SubmeshComponentIndex() :
+		(mesh->NumBuffers() == 1 ? 0 : -1);
+	const bool useBaseCollider = entity.UseBaseMeshCollider();
+	const bool editSubmesh = selectedMesh >= 0 && !useBaseCollider;
+	const std::size_t submeshIndex = editSubmesh ? static_cast<std::size_t>(selectedMesh) : 0;
+	SubmeshColliderSettings settings;
+	if (editSubmesh)
+	{
+		settings = entity.GetSubmeshColliderSettings(submeshIndex);
+		if (ImGui::Checkbox("Enabled", &settings.enabled))
+		{
+			entity.SetSubmeshColliderEnabled(submeshIndex, settings.enabled);
+			PhysicsWorld::Instance().Update(entity);
+		}
+		if (!settings.enabled)
+		{
+			ImGui::Unindent(28.0f);
+			return;
+		}
+	}
+
+	const char* colliderShapes[] = { "Box", "Capsule", "Convex", "Sphere" };
 	bool rigidBody = entity.IsRigidBody();
-	const Mesh* mesh = entity.GetMesh();
 	const bool hasController = entity.GetController() != nullptr;
 	if (hasController)
 		ImGui::BeginDisabled();
@@ -751,68 +755,62 @@ void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) c
 		ImGui::TextDisabled("Controller entities use controller movement and gravity.");
 	}
 
-	if (submeshSelected)
+	if (!submeshSelected && !editSubmesh)
 	{
-		ImGui::TextDisabled("Set this mesh's shape in the Mesh Collider section.");
-	}
-	else
-	{
-		const char* colliderShapes[] = { "Box", "Capsule", "Convex", "Sphere" };
 		int colliderShape = static_cast<int>(entity.GetPhysicsColliderShape());
-		if (ImGui::Combo("Default Collision Shape", &colliderShape, colliderShapes, IM_ARRAYSIZE(colliderShapes)))
-		{
+		const bool shapeChanged = ImGui::Combo(useBaseCollider ? "Collision Shape" : "Default Collision Shape",
+			&colliderShape, colliderShapes, IM_ARRAYSIZE(colliderShapes));
+		if (shapeChanged)
 			entity.SetPhysicsColliderShape(static_cast<PhysicsColliderShape>(colliderShape));
+		if (!useBaseCollider && ImGui::IsItemHovered())
+			ImGui::SetTooltip("Default for mesh colliders that have not been assigned an individual shape.");
+		ColliderDimensions dimensions = entity.DefaultColliderDimensions();
+		const bool dimensionsChanged = DrawColliderDimensions(entity.GetPhysicsColliderShape(), dimensions, false);
+		if (dimensionsChanged)
+			entity.SetDefaultColliderDimensions(dimensions);
+		glm::vec3 offset = entity.ColliderPositionOffset();
+		const bool offsetChanged = DrawColliderOffset(offset, false);
+		if (offsetChanged)
+			entity.SetColliderPositionOffset(offset);
+		if (shapeChanged || dimensionsChanged || offsetChanged)
+			PhysicsWorld::Instance().Update(entity);
+	}
+
+	if (editSubmesh)
+	{
+		int shape = static_cast<int>(settings.shape);
+		const bool shapeChanged = ImGui::Combo("Collision Shape", &shape, colliderShapes, IM_ARRAYSIZE(colliderShapes));
+		if (shapeChanged)
+		{
+			settings.shape = static_cast<PhysicsColliderShape>(shape);
+			settings.useEntityDefaultShape = false;
+		}
+		const bool dimensionsChanged = DrawColliderDimensions(settings.shape, settings.dimensions, true);
+		const bool offsetChanged = DrawColliderOffset(settings.positionOffset, true);
+		if (shapeChanged || dimensionsChanged || offsetChanged)
+		{
+			entity.SetSubmeshColliderSettings(submeshIndex, settings);
 			PhysicsWorld::Instance().Update(entity);
 		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("Default for mesh colliders that have not been assigned an individual shape.");
-		if (entity.GetPhysicsColliderShape() == PhysicsColliderShape::Capsule)
+	}
+	else if (submeshSelected && useBaseCollider)
+		ImGui::TextDisabled("Collider settings are on the base model.");
+
+	if (!rigidBody)
+	{
+		bool blocksCollision = entity.BlocksCollision();
+		if (ImGui::Checkbox("Blocking Collision", &blocksCollision))
 		{
-			float capsuleRadius = entity.CapsuleRadiusOverride();
-			if (ImGui::DragFloat("Capsule Radius", &capsuleRadius, 0.5f, 0.0f, FLT_MAX, "%.2f"))
-			{
-				entity.SetCapsuleRadiusOverride(capsuleRadius);
-				PhysicsWorld::Instance().Update(entity);
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("Radius in world units. Set to 0 to derive it automatically from the mesh bounds.");
-		}
-		else if (entity.GetPhysicsColliderShape() == PhysicsColliderShape::Sphere)
-		{
-			float sphereRadius = entity.SphereRadiusOverride();
-			if (sphereRadius <= 0.0f)
-			{
-				if (Mesh* mesh = entity.GetMesh())
-				{
-					const glm::vec3 localHalfExtents = (mesh->maxBounds() - mesh->minBounds()) * 0.5f;
-					const glm::mat4 model = entity.BuildModelMatrix();
-					const glm::vec3 worldScale(
-						glm::length(glm::vec3(model[0])),
-						glm::length(glm::vec3(model[1])),
-						glm::length(glm::vec3(model[2])));
-					sphereRadius = std::max(localHalfExtents.x * worldScale.x,
-						std::max(localHalfExtents.y * worldScale.y, localHalfExtents.z * worldScale.z));
-				}
-			}
-			if (ImGui::DragFloat("Sphere Radius", &sphereRadius, 0.5f, 0.0f, FLT_MAX, "%.2f"))
-			{
-				entity.SetSphereRadiusOverride(sphereRadius);
-				PhysicsWorld::Instance().Update(entity);
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("Defaults to the mesh-derived sphere radius. Set to 0 to restore automatic sizing.");
+			entity.SetBlocksCollision(blocksCollision);
+			PhysicsWorld::Instance().Update(entity);
 		}
 	}
 
-	bool showBoundingBox = entity.ShowPhysicsBoundingBox();
+	ImGui::BeginDisabled(submeshSelected && useBaseCollider);
+	bool showBoundingBox = selectedComponentOwner.ShowPhysicsBoundingBox();
 	if (ImGui::Checkbox("Draw Bounding Volume", &showBoundingBox))
-		entity.SetShowPhysicsBoundingBox(showBoundingBox);
-	bool blocksCollision = entity.BlocksCollision();
-	if (ImGui::Checkbox("Blocking Collision", &blocksCollision))
-	{
-		entity.SetBlocksCollision(blocksCollision);
-		PhysicsWorld::Instance().Update(entity);
-	}
+		selectedComponentOwner.SetShowPhysicsBoundingBox(showBoundingBox);
+	ImGui::EndDisabled();
 	ImGui::Unindent(28.0f);
 }
 
@@ -1226,59 +1224,41 @@ EntityComponentHeaderResult EntityWindow::DrawComponentHeader(Component& compone
 }
 
 void EntityWindow::DrawAddComponent(
-	Entity& entity, Entity& animationOwner, bool cutscene, const EngineGuiFrameContext& context) const
+	Entity& entity, Entity& animationOwner, bool cutscene) const
 {
 	ImGui::SetNextItemWidth(120.0f);
 	if (!ImGui::BeginCombo("##AddComponent", "Add Component"))
-	{
-		DrawTriggerSphereCodePopup(context);
 		return;
-	}
 
-	const std::vector<std::string> names = ComponentFactory::Instance().Names();
+	const ComponentFactory& factory = ComponentFactory::Instance();
+	const std::vector<std::string> registeredNames = factory.Names();
+	const std::vector<std::string>& sceneComponentTypes = factory.SceneComponentTypes();
+	std::vector<std::string> names;
+	for (const std::string& name : registeredNames)
+		if (name != "EntityStateMachine"
+			&& std::find(sceneComponentTypes.begin(), sceneComponentTypes.end(), name) == sceneComponentTypes.end())
+			names.push_back(name);
 	std::vector<std::string> attached;
 	for (Component* component : entity.Components())
 		if (component)
 		{
 			attached.push_back(component->Name());
-			if (dynamic_cast<TriggerSphere*>(component))
+			if (attached.back() != "TriggerSphere" && dynamic_cast<TriggerSphere*>(component))
 				attached.push_back("TriggerSphere");
 		}
 
 	for (const std::string& name : names)
 	{
-		const bool isMediaOrGraph = name == "Animations" || name == "Sounds" || name == "EntityStateMachine";
-		Entity& owner = isMediaOrGraph ? animationOwner : entity;
-		const bool alreadyAttached = isMediaOrGraph ? owner.GetComponentByName(name) != nullptr
+		const bool isMedia = name == "Animations" || name == "Sounds";
+		Entity& owner = isMedia ? animationOwner : entity;
+		const bool alreadyAttached = isMedia ? owner.GetComponentByName(name) != nullptr
 			: std::find(attached.begin(), attached.end(), name) != attached.end();
 		const bool validAnimator = name != "Animations" || owner.GetMesh();
 		ImGui::BeginDisabled(cutscene || alreadyAttached || !validAnimator);
 		if (ImGui::Selectable(name.c_str()))
 		{
-			if (name == "TriggerSphere")
-			{
-				const std::string className = TriggerSphereClassName(entity);
-				const std::vector<std::string> registeredNames = ComponentFactory::Instance().Names();
-				const bool classIsLoaded = std::find(registeredNames.begin(), registeredNames.end(), className)
-					!= registeredNames.end();
-				if (classIsLoaded)
-				{
-					std::unique_ptr<Component> component = ComponentFactory::Instance().Create(className, entity);
-					if (component) entity.AddComponent(std::move(component));
-				}
-				else
-				{
-					m_pendingTriggerClassName = className;
-					m_triggerCodeStatusMessage.clear();
-					m_pendingTriggerEntityId = entity.Id();
-					m_openTriggerCodePopupRequested = true;
-				}
-			}
-			else
-			{
-				std::unique_ptr<Component> component = ComponentFactory::Instance().Create(name, owner);
-				if (component) owner.AddComponent(std::move(component));
-			}
+			std::unique_ptr<Component> component = ComponentFactory::Instance().Create(name, owner);
+			if (component) owner.AddComponent(std::move(component));
 		}
 		ImGui::EndDisabled();
 	}
@@ -1303,121 +1283,6 @@ void EntityWindow::DrawAddComponent(
 		ImGui::TextDisabled("All components are already attached.");
 	}
 	ImGui::EndCombo();
-	if (m_openTriggerCodePopupRequested)
-	{
-		ImGui::OpenPopup("Generate Trigger C++ Class##ConfirmClose");
-		m_openTriggerCodePopupRequested = false;
-	}
-	DrawTriggerSphereCodePopup(context);
-}
-
-void EntityWindow::DrawTriggerSphereCodePopup(const EngineGuiFrameContext& context) const
-{
-	if (!ImGui::BeginPopupModal("Generate Trigger C++ Class##ConfirmClose", nullptr,
-		ImGuiWindowFlags_AlwaysAutoResize))
-		return;
-
-	ImGui::TextWrapped("The engine needs to close so you can edit and build the new trigger class.");
-	ImGui::TextWrapped("The generated class will be %s. The base TriggerSphere will be saved now; after editing its C++ file, rebuild the project and restart the editor.",
-		m_pendingTriggerClassName.c_str());
-	ImGui::Separator();
-	if (ImGui::Button("Save and Close"))
-	{
-		bool ready = true;
-		if (!context.projectManager || !context.sceneManager
-			|| context.projectManager->CurrentProjectPath().empty())
-		{
-			m_triggerCodeStatusMessage = "Open a project before creating a custom trigger class.";
-			ready = false;
-		}
-		if (ready)
-		{
-			const GameCodeGenerationResult result =
-				GameCodeMaintenance::CreateTriggerSphereSubclass(m_pendingTriggerClassName);
-			if (!result.success)
-			{
-				m_triggerCodeStatusMessage = result.statusMessage;
-				ready = false;
-			}
-		}
-		if (ready && !GameCodeMaintenance::SavePendingComponentAttachment(
-			m_pendingTriggerClassName, m_pendingTriggerEntityId))
-		{
-			m_triggerCodeStatusMessage = "Could not save the pending trigger attachment.";
-			ready = false;
-		}
-		Entity* pendingEntity = nullptr;
-		Component* addedBaseTrigger = nullptr;
-		if (ready && context.sceneManager && context.sceneManager->ActiveLevel())
-		{
-			for (const std::unique_ptr<Entity>& candidate : context.sceneManager->ActiveLevel()->Objects())
-			{
-				if (candidate && candidate->Id() == m_pendingTriggerEntityId)
-				{
-					pendingEntity = candidate.get();
-					break;
-				}
-			}
-			if (!pendingEntity)
-			{
-				m_triggerCodeStatusMessage = "Could not find the selected entity in the active scene.";
-				ready = false;
-			}
-			else if (!pendingEntity->GetComponent<TriggerSphere>())
-			{
-				std::unique_ptr<Component> baseTrigger =
-					ComponentFactory::Instance().Create("TriggerSphere", *pendingEntity);
-				addedBaseTrigger = pendingEntity->AddComponent(std::move(baseTrigger));
-				if (!addedBaseTrigger)
-				{
-					m_triggerCodeStatusMessage = "Could not add the TriggerSphere component.";
-					ready = false;
-				}
-			}
-		}
-		if (ready && !context.projectManager->SaveProject(
-			context.projectManager->CurrentProjectPath(), *context.sceneManager))
-		{
-			m_triggerCodeStatusMessage = "Could not save the project.";
-			if (pendingEntity && addedBaseTrigger)
-				pendingEntity->RemoveComponent(addedBaseTrigger);
-			if (context.projectManager)
-			{
-				std::error_code removeError;
-				std::filesystem::remove(context.projectManager->PendingClassConfigurationPath(), removeError);
-			}
-			ready = false;
-		}
-		else if (!ready)
-		{
-			if (pendingEntity && addedBaseTrigger)
-				pendingEntity->RemoveComponent(addedBaseTrigger);
-			if (context.projectManager)
-			{
-				std::error_code removeError;
-				std::filesystem::remove(context.projectManager->PendingClassConfigurationPath(), removeError);
-			}
-		}
-		if (ready)
-		{
-			Root::Current().Debugger().LogTagged("CodeGeneration",
-				"Generated " + m_pendingTriggerClassName + ". Edit src/"
-				+ m_pendingTriggerClassName + ".cpp, rebuild the project, then restart.");
-			ImGui::CloseCurrentPopup();
-			if (context.window)
-				glfwSetWindowShouldClose(context.window->GLFW(), GLFW_TRUE);
-		}
-	}
-	ImGui::SameLine();
-	if (ImGui::Button("Cancel"))
-	{
-		m_pendingTriggerClassName.clear();
-		m_triggerCodeStatusMessage.clear();
-		m_pendingTriggerEntityId = 0;
-		ImGui::CloseCurrentPopup();
-	}
-	EngineGuiWidgets::StatusMessage(m_triggerCodeStatusMessage);
-	ImGui::EndPopup();
 }
 
 bool EntityWindow::DrawDeletePopup(const Entity& entity) const

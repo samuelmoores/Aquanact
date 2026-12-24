@@ -14,19 +14,27 @@
 #include "Engine/Core/Root.h"
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/SceneManager.h"
+#include "Engine/Core/TriggerSphere.h"
 #include "PlayerController.h"
-#include "TriggerSphereDresser.h"
 
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <string>
 #include <vector>
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 namespace
 {
+	bool IsDresserTriggerEntity(const Entity& entity)
+	{
+		const std::string& name = entity.Name();
+		return (name.find("drawer") != std::string::npos || name.find("Drawer") != std::string::npos)
+			&& entity.GetComponent<TriggerSphere>() != nullptr;
+	}
+
 	std::vector<LineVertex3D> MakeCharacterEditorSphereVertices(const glm::vec3& color)
 	{
 		std::vector<LineVertex3D> vertices;
@@ -168,7 +176,7 @@ void CharacterEditor::Update(Entity& owner, float dt)
 				m_playerController = controller;
 			}
 		}
-		if (!m_dresserTrigger && entity->GetComponent<TriggerSphereDresser>())
+		if (!m_dresserTrigger && IsDresserTriggerEntity(*entity))
 			m_dresserTrigger = entity.get();
 	}
 	if (!m_player || !m_playerController || !m_dresserTrigger)
@@ -179,7 +187,7 @@ void CharacterEditor::Update(Entity& owner, float dt)
 		return;
 	}
 
-	const TriggerSphereDresser* trigger = m_dresserTrigger->GetComponent<TriggerSphereDresser>();
+	const TriggerSphere* trigger = m_dresserTrigger->GetComponent<TriggerSphere>();
 	const auto overlapping = PhysicsWorld::Instance().QuerySphere(
 		m_dresserTrigger->WorldPosition(), trigger->Radius(), m_dresserTrigger);
 	m_insideDresserTrigger = std::find(overlapping.begin(), overlapping.end(), m_player) != overlapping.end();
@@ -327,7 +335,7 @@ void CharacterEditor::DrawDebug(const Camera& camera)
 		{
 			if (!entity)
 				continue;
-			if (!m_dresserTrigger && entity->GetComponent<TriggerSphereDresser>())
+			if (!m_dresserTrigger && IsDresserTriggerEntity(*entity))
 				m_dresserTrigger = entity.get();
 			if (!m_player && entity->GetComponent<PlayerController>())
 				m_player = entity.get();

@@ -323,11 +323,62 @@ void GameGUIManager::ReloadAssetsFromDisk()
 			{
 				continue;
 			}
-			m_assets.push_back(LoadAssetFile(entry.path()));
+			GameGUIAsset asset = LoadAssetFile(entry.path());
+			ApplySceneDestinations(asset);
+			m_assets.push_back(std::move(asset));
 		}
 	}
 	m_previewActive = false;
 	m_activeAssetIndex = -1;
+}
+
+void GameGUIManager::ApplySceneDestinations(GameGUIAsset& asset) const
+{
+	for (const auto& action : m_sceneDestinations)
+	{
+		if (!EqualsIgnoreCase(asset.name, action.assetName))
+			continue;
+		for (auto& widget : asset.widgets)
+			if (widget.name == action.widgetName && widget.action == GameGUIActionType::NewGame)
+			{
+				widget.launchLevel = action.launchLevel;
+				break;
+			}
+	}
+}
+
+void GameGUIManager::RememberSceneDestinations(const GameGUIAsset& asset)
+{
+	std::erase_if(m_sceneDestinations, [&asset](const auto& action)
+		{ return EqualsIgnoreCase(action.assetName, asset.name); });
+	for (const auto& widget : asset.widgets)
+		if (widget.action == GameGUIActionType::NewGame)
+			m_sceneDestinations.push_back({asset.name, widget.name, widget.launchLevel});
+	for (GameGUIAsset& loaded : m_assets)
+		if (EqualsIgnoreCase(loaded.name, asset.name))
+			ApplySceneDestinations(loaded);
+	if (m_previewActive && EqualsIgnoreCase(m_previewAsset.name, asset.name))
+		ApplySceneDestinations(m_previewAsset);
+}
+
+void GameGUIManager::ReplaceSceneDestination(const std::string& previous, const std::string& replacement)
+{
+	auto replace = [&previous, &replacement](GameGUIAsset& asset)
+	{
+		bool changed = false;
+		for (auto& widget : asset.widgets)
+			if (widget.action == GameGUIActionType::NewGame && widget.launchLevel == previous)
+			{
+				widget.launchLevel = replacement;
+				changed = true;
+			}
+		return changed;
+	};
+	if (m_previewActive && replace(m_previewAsset))
+		RememberSceneDestinations(m_previewAsset);
+	for (GameGUIAsset& asset : m_assets)
+		if (replace(asset))
+			RememberSceneDestinations(asset);
 }
 
 void GameGUIManager::shutDown()
@@ -337,6 +388,7 @@ void GameGUIManager::shutDown()
 		m_runtime->shutDown();
 	}
 	m_assets.clear();
+	m_sceneDestinations.clear();
 	m_previewAsset = {};
 	m_previewActive = false;
 	m_activeAssetIndex = -1;
@@ -1060,26 +1112,8 @@ void GameGUIManager::ApplyProjectState(
 {
 	// The project path is established immediately before this call. Reload now
 	// so runtime UI state comes from this project's self-contained assets.
+	m_sceneDestinations = actions;
 	ReloadAssetsFromDisk();
-	for (const ProjectStateData::PendingGameGUIAction& action : actions)
-	{
-		auto asset = std::find_if(m_assets.begin(), m_assets.end(), [&action](const GameGUIAsset& candidate)
-		{
-			return EqualsIgnoreCase(candidate.name, action.assetName);
-		});
-		if (asset == m_assets.end())
-		{
-			continue;
-		}
-		auto widget = std::find_if(asset->widgets.begin(), asset->widgets.end(), [&action](const GameGUIWidgetDef& candidate)
-		{
-			return candidate.name == action.widgetName && candidate.action == GameGUIActionType::NewGame;
-		});
-		if (widget != asset->widgets.end())
-		{
-			widget->launchLevel = action.launchLevel;
-		}
-	}
 	SetSceneAssets(sceneAssets);
 	if (!navigationMode.empty())
 	{
@@ -1129,6 +1163,7 @@ void GameGUIManager::UnloadUIAsset(const std::string& name)
 void GameGUIManager::ClearUI()
 {
 	m_assets.clear();
+	m_sceneDestinations.clear();
 	m_sceneAssets.clear();
 	m_actionLog.clear();
 	m_lastClickMessage.clear();

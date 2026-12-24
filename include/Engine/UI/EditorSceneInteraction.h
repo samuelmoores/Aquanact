@@ -15,6 +15,7 @@ class EditorSceneInteraction
 {
 public:
 	void Draw(const EngineGuiFrameContext& context) const;
+	void CancelBoxFaceDrag() { m_boxFaceDrag = {}; }
 
 private:
 	struct BoxFaceDragState
@@ -36,7 +37,7 @@ private:
 	static Entity* FindSelectedEntity(const EngineGuiFrameContext& context);
 	static bool PickEntity(const EngineGuiFrameContext& context,
 		const glm::vec3& rayOrigin, const glm::vec3& rayDirection,
-		unsigned int& entityId, float& distance);
+		Entity*& entity, int& submeshIndex, float& distance);
 	static bool PickPointLight(const glm::vec3& rayOrigin, const glm::vec3& rayDirection,
 		int& pointLightIndex, float& distance);
 	static bool PickSpotLight(const glm::vec3& rayOrigin, const glm::vec3& rayDirection,

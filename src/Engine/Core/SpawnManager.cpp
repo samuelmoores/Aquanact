@@ -7,6 +7,7 @@
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/SceneManager.h"
 #include "Engine/Core/ProjectStateSerializer.h"
+#include "Engine/Core/ProjectStateFormat.h"
 #include "Engine/Core/PhysicsWorld.h"
 #include "Engine/Core/TriggerSphere.h"
 
@@ -74,14 +75,16 @@ namespace
 	definition.rollingPreset = static_cast<int>(entity.GetRollingPreset());
 	definition.physicsColliderShape = static_cast<int>(entity.GetPhysicsColliderShape());
 	definition.useBaseMeshCollider = entity.UseBaseMeshCollider();
-	definition.capsuleRadiusOverride = entity.CapsuleRadiusOverride();
-	definition.sphereRadiusOverride = entity.SphereRadiusOverride();
+	definition.colliderDimensions = entity.DefaultColliderDimensions();
+	definition.colliderPositionOffset = entity.ColliderPositionOffset();
 	definition.submeshColliderSettings.clear();
 	for (std::size_t index = 0; index < entity.GetSubmeshColliderSettings().size(); ++index)
 	{
 		const SubmeshColliderSettings& setting = entity.GetSubmeshColliderSettings()[index];
 		const std::string name = entity.GetMesh() ? entity.GetMesh()->SubMeshName(static_cast<int>(index)) : std::string{};
-		definition.submeshColliderSettings.push_back({ setting.enabled, static_cast<int>(setting.shape), setting.useEntityDefaultShape, name });
+		definition.submeshColliderSettings.push_back({
+			setting.enabled, static_cast<int>(setting.shape), setting.useEntityDefaultShape, name,
+			setting.dimensions, setting.positionOffset });
 	}
 	if (entity.Parent())
 		definition.attachToEntityName = entity.Parent()->Name();
@@ -266,14 +269,36 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 			contents += ";" + std::to_string(definition.triggerPositionOffset.y);
 			contents += ";" + std::to_string(definition.triggerPositionOffset.z);
 		}
-		contents += ";submeshcolliders;" + std::to_string(definition.submeshColliderSettings.size());
+		const auto& submeshes = definition.submeshColliderSettings;
+		const bool saveOffsets = std::any_of(submeshes.begin(), submeshes.end(),
+			[](const auto& setting) { return setting.positionOffset != glm::vec3(0.0f); });
+		const bool saveDimensions = saveOffsets || std::any_of(submeshes.begin(), submeshes.end(),
+			[](const auto& setting) { return setting.dimensions != ColliderDimensions{}; });
+		contents += (saveOffsets ? ";submeshcolliders3;" : saveDimensions ? ";submeshcolliders2;" : ";submeshcolliders;")
+			+ std::to_string(submeshes.size());
 		for (const auto& setting : definition.submeshColliderSettings)
+		{
 			contents += ";" + std::to_string(setting.enabled ? 1 : 0) + ";" + std::to_string(setting.shape)
 				+ ";" + std::to_string(setting.useEntityDefaultShape ? 1 : 0)
 				+ ";" + ProjectStateSerializer::EscapeField(setting.name);
+			if (saveDimensions)
+				ProjectStateFormat::AppendColliderDimensions(contents, setting.dimensions);
+			if (saveOffsets)
+				ProjectStateFormat::AppendColliderOffset(contents, setting.positionOffset);
+		}
 		contents += ";basecollider;" + std::to_string(definition.useBaseMeshCollider ? 1 : 0);
-		contents += ";capsuleradius;" + std::to_string(definition.capsuleRadiusOverride);
-		contents += ";sphereradius;" + std::to_string(definition.sphereRadiusOverride);
+		contents += ";capsuleradius;" + std::to_string(definition.colliderDimensions.capsuleRadius);
+		contents += ";sphereradius;" + std::to_string(definition.colliderDimensions.sphereRadius);
+		if (definition.colliderDimensions != ColliderDimensions{})
+		{
+			contents += ";colliderdimensions";
+			ProjectStateFormat::AppendColliderDimensions(contents, definition.colliderDimensions);
+		}
+		if (definition.colliderPositionOffset != glm::vec3(0.0f))
+		{
+			contents += ";collideroffset";
+			ProjectStateFormat::AppendColliderOffset(contents, definition.colliderPositionOffset);
+		}
 		contents += ";separatemedia;" + std::to_string(definition.soundEvents.size());
 		for (const auto& [state, events] : definition.soundEvents)
 		{
@@ -457,8 +482,11 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 				definition.triggerPositionOffset.y = std::stof(fields.at(index++));
 				definition.triggerPositionOffset.z = std::stof(fields.at(index++));
 			}
-			if (index < fields.size() && fields[index] == "submeshcolliders")
+			if (index < fields.size() && (fields[index] == "submeshcolliders" ||
+				fields[index] == "submeshcolliders2" || fields[index] == "submeshcolliders3"))
 			{
+				const bool hasOffsets = fields[index] == "submeshcolliders3";
+				const bool hasDimensions = hasOffsets || fields[index] == "submeshcolliders2";
 				++index;
 				const std::size_t requestedCount = std::stoul(fields.at(index++));
 				std::size_t settingsEnd = fields.size();
@@ -468,7 +496,9 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 						settingsEnd = marker;
 						break;
 					}
-				const std::size_t count = std::min<std::size_t>(requestedCount, (settingsEnd - index) / 4);
+				const std::size_t stride = 4 + (hasDimensions ? ProjectStateFormat::ColliderDimensionFieldCount : 0) +
+					(hasOffsets ? ProjectStateFormat::ColliderOffsetFieldCount : 0);
+				const std::size_t count = std::min<std::size_t>(requestedCount, (settingsEnd - index) / stride);
 				for (std::size_t i = 0; i < count; ++i)
 				{
 					InstanceDefinition::SubmeshColliderSetting setting;
@@ -477,6 +507,16 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 					setting.shape = shape >= 0 && shape <= 3 ? shape : 0;
 					setting.useEntityDefaultShape = std::stoi(fields.at(index++)) != 0;
 					setting.name = ProjectStateSerializer::UnescapeField(fields.at(index++));
+					if (hasDimensions)
+					{
+						setting.dimensions = ProjectStateFormat::ReadColliderDimensions(fields, index);
+						index += ProjectStateFormat::ColliderDimensionFieldCount;
+					}
+					if (hasOffsets)
+					{
+						setting.positionOffset = ProjectStateFormat::ReadColliderOffset(fields, index);
+						index += ProjectStateFormat::ColliderOffsetFieldCount;
+					}
 					definition.submeshColliderSettings.push_back(setting);
 				}
 			}
@@ -488,12 +528,22 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
 			if (index + 1 < fields.size() && fields[index] == "capsuleradius")
 			{
 				++index;
-				definition.capsuleRadiusOverride = std::max(0.0f, std::stof(fields.at(index++)));
+				definition.colliderDimensions.capsuleRadius = std::max(0.0f, std::stof(fields.at(index++)));
 			}
 			if (index + 1 < fields.size() && fields[index] == "sphereradius")
 			{
 				++index;
-				definition.sphereRadiusOverride = std::max(0.0f, std::stof(fields.at(index++)));
+				definition.colliderDimensions.sphereRadius = std::max(0.0f, std::stof(fields.at(index++)));
+			}
+			if (index + ProjectStateFormat::ColliderDimensionFieldCount < fields.size() && fields[index] == "colliderdimensions")
+			{
+				definition.colliderDimensions = ProjectStateFormat::ReadColliderDimensions(fields, index + 1);
+				index += 1 + ProjectStateFormat::ColliderDimensionFieldCount;
+			}
+			if (index + ProjectStateFormat::ColliderOffsetFieldCount < fields.size() && fields[index] == "collideroffset")
+			{
+				definition.colliderPositionOffset = ProjectStateFormat::ReadColliderOffset(fields, index + 1);
+				index += 1 + ProjectStateFormat::ColliderOffsetFieldCount;
 			}
 			const auto addComponentType = [&definition](const std::string& type)
 			{
@@ -578,8 +628,8 @@ Entity* SpawnManager::SpawnInstance(Scene& scene, const std::string& definitionN
 	instance->SetPhysicsColliderShape(static_cast<PhysicsColliderShape>(
 		std::clamp(definition->second.physicsColliderShape, 0, 3)));
 	instance->SetUseBaseMeshCollider(definition->second.useBaseMeshCollider);
-	instance->SetCapsuleRadiusOverride(definition->second.capsuleRadiusOverride);
-	instance->SetSphereRadiusOverride(definition->second.sphereRadiusOverride);
+	instance->SetDefaultColliderDimensions(definition->second.colliderDimensions);
+	instance->SetColliderPositionOffset(definition->second.colliderPositionOffset);
 	for (std::size_t savedIndex = 0; savedIndex < definition->second.submeshColliderSettings.size(); ++savedIndex)
 	{
 		const auto& saved = definition->second.submeshColliderSettings[savedIndex];
@@ -588,7 +638,8 @@ Entity* SpawnManager::SpawnInstance(Scene& scene, const std::string& definitionN
 			for (int meshIndex = 0; meshIndex < instance->GetMesh()->NumBuffers(); ++meshIndex)
 				if (instance->GetMesh()->SubMeshName(meshIndex) == saved.name) { submeshIndex = static_cast<std::size_t>(meshIndex); break; }
 		instance->SetSubmeshColliderSettings(submeshIndex,
-			{ saved.enabled, static_cast<PhysicsColliderShape>(saved.shape), saved.useEntityDefaultShape });
+			{ saved.enabled, static_cast<PhysicsColliderShape>(saved.shape), saved.useEntityDefaultShape,
+				saved.dimensions, saved.positionOffset });
 	}
 	if (parent)
 	{

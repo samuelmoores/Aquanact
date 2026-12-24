@@ -1,4 +1,5 @@
 #include "Engine/UI/SceneWindow.h"
+#include "Engine/UI/CameraPathCreator.h"
 
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/Scene.h"
@@ -30,35 +31,6 @@ namespace
 				return name.substr(0, name.size() - 4);
 		}
 		return name;
-	}
-
-	Entity* FindSubmeshComponentEntity(Scene& scene, unsigned int parentId, int submeshIndex)
-	{
-		for (const auto& object : scene.Objects())
-			if (object && object->IsSubmeshComponentOwner()
-				&& object->SubmeshComponentParentId() == parentId
-				&& object->SubmeshComponentIndex() == submeshIndex)
-				return object.get();
-		return nullptr;
-	}
-
-	Entity* EnsureSubmeshComponentEntity(Scene& scene, Entity& parent, int submeshIndex)
-	{
-		if (Entity* existing = FindSubmeshComponentEntity(scene, parent.Id(), submeshIndex))
-			return existing;
-		Mesh* mesh = parent.GetMesh();
-		if (!mesh || submeshIndex < 0 || submeshIndex >= mesh->NumBuffers())
-			return nullptr;
-
-		const glm::vec3 localCenter = (mesh->SubMeshMinBounds(submeshIndex)
-			+ mesh->SubMeshMaxBounds(submeshIndex)) * 0.5f;
-		const std::string& sourceName = mesh->SubMeshName(submeshIndex);
-		const std::string childName = ObjectDisplayName(parent.Name()) + " / "
-			+ (sourceName.empty() ? "Mesh " + std::to_string(submeshIndex + 1) : sourceName);
-		auto child = std::make_unique<Entity>(childName, false);
-		child->SetSubmeshComponentOwner(parent.Id(), submeshIndex);
-		child->AttachTo(parent, localCenter);
-		return scene.AddObject(std::move(child));
 	}
 
 	std::string NormalizeSceneName(const std::string& input)
@@ -198,6 +170,11 @@ void SceneWindow::Draw(
 						ImGui::PushID(submeshIndex);
 						if (ImGui::Selectable(childLabel.c_str(), selected))
 						{
+							if (context.cameraPath)
+							{
+								context.cameraPath->SelectPoint(-1);
+								context.cameraPath->SetMoveEntirePathGizmo(false);
+							}
 							selectedEntityId = object->Id();
 							context.selection->submeshIndex = submeshIndex;
 							context.selection->submeshComponentEntityId = 0;
@@ -288,8 +265,7 @@ void SceneWindow::Draw(
 						break;
 					}
 				if (pendingParent)
-					if (Entity* componentEntity = EnsureSubmeshComponentEntity(
-						*activeScene, *pendingParent, pendingSubmeshIndex))
+					if (Entity* componentEntity = activeScene->EnsureSubmeshComponentEntity(*pendingParent, pendingSubmeshIndex))
 						context.selection->submeshComponentEntityId = componentEntity->Id();
 			}
 		}

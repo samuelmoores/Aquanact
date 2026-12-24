@@ -425,6 +425,16 @@ void EngineGUI::Draw(const Camera& camera, FileManager& fileManager, SceneManage
 	m_inputMapWindow.SetOpen(m_windowState.showInputMapWindow);
 	m_inputMapWindow.Draw();
 	m_windowState.showInputMapWindow = m_inputMapWindow.IsOpen();
+	if (m_sceneListWindow.Draw(SceneManager, m_windowState.showSceneListWindow))
+	{
+		m_selection = {};
+		m_boxFaceDragMode = false;
+		m_cameraPathCreator.SelectPoint(-1);
+		m_cameraPathCreator.SetMoveEntirePathGizmo(false);
+		m_sceneInteraction.CancelBoxFaceDrag();
+		m_stateMachineWindow.Close();
+		m_cutsceneWindow = {};
+	}
 	m_cameraWindow.Draw(m_cameraPathCreator, m_windowState.showCameraWindow, m_showCameraPath);
 	const InstanceManagerResult instanceManagerResult =
 		m_instanceManager.Draw(SceneManager, m_windowState.showInstanceManagerWindow);

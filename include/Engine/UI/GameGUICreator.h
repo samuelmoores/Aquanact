@@ -31,6 +31,7 @@ public:
 	void PreviewSelectedGUI();
 	void RestoreEditorViewState();
 	void SaveAllRoleGUIs();
+	void ReplaceSceneDestination(const std::string& previous, const std::string& replacement);
 	void ReloadAssetsFromDisk();
 	void ApplyProjectState(const std::vector<ProjectStateData::PendingGameGUIAction>& actions);
 	void SetMenuNavigationMode(MenuNavigationMode mode);

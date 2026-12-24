@@ -27,6 +27,14 @@
 namespace
 {
 	unsigned int g_nextEntityId = 1;
+
+	glm::vec3 SanitizeColliderOffset(glm::vec3 offset)
+	{
+		for (int axis = 0; axis < 3; ++axis)
+			if (!std::isfinite(offset[axis]))
+				offset[axis] = 0.0f;
+		return offset;
+	}
 	std::mutex g_liveEntitiesMutex;
 	std::unordered_set<const Entity*> g_liveEntities;
 
@@ -201,12 +209,17 @@ void Entity::SetPhysicsColliderShape(PhysicsColliderShape shape)
 
 void Entity::SetCapsuleRadiusOverride(float radius)
 {
-	m_capsuleRadiusOverride = std::isfinite(radius) && radius > 0.0f ? radius : 0.0f;
+	m_colliderDimensions.capsuleRadius = std::isfinite(radius) && radius > 0.0f ? radius : 0.0f;
 }
 
 void Entity::SetSphereRadiusOverride(float radius)
 {
-	m_sphereRadiusOverride = std::isfinite(radius) && radius > 0.0f ? radius : 0.0f;
+	m_colliderDimensions.sphereRadius = std::isfinite(radius) && radius > 0.0f ? radius : 0.0f;
+}
+
+void Entity::SetColliderPositionOffset(const glm::vec3& offset)
+{
+	m_colliderPositionOffset = SanitizeColliderOffset(offset);
 }
 
 void Entity::SyncSubmeshColliderSettings()
@@ -272,6 +285,8 @@ void Entity::SetSubmeshColliderSettings(std::size_t submeshIndex, const SubmeshC
 		return;
 	SubmeshColliderSettings& destination = m_submeshColliderSettings[submeshIndex];
 	destination = settings;
+	destination.dimensions = settings.dimensions.Sanitized();
+	destination.positionOffset = SanitizeColliderOffset(settings.positionOffset);
 	if (destination.useEntityDefaultShape)
 		destination.shape = m_physicsColliderShape;
 	else if (destination.shape != PhysicsColliderShape::Capsule
@@ -541,6 +556,44 @@ glm::mat4 Entity::BuildModelMatrix()
 		parentTransform = socketTransform;
 	}
 	return parentTransform * m;
+}
+
+Entity* Entity::FindSubmeshChild(int index) const
+{
+	if (index < 0)
+		return nullptr;
+	for (Entity* child : m_children)
+		if (child->SubmeshComponentParentId() == Id() && child->SubmeshComponentIndex() == index)
+			return child;
+	return nullptr;
+}
+
+bool Entity::HasSubmeshTransform() const
+{
+	const Mesh* mesh = m_parent ? m_parent->m_mesh : nullptr;
+	return IsSubmeshComponentOwner() && mesh && m_submeshComponentIndex < mesh->NumBuffers() &&
+		(m_position != mesh->SubMeshCenter(m_submeshComponentIndex) ||
+		 m_rotation != glm::vec3(0.0f) || m_scale != glm::vec3(1.0f));
+}
+
+glm::mat4 Entity::BuildSubmeshModelMatrix(int index, const glm::mat4& baseModel) const
+{
+	Entity* child = FindSubmeshChild(index);
+	if (!child || !child->HasSubmeshTransform())
+		return baseModel;
+	// Imported vertices share the base mesh's origin. Move them into the
+	// child's pivot space before applying the child's world transform.
+	return glm::translate(child->BuildModelMatrix(), -m_mesh->SubMeshCenter(index));
+}
+
+glm::mat4 Entity::BuildColliderModelMatrix(int index, const glm::mat4& baseModel) const
+{
+	glm::mat4 model = BuildSubmeshModelMatrix(index, baseModel);
+	glm::vec3 worldOffset = glm::mat3(baseModel) * m_colliderPositionOffset;
+	if (index >= 0 && static_cast<std::size_t>(index) < m_submeshColliderSettings.size())
+		worldOffset += glm::mat3(model) * m_submeshColliderSettings[index].positionOffset;
+	model[3] += glm::vec4(worldOffset, 0.0f);
+	return model;
 }
 
 void Entity::Rotate(glm::vec3 delta) { m_rotation += delta; }

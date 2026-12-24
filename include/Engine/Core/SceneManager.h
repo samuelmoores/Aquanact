@@ -30,6 +30,8 @@ public:
 	// Scene creation and lookup
 	Scene* CreateLevel(std::string name);
 	Scene* CreateCutscene(std::string name);
+	bool RenameLevel(const std::string& name, const std::string& newName);
+	bool RemoveLevel(const std::string& name);
 	Scene* FindLevel(const std::string& name) const;
 	bool SetActiveLevel(const std::string& name);
 	void SetSceneKind(const std::string& name, SceneKind kind);

@@ -114,6 +114,8 @@ public:
 	void LogDependencyHint(const std::string& dependency, const std::string& details);
 	void BeginProjectLoadLog(const std::filesystem::path& projectPath);
 	void LogProjectLoadStatus(const std::string& status);
+	void LogProjectSubmeshLoad(const std::string& modelPath, const std::string& submeshName,
+		std::size_t submeshIndex, bool loadingTextures = false);
 	void EndProjectLoadLog(bool succeeded);
 	void DrawProjectLoadOverlay() const;
 	bool HasProjectLoadData() const;
@@ -179,7 +181,7 @@ public:
 
 private:
 	void DrawRenderStatsWindow();
-	void DrawEntityColliderVolumes(const Camera& camera, bool drawRoundedVolumes = true);
+	void DrawEntityColliderVolumes(const Camera& camera, bool drawRoundedVolumes = true, const EngineGUI* editor = nullptr);
 	// Rebuilds the axis/grid helpers when the grid configuration changes.
 	void RebuildGrid();
 	void RebuildAxis();
@@ -300,6 +302,7 @@ private:
 	std::ofstream m_rigidBodyMotionLog;
 	std::ofstream m_projectLoadLog;
 	std::string m_projectLoadStatus;
+	bool m_projectLoadInProgress = false;
 	std::ofstream m_convexCollisionLog;
 };
 

@@ -271,8 +271,8 @@ namespace {
 				object->SetPhysicsColliderShape(static_cast<PhysicsColliderShape>(
 					std::clamp(pendingObject.physicsColliderShape, 0, 3)));
 				object->SetUseBaseMeshCollider(pendingObject.useBaseMeshCollider);
-				object->SetCapsuleRadiusOverride(pendingObject.capsuleRadiusOverride);
-				object->SetSphereRadiusOverride(pendingObject.sphereRadiusOverride);
+				object->SetDefaultColliderDimensions(pendingObject.colliderDimensions);
+				object->SetColliderPositionOffset(pendingObject.colliderPositionOffset);
 				for (const auto& savedSocket : pendingObject.skeletalSockets)
 				{
 					SkeletalMeshSocket socket;
@@ -300,7 +300,8 @@ namespace {
 						for (int meshIndex = 0; meshIndex < object->GetMesh()->NumBuffers(); ++meshIndex)
 							if (object->GetMesh()->SubMeshName(meshIndex) == saved.name) { submeshIndex = static_cast<std::size_t>(meshIndex); break; }
 					object->SetSubmeshColliderSettings(submeshIndex,
-						{ saved.enabled, static_cast<PhysicsColliderShape>(saved.shape), saved.useEntityDefaultShape });
+						{ saved.enabled, static_cast<PhysicsColliderShape>(saved.shape), saved.useEntityDefaultShape,
+							saved.dimensions, saved.positionOffset });
 				}
 				if (Mesh* mesh = object->GetMesh())
 				{
@@ -366,9 +367,14 @@ namespace {
 					continue;
 				}
 				const int index = pendingObject.submeshComponentIndex;
-				const glm::vec3 localCenter = (mesh->SubMeshMinBounds(index)
-					+ mesh->SubMeshMaxBounds(index)) * 0.5f;
-				child->AttachTo(*parent, localCenter);
+				// Legacy records used the transform for the component pivot only.
+				// Rebuild those pivots from the current asset's imported geometry.
+				const glm::vec3 pivot = mesh->SubMeshCenter(index);
+				child->AttachTo(*parent, pendingObject.hasSubmeshTransform ? pendingObject.position : pivot,
+					pendingObject.hasSubmeshTransform ? pendingObject.rotation : glm::vec3(0.0f));
+				child->SetScale(pendingObject.hasSubmeshTransform ? pendingObject.scale : glm::vec3(1.0f));
+				child->SetDefaultPosition(child->Position());
+				child->SetDefaultRotation(child->Rotation());
 			}
 			BootLog::WriteProfiler("Project boot profiler: creating level colliders in scene '" + pendingLevel.name + "'");
 			for (const auto& pendingCollider : pendingLevel.levelColliders)
@@ -763,6 +769,7 @@ bool ProjectManager::CreateNewProject(const std::filesystem::path& path, SceneMa
 	const std::filesystem::path previousProjectPath = m_currentProjectPath;
 	m_currentProjectPath = path;
 	GameGUIManager& runtimeGUI = Root::Current().FrontEnd().RuntimeGUI();
+	runtimeGUI.ClearUI();
 	runtimeGUI.ReloadAssetsFromDisk();
 	runtimeGUI.SetSceneAssets({});
 	runtimeGUI.SetMenuNavigationMode(GameGUIMenuNavigationMode::Pointer);
