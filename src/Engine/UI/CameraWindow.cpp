@@ -3,17 +3,20 @@
 #include "Engine/Core/GLHeaders.h"
 #include "Engine/Core/CameraPathData.h"
 #include "Engine/Core/EngineCamera.h"
+#include "Engine/Core/InteractionCapabilities.h"
 #include "Engine/Core/PathedCamera.h"
 #include "Engine/Core/RenderManager.h"
 #include "Engine/Core/Root.h"
+#include "Engine/Core/Scene.h"
 #include "Engine/UI/CameraPathCreator.h"
 #include "Engine/UI/EngineGuiWidgets.h"
 
 #include <imgui.h>
 
-#include <cstddef>
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <string>
 
 namespace
@@ -50,7 +53,11 @@ namespace
 
 void CameraWindow::Draw(CameraPathCreator& cameraPath, bool& open, bool& showCameraPath)
 {
-	if (!open) return;
+	if (!open)
+	{
+		m_engineCameraFollow = false;
+		return;
+	}
 
 	EngineGuiWidgets::WindowScope window(
 		"Camera",
@@ -61,6 +68,21 @@ void CameraWindow::Draw(CameraPathCreator& cameraPath, bool& open, bool& showCam
 	CameraPathData& path = cameraPath.Data();
 	ImGui::TextUnformatted("Camera Path");
 	ImGui::Checkbox("Show Camera Path", &showCameraPath);
+	if (path.points.empty())
+		m_engineCameraFollow = false;
+	ImGui::BeginDisabled(path.points.empty());
+	if (ImGui::Checkbox("Engine Camera Follow", &m_engineCameraFollow) && m_engineCameraFollow)
+	{
+		m_followSelectedPoint = cameraPath.SelectedPoint();
+		m_followPathPosition = static_cast<float>(std::max(m_followSelectedPoint, 0));
+	}
+	ImGui::EndDisabled();
+	if (m_engineCameraFollow && path.points.size() > 1)
+	{
+		float pointPosition = m_followPathPosition + 1.0f;
+		if (ImGui::SliderFloat("Path Position", &pointPosition, 1.0f, static_cast<float>(path.points.size()), "%.2f"))
+			m_followPathPosition = pointPosition - 1.0f;
+	}
 	PathedCamera& pathedCamera = Root::Current().Render().GetPathedCamera();
 	int followSharpnessPreset = ClosestFollowSharpnessPreset(pathedCamera.FollowSharpness());
 	if (ImGui::BeginCombo("Follow Sharpness", kFollowSharpnessPresets[followSharpnessPreset].label))
@@ -89,6 +111,12 @@ void CameraWindow::Draw(CameraPathCreator& cameraPath, bool& open, bool& showCam
 	if (ImGui::Button("Remove Point") && selectedPoint >= 0)
 	{
 		cameraPath.RemovePoint(static_cast<std::size_t>(selectedPoint));
+		if (m_engineCameraFollow)
+		{
+			m_followPathPosition = static_cast<float>(std::max(cameraPath.SelectedPoint(), 0));
+			if (path.points.empty())
+				m_engineCameraFollow = false;
+		}
 	}
 	ImGui::Separator();
 	EngineGuiWidgets::Vector3Editor("Curve Offset", m_curveTranslation, 0.1f);
@@ -97,6 +125,14 @@ void CameraWindow::Draw(CameraPathCreator& cameraPath, bool& open, bool& showCam
 		cameraPath.TranslateAll(m_curveTranslation);
 		m_curveTranslation = glm::vec3(0.0f);
 	}
+	if (!path.points.empty())
+	{
+		const bool movingEntirePath = cameraPath.MoveEntirePathGizmo();
+		if (ImGui::Button(movingEntirePath ? "Stop Moving Entire Path" : "Move Entire Path"))
+			cameraPath.SetMoveEntirePathGizmo(!movingEntirePath);
+		if (cameraPath.MoveEntirePathGizmo())
+			ImGui::TextDisabled("Drag the scene translation gizmo to move every path point.");
+	}
 
 	for (std::size_t index = 0; index < path.points.size(); ++index)
 	{
@@ -104,6 +140,8 @@ void CameraWindow::Draw(CameraPathCreator& cameraPath, bool& open, bool& showCam
 		if (ImGui::Selectable(label.c_str(), cameraPath.SelectedPoint() == static_cast<int>(index)))
 		{
 			cameraPath.SelectPoint(static_cast<int>(index));
+			if (m_engineCameraFollow)
+				m_followPathPosition = static_cast<float>(index);
 		}
 	}
 
@@ -148,4 +186,58 @@ void CameraWindow::Draw(CameraPathCreator& cameraPath, bool& open, bool& showCam
 			point.position = Root::Current().Render().GetEngineCamera().GetPosition();
 		}
 	}
+}
+
+bool CameraWindow::UpdateEngineCameraFollow(const CameraPathCreator& cameraPath, const Scene* scene, EngineCamera& camera)
+{
+	const CameraPathData& path = cameraPath.Data();
+	if (!m_engineCameraFollow || path.points.empty())
+		return false;
+
+	const int selectedPoint = cameraPath.SelectedPoint();
+	const std::size_t lastPoint = path.points.size() - 1;
+	if (selectedPoint != m_followSelectedPoint)
+	{
+		m_followSelectedPoint = selectedPoint;
+		if (selectedPoint >= 0 && static_cast<std::size_t>(selectedPoint) <= lastPoint)
+			m_followPathPosition = static_cast<float>(selectedPoint);
+	}
+	m_followPathPosition = glm::clamp(m_followPathPosition, 0.0f, static_cast<float>(lastPoint));
+	const std::size_t pointIndex = static_cast<std::size_t>(m_followPathPosition);
+	const float fraction = m_followPathPosition - static_cast<float>(pointIndex);
+	const CameraPathPoint& first = path.points[pointIndex];
+	const CameraPathPoint& next = path.points[std::min(pointIndex + 1, lastPoint)];
+	const glm::vec3 position = fraction > 0.0f
+		? EvaluateCameraPathSegment(path, pointIndex, fraction)
+		: first.position;
+
+	Entity* player = nullptr;
+	if (scene && (first.lookAtPlayer || next.lookAtPlayer))
+	{
+		for (const auto& entity : scene->Objects())
+		{
+			if (entity && entity->GetCapability<IPlayerControlled>())
+			{
+				player = entity.get();
+				break;
+			}
+		}
+	}
+	const glm::vec3 playerPosition = player ? player->WorldCenterPosition() : glm::vec3(0.0f);
+	const auto directionAt = [&](const CameraPathPoint& point)
+	{
+		if (point.lookAtPlayer && player)
+		{
+			const glm::vec3 direction = playerPosition - position;
+			if (glm::dot(direction, direction) > 1e-8f)
+				return glm::normalize(direction);
+		}
+		return glm::dot(point.facing, point.facing) > 1e-8f
+			? glm::normalize(point.facing)
+			: camera.GetFacing();
+	};
+	const glm::vec3 firstFacing = directionAt(first);
+	const glm::vec3 facing = glm::mix(firstFacing, directionAt(next), fraction);
+	camera.SetPose(position, glm::dot(facing, facing) > 1e-8f ? facing : firstFacing);
+	return true;
 }

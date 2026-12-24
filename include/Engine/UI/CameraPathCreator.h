@@ -22,10 +22,13 @@ public:
 	void SelectTrigger() { m_selectedPart = SelectedPart::Trigger; }
 	bool TriggerSelected() const { return m_selectedPart == SelectedPart::Trigger; }
 	void TranslateAll(const glm::vec3& delta);
+	void SetMoveEntirePathGizmo(bool enabled) { m_moveEntirePathGizmo = enabled; }
+	bool MoveEntirePathGizmo() const { return m_moveEntirePathGizmo; }
 
 
 private:
 	CameraPathData m_data;
 	int m_selectedPoint = -1;
 	SelectedPart m_selectedPart = SelectedPart::Camera;
+	bool m_moveEntirePathGizmo = false;
 };

@@ -501,6 +501,13 @@ void RenderManager::UpdateCameraPhase(const Input& input, const EngineState& eng
 				m_engineCameraPathInitialized = true;
 			}
 		}
+		FrontEndManager& frontEnd = Root::Current().FrontEnd();
+		if (frontEnd.FrontEndModeValue() == FrontEndMode::EngineEditor &&
+			frontEnd.EditorGUI().UpdateEngineCameraFollow(Root::Current().Scenes().ActiveLevel(), *m_engineCamera))
+		{
+			m_cameraManager.SetActiveCamera(*m_engineCamera);
+			return;
+		}
 		m_cameraManager.Update(input);
 	}
 }

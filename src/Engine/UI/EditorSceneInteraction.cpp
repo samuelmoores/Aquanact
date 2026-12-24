@@ -367,6 +367,8 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 	LevelCollider* selectedLevelCollider = nullptr;
 	CameraPathPoint* selectedCameraPathPoint = nullptr;
 	bool selectedCameraPathTrigger = false;
+	bool selectedCameraPathWhole = false;
+	glm::vec3 cameraPathCenter(0.0f);
 	std::vector<PointLight>& pointLights = Root::Current().Render().Lights().PointLights();
 	std::vector<SpotLight>& spotLights = Root::Current().Render().Lights().SpotLights();
 	if (context.selection->pointLightIndex >= 0 &&
@@ -389,15 +391,25 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 	{
 		const int selectedPoint = context.cameraPath->SelectedPoint();
 		auto& points = context.cameraPath->Data().points;
+		selectedCameraPathWhole = context.cameraPath->MoveEntirePathGizmo() && !points.empty();
+		if (selectedCameraPathWhole)
+		{
+			for (const CameraPathPoint& point : points)
+				cameraPathCenter += point.position;
+			cameraPathCenter /= static_cast<float>(points.size());
+		}
 		if (selectedPoint >= 0 && selectedPoint < static_cast<int>(points.size()))
 		{
 			selectedCameraPathPoint = &points[static_cast<std::size_t>(selectedPoint)];
 			selectedCameraPathTrigger = context.cameraPath->TriggerSelected() && selectedCameraPathPoint->island;
 		}
 	}
-	if (selectedCameraPathPoint)
+	if (selectedCameraPathWhole)
+		selectedCameraPathPoint = nullptr;
+	if (selectedCameraPathPoint || selectedCameraPathWhole)
 	{
 		selectedEntity = nullptr;
+		selectedSocket = nullptr;
 		selectedPointLight = nullptr;
 		selectedSpotLight = nullptr;
 		selectedLevelCollider = nullptr;
@@ -409,7 +421,7 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 	bool gizmoOwnsMouse = false;
 
 #ifdef AQUANACT_EDITOR
-	if (!boxFaceDragMode && (selectedEntity || selectedPointLight || selectedSpotLight || selectedLevelCollider || selectedCameraPathPoint))
+	if (!boxFaceDragMode && (selectedEntity || selectedPointLight || selectedSpotLight || selectedLevelCollider || selectedCameraPathPoint || selectedCameraPathWhole))
 	{
 		ImGuizmo::SetDrawlist(ImGui::GetBackgroundDrawList());
 		ImGuizmo::SetRect(0.0f, 0.0f, io.DisplaySize.x, io.DisplaySize.y);
@@ -424,9 +436,11 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 					? glm::normalize(selectedSpotLight->direction) : glm::vec3(0.0f, -1.0f, 0.0f)))
 			: selectedLevelCollider
 			? glm::translate(glm::mat4(1.0f), selectedLevelCollider->Position())
-			: glm::translate(glm::mat4(1.0f), selectedCameraPathTrigger
-				? selectedCameraPathPoint->triggerPosition
-				: selectedCameraPathPoint->position);
+			: glm::translate(glm::mat4(1.0f), selectedCameraPathWhole
+				? cameraPathCenter
+				: selectedCameraPathTrigger
+					? selectedCameraPathPoint->triggerPosition
+					: selectedCameraPathPoint->position);
 		if (selectedLevelCollider)
 		{
 			gizmoMatrix = glm::translate(glm::mat4(1.0f), selectedLevelCollider->Position());
@@ -482,9 +496,9 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 		else
 		{
 			if (!context.gizmoTranslate || *context.gizmoTranslate) gizmoOperationFlags |= ImGuizmo::TRANSLATE;
-			if (!selectedCameraPathPoint && !selectedPointLight && context.gizmoRotate && *context.gizmoRotate) gizmoOperationFlags |= ImGuizmo::ROTATE;
+			if (!selectedCameraPathPoint && !selectedCameraPathWhole && !selectedPointLight && context.gizmoRotate && *context.gizmoRotate) gizmoOperationFlags |= ImGuizmo::ROTATE;
 		}
-		if (!selectedSocket && !selectedCameraPathPoint && !selectedPointLight && !selectedSpotLight && context.gizmoScale && *context.gizmoScale) gizmoOperationFlags |= ImGuizmo::SCALE;
+		if (!selectedSocket && !selectedCameraPathPoint && !selectedCameraPathWhole && !selectedPointLight && !selectedSpotLight && context.gizmoScale && *context.gizmoScale) gizmoOperationFlags |= ImGuizmo::SCALE;
 		const bool gizmoEnabled = gizmoOperationFlags != 0;
 		const bool manipulated = gizmoEnabled && ImGuizmo::Manipulate(
 			glm::value_ptr(viewMatrix),
@@ -564,6 +578,10 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 						selectedLevelCollider->SetScale(glm::vec3(scaleValues[0], scaleValues[1], scaleValues[2]));
 				}
 				PhysicsWorld::Instance().Update(*selectedLevelCollider);
+			}
+			else if (selectedCameraPathWhole)
+			{
+				context.cameraPath->TranslateAll(glm::vec3(gizmoMatrix[3]) - cameraPathCenter);
 			}
 			else if (selectedCameraPathPoint)
 			{

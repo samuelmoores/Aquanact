@@ -146,7 +146,10 @@ void EngineCamera::SyncFlyOrientationFromFacing()
 	glm::vec3 facing = glm::normalize(m_front);
 	m_yaw = glm::degrees(atan2f(facing.z, facing.x));
 	m_pitch = glm::degrees(asinf(glm::clamp(facing.y, -1.0f, 1.0f)));
-	m_right = glm::normalize(glm::cross(m_front, glm::vec3(0.0f, 1.0f, 0.0f)));
+	const glm::vec3 right = glm::cross(m_front, glm::vec3(0.0f, 1.0f, 0.0f));
+	m_right = glm::dot(right, right) > 1e-8f
+		? glm::normalize(right)
+		: glm::vec3(1.0f, 0.0f, 0.0f);
 	m_up = glm::normalize(glm::cross(m_right, m_front));
 	m_view_matrix = glm::lookAt(m_position, m_position + m_front, m_up);
 }

@@ -415,6 +415,7 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 		{
 			PathedCamera& previewCamera = Root::Current().Render().GetPathedCamera();
 			EngineCamera& orientationCamera = Root::Current().Render().GetEngineCamera();
+			const bool moveEngineCameraToPreview = ImGui::Button("Move Engine Camera to Position");
 			if (!creator.m_cameraPreviewSensitivityInitialized)
 			{
 				creator.m_cameraPreviewLookSensitivity = orientationCamera.LookSensitivity();
@@ -582,6 +583,11 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 			}
 			if (glm::dot(selectedUp, selectedUp) <= 1e-8f)
 				selectedUp = glm::vec3(0.0f, 1.0f, 0.0f);
+			if (moveEngineCameraToPreview)
+			{
+				orientationCamera.SetPose(cameraPosition, cameraFacing);
+				creator.m_cameraPreviewFacing = cameraFacing;
+			}
 			previewCamera.ClearOverridePosition();
 			previewCamera.SetPose(cameraPosition, cameraFacing, selectedUp);
 		}

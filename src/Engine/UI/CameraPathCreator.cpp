@@ -8,6 +8,7 @@ void CameraPathCreator::Clear()
 	m_data.points.clear();
 	m_selectedPoint = -1;
 	m_selectedPart = SelectedPart::Camera;
+	m_moveEntirePathGizmo = false;
 }
 
 void CameraPathCreator::AddPoint(

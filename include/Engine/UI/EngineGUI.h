@@ -39,6 +39,7 @@ public:
 	// by the packaged game before project loading starts.
 	void DrawBootImage() const;
 	void Draw(const Camera& camera, FileManager& fileManager, SceneManager& SceneManager, ProjectManager& projectManager);
+	bool UpdateEngineCameraFollow(const Scene* scene, EngineCamera& camera);
 	void EndFrame();
 
 	// Visibility flags

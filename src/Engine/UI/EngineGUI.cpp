@@ -492,6 +492,11 @@ void EngineGUI::Draw(const Camera& camera, FileManager& fileManager, SceneManage
 
 }
 
+bool EngineGUI::UpdateEngineCameraFollow(const Scene* scene, EngineCamera& camera)
+{
+	return m_windowState.showCameraWindow && m_cameraWindow.UpdateEngineCameraFollow(m_cameraPathCreator, scene, camera);
+}
+
 void EngineGUI::EndFrame()
 {
 	ImGui::Render();
