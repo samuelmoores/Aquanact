@@ -317,24 +317,23 @@ void CharacterEditor::CaptureEngineCameraView()
 
 void CharacterEditor::DrawDebug(const Camera& camera)
 {
-	if (!m_dresserTrigger)
-		if (const Scene* scene = Root::Current().Scenes().ActiveLevel())
-			for (const auto& entity : scene->Objects())
-				if (entity && entity->GetComponent<TriggerSphereDresser>())
-				{
-					m_dresserTrigger = entity.get();
-					break;
-				}
+	// Debug drawing can run after editor actions remove entities in the same
+	// frame. Never trust cached raw pointers here; resolve them against the
+	// active scene before using them.
+	m_dresserTrigger = nullptr;
+	m_player = nullptr;
+	if (const Scene* scene = Root::Current().Scenes().ActiveLevel())
+		for (const auto& entity : scene->Objects())
+		{
+			if (!entity)
+				continue;
+			if (!m_dresserTrigger && entity->GetComponent<TriggerSphereDresser>())
+				m_dresserTrigger = entity.get();
+			if (!m_player && entity->GetComponent<PlayerController>())
+				m_player = entity.get();
+		}
 	if (!m_dresserTrigger)
 		return;
-	if (!m_player)
-		if (const Scene* scene = Root::Current().Scenes().ActiveLevel())
-			for (const auto& entity : scene->Objects())
-				if (entity && entity->GetComponent<PlayerController>())
-				{
-					m_player = entity.get();
-					break;
-				}
 	const glm::vec3 playerPosition = m_player ? DestinationPosition(*m_player) : m_dresserTrigger->WorldPosition();
 	if (m_showPositionDebugSphere)
 	{

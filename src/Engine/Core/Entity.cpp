@@ -21,10 +21,26 @@
 #include <utility>
 #include <limits>
 #include <filesystem>
+#include <mutex>
+#include <unordered_set>
 
 namespace
 {
 	unsigned int g_nextEntityId = 1;
+	std::mutex g_liveEntitiesMutex;
+	std::unordered_set<const Entity*> g_liveEntities;
+
+	void RegisterEntity(const Entity* entity)
+	{
+		std::lock_guard<std::mutex> lock(g_liveEntitiesMutex);
+		g_liveEntities.insert(entity);
+	}
+
+	void UnregisterEntity(const Entity* entity)
+	{
+		std::lock_guard<std::mutex> lock(g_liveEntitiesMutex);
+		g_liveEntities.erase(entity);
+	}
 
 	struct PhysicsBinding
 	{
@@ -56,6 +72,7 @@ Entity::Entity(std::string name, bool addDefaultComponents)
 	// Each entity gets a monotonically increasing id so runtime systems can
 	// distinguish instances even when the display name changes.
 	m_id = g_nextEntityId++;
+	RegisterEntity(this);
 	if (addDefaultComponents)
 	{
 		AddComponent<EntityStateMachine>();
@@ -66,6 +83,7 @@ Entity::Entity(std::string name, bool addDefaultComponents)
 Entity::Entity(std::vector<Vertex3D> vertices, std::vector<uint32_t> faces)
 {
 	m_id = g_nextEntityId++;
+	RegisterEntity(this);
 	m_skinned = false;
 	m_mesh = new Mesh(vertices, faces);
 	SyncSubmeshColliderSettings();
@@ -86,6 +104,7 @@ Entity::Entity(const char* modelFile, bool addDefaultComponents, bool loadAnimat
 	// Imported models are converted into entities with a mesh, shader, and any
 	// default components required by the asset type.
 	m_id = g_nextEntityId++;
+	RegisterEntity(this);
 	m_position = glm::vec3(0);
 	m_rotation = glm::vec3(0);
 	m_scale = glm::vec3(1);
@@ -150,7 +169,16 @@ Entity::~Entity()
 		m_children.back()->Detach(true);
 	}
 	Detach(false);
+	UnregisterEntity(this);
 	delete m_mesh;
+}
+
+bool Entity::IsAlive(const Entity* entity)
+{
+	if (!entity)
+		return false;
+	std::lock_guard<std::mutex> lock(g_liveEntitiesMutex);
+	return g_liveEntities.find(entity) != g_liveEntities.end();
 }
 
 Mesh* Entity::GetMesh()
@@ -490,6 +518,11 @@ void Entity::OnTriggerExit(Entity& triggerOwner)
 
 glm::mat4 Entity::BuildModelMatrix()
 {
+	// Some engine and game systems hold borrowed Entity pointers. If an entity
+	// was removed earlier in the frame, fail closed before reading its fields.
+	if (!IsAlive(this))
+		return glm::mat4(1.0f);
+
 	auto m = glm::translate(glm::mat4(1), m_position);
 	m = glm::rotate(m, m_rotation[1], glm::vec3(0, 1, 0));
 	m = glm::rotate(m, m_rotation[0], glm::vec3(1, 0, 0));
@@ -498,6 +531,8 @@ glm::mat4 Entity::BuildModelMatrix()
 	if (!m_parent)
 		return m;
 
+	if (!IsAlive(m_parent))
+		return m;
 	glm::mat4 parentTransform = m_parent->BuildModelMatrix();
 	glm::mat4 socketTransform(1.0f);
 	if (!m_parentSocketName.empty()

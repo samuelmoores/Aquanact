@@ -81,6 +81,9 @@ public:
 	// Entity-level bindables are separate from component bindables so the UI
 	// can query core transform or gameplay state directly from the entity.
 	virtual const char* TypeName() const { return "Entity"; }
+	// Can be used to reject a borrowed Entity pointer after its owner destroys it.
+	// This is a point-in-time check and does not extend the entity's lifetime.
+	static bool IsAlive(const Entity* entity);
 	virtual std::vector<BindableMember> GetBindableMembers() const { return {}; }
 	virtual bool TryGetBindableValue(const std::string&, float&) const { return false; }
 	enum class PhysicsEvent : unsigned int { Collide = 1, Overlap = 2, OverlapEnd = 4 };
