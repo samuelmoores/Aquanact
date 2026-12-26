@@ -1740,6 +1740,10 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 	m_highlightColour = MyGUI::Colour(asset.highlightR, asset.highlightG, asset.highlightB);
 	m_selectedColour = MyGUI::Colour(asset.selectedR, asset.selectedG, asset.selectedB);
 	m_loadedAsset = asset;
+	const std::size_t repairedParentLinks = GameGUIAssetUtils::NormalizeParentHierarchy(m_loadedAsset);
+	if (repairedParentLinks > 0)
+		Root::Current().Debugger().LogMessage("GameGUI repaired " + std::to_string(repairedParentLinks)
+			+ " missing or cyclic widget parent link(s) in " + m_loadedAsset.name);
 	m_runtimeWidgetLookup.clear();
 	std::unordered_map<std::string, MyGUI::Widget*> createdWidgets;
 	for (const GameGUIWidgetDef& widget : m_loadedAsset.widgets)

@@ -14,6 +14,7 @@
 #include <cctype>
 #include <fstream>
 #include <iterator>
+#include <unordered_set>
 #include <vector>
 
 namespace GameGUICreatorHelpers {
@@ -193,10 +194,11 @@ namespace GameGUICreatorHelpers {
 		}
 
 		// Walk upward through the parent chain and stop if we encounter the child.
+		std::unordered_set<std::string> visited;
 		std::string currentParent = parentName;
 		while (!currentParent.empty())
 		{
-			if (currentParent == childName)
+			if (currentParent == childName || !visited.insert(currentParent).second)
 			{
 				return true;
 			}
@@ -832,6 +834,7 @@ namespace GameGUICreatorHelpers {
 				}
 			}
 		}
+		GameGUIAssetUtils::NormalizeParentHierarchy(asset);
 
 		return asset;
 	}

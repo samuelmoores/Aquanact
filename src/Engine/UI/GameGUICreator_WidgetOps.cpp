@@ -5,11 +5,13 @@
 #include "Engine/Core/Window.h"
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/SceneManager.h"
+#include "Engine/UI/GameGUIAssetUtils.h"
 #include "Engine/UI/GameGUICreatorHelpers.h"
 
 #include <algorithm>
 #include <cmath>
 #include <imgui.h>
+#include <unordered_set>
 
 void GameGUICreator::AddButtonWidget()
 {
@@ -24,15 +26,15 @@ void GameGUICreator::AddButtonWidget()
 	widget.defaultHeight = widget.height = 40;
 	widget.texture = m_newWidgetTexture;
 	widget.layer = "Main";
-	widget.parentName = m_newWidgetParentPanel;
+	widget.parentName = m_newWidgetParentWidget;
 	widget.action = m_newWidgetAction;
 	widget.launchLevel = m_newWidgetLaunchLevel;
 	widget.targetPanel = m_newWidgetTargetPanel;
 	CenterWidget(widget);
 	asset.widgets.push_back(widget);
-	if (!m_newWidgetParentPanel.empty())
+	if (!m_newWidgetParentWidget.empty())
 	{
-		auto panel = std::find_if(asset.widgets.begin(), asset.widgets.end(), [this](const GameGUIWidgetDef& candidate) { return candidate.type == "Panel" && candidate.name == m_newWidgetParentPanel; });
+		auto panel = std::find_if(asset.widgets.begin(), asset.widgets.end(), [this](const GameGUIWidgetDef& candidate) { return candidate.type == "Panel" && candidate.name == m_newWidgetParentWidget; });
 		if (panel != asset.widgets.end())
 		{
 			// Apply the panel's current text defaults only when the button is
@@ -48,7 +50,7 @@ void GameGUICreator::AddButtonWidget()
 			}
 		}
 	}
-	m_newWidgetParentPanel.clear();
+	m_newWidgetParentWidget.clear();
 	m_selectedWidgetIndex = static_cast<int>(asset.widgets.size() - 1);
 	SaveSelectedRoleGUI();
 }
@@ -59,7 +61,7 @@ bool GameGUICreator::AddImageWidget()
 	GameGUIWidgetDef widget;
 	widget.type = "Image";
 	widget.name = MakeUniqueWidgetName(asset, m_newWidgetName[0] != '\0' ? m_newWidgetName : "Image");
-	widget.parentName = m_newWidgetParentPanel;
+	widget.parentName = m_newWidgetParentWidget;
 	widget.solidWhiteBox = m_newWidgetSolidWhiteBox;
 	widget.texture = widget.solidWhiteBox ? std::string{} : m_newWidgetTexture;
 	widget.layer = "Main";
@@ -96,7 +98,7 @@ void GameGUICreator::AddIconWidget()
 	GameGUIWidgetDef widget;
 	widget.type = "Icon";
 	widget.name = MakeUniqueWidgetName(asset, m_newWidgetName[0] != '\0' ? m_newWidgetName : "Icon");
-	widget.parentName = m_newWidgetParentPanel;
+	widget.parentName = m_newWidgetParentWidget;
 	widget.skin = iconSkins[std::clamp(m_newWidgetIconIndex, 0, 3)];
 	widget.width = widget.defaultWidth = std::max(8, m_newWidgetImageWidth);
 	widget.height = widget.defaultHeight = std::max(8, m_newWidgetImageHeight);
@@ -113,7 +115,7 @@ void GameGUICreator::AddProgressBarWidget()
 	GameGUIWidgetDef widget;
 	widget.type = "ProgressBar";
 	widget.name = MakeUniqueWidgetName(asset, m_newWidgetName[0] != '\0' ? m_newWidgetName : "ProgressBar");
-	widget.parentName = m_newWidgetParentPanel;
+	widget.parentName = m_newWidgetParentWidget;
 	widget.texture = m_newWidgetTexture;
 	widget.layer = "Main";
 	if (!GameGUICreatorHelpers::RefreshTextureBaseline(widget, widget.texture, true))
@@ -159,7 +161,7 @@ void GameGUICreator::AddTextWidget()
 	GameGUIWidgetDef widget;
 	widget.type = "Text";
 	widget.name = MakeUniqueWidgetName(asset, m_newWidgetName[0] != '\0' ? m_newWidgetName : "Text");
-	widget.parentName = m_newWidgetParentPanel;
+	widget.parentName = m_newWidgetParentWidget;
 	widget.text = widget.name;
 	widget.width =         500;
 	widget.height =        100;
@@ -291,10 +293,18 @@ void GameGUICreator::DrawWidgetParentPanelField(GameGUIAsset& asset, GameGUIWidg
 		{
 			CenterWidget(widget);
 		}
-		if (widget.action == GameGUIActionType::SubPanel && widget.targetPanel == parentName)
+		std::string owningPanel;
+		if (!parentName.empty())
 		{
-			widget.targetPanel.clear();
+			const auto newParent = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&parentName](const GameGUIWidgetDef& candidate)
+			{
+				return candidate.name == parentName;
+			});
+			if (newParent != asset.widgets.end())
+				owningPanel = OwningPanelName(asset, *newParent);
 		}
+		if (widget.action == GameGUIActionType::SubPanel && widget.targetPanel == owningPanel)
+			widget.targetPanel.clear();
 		for (GameGUIWidgetDef& panel : asset.widgets)
 		{
 			if (panel.type == "Panel" && (panel.name == previousParent || panel.name == parentName))
@@ -302,10 +312,8 @@ void GameGUICreator::DrawWidgetParentPanelField(GameGUIAsset& asset, GameGUIWidg
 				ApplyPanelButtonLayout(panel);
 			}
 		}
-		if (!parentName.empty())
-		{
-			m_activeEditingPanel = parentName;
-		}
+		if (!owningPanel.empty())
+			m_activeEditingPanel = owningPanel;
 		SyncRuntimePreview();
 		SaveSelectedRoleGUI();
 	};
@@ -413,6 +421,7 @@ void GameGUICreator::DeleteSelectedWidget()
 
 	const std::size_t selectedIndex = static_cast<std::size_t>(m_selectedWidgetIndex);
 	const std::string deletedName = asset.widgets[selectedIndex].name;
+	const bool deletedWidgetWorldAnchored = asset.widgets[selectedIndex].worldAnchored;
 	const std::string parentName = asset.widgets[selectedIndex].type == "Button"
 		? asset.widgets[selectedIndex].parentName : std::string{};
 
@@ -420,6 +429,28 @@ void GameGUICreator::DeleteSelectedWidget()
 	{
 		if (widget.parentName == deletedName)
 		{
+			if (!widget.worldAnchored && !deletedWidgetWorldAnchored)
+			{
+				int absoluteX = widget.x;
+				int absoluteY = widget.y;
+				const GameGUIWidgetDef* current = &widget;
+				std::unordered_set<std::string> visited;
+				while (current && !current->parentName.empty()
+					&& visited.insert(current->name).second)
+				{
+					const GameGUIWidgetDef* parent = GameGUIAssetUtils::FindWidget(asset, current->parentName);
+					if (!parent || parent->worldAnchored)
+						break;
+					absoluteX += parent->x + (parent->width - current->width) / 2;
+					absoluteY += parent->y + (parent->height - current->height) / 2;
+					current = parent;
+				}
+				if (current && current->parentName.empty())
+				{
+					widget.x = absoluteX;
+					widget.y = absoluteY;
+				}
+			}
 			widget.parentName.clear();
 		}
 		if (widget.targetPanel == deletedName)
@@ -429,6 +460,10 @@ void GameGUICreator::DeleteSelectedWidget()
 	}
 
 	asset.widgets.erase(asset.widgets.begin() + static_cast<std::ptrdiff_t>(m_selectedWidgetIndex));
+	if (m_newWidgetParentWidget == deletedName)
+		m_newWidgetParentWidget.clear();
+	if (m_newWidgetTargetPanel == deletedName)
+		m_newWidgetTargetPanel.clear();
 	if (!parentName.empty())
 	{
 		const auto parent = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&parentName](const GameGUIWidgetDef& widget)
@@ -451,4 +486,24 @@ void GameGUICreator::DeleteSelectedWidget()
 
 	SaveSelectedRoleGUI();
 	SyncRuntimePreview();
+}
+
+void GameGUICreator::RenameWidget(GameGUIAsset& asset, GameGUIWidgetDef& widget, const std::string& newName)
+{
+	if (newName.empty() || newName == widget.name)
+		return;
+
+	const std::string previousName = widget.name;
+	widget.name = newName;
+	if (m_newWidgetParentWidget == previousName)
+		m_newWidgetParentWidget = newName;
+	for (GameGUIWidgetDef& other : asset.widgets)
+	{
+		if (other.parentName == previousName)
+			other.parentName = newName;
+		if (other.targetPanel == previousName)
+			other.targetPanel = newName;
+	}
+	if (m_activeEditingPanel == previousName)
+		m_activeEditingPanel = newName;
 }

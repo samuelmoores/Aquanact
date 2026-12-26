@@ -9,6 +9,7 @@
 #include "Engine/Core/ComponentFactory.h"
 #include "Engine/Core/Controller.h"
 #include "Engine/Core/Entity.h"
+#include "Engine/Core/EntityMedia.h"
 #include "Engine/Core/ProjectStateData.h"
 #include "Engine/Core/PhysicsWorld.h"
 #include "Engine/Core/ParticleSystem.h"
@@ -27,6 +28,37 @@
 #include <iostream>
 #include <memory>
 #include <filesystem>
+
+namespace
+{
+	void RestorePositionClips(Animations& animations, const std::vector<std::string>& data)
+	{
+		for (std::size_t cursor = 1; cursor + 1 < data.size(); ++cursor)
+			if (data[cursor] == "positionclips1")
+			{
+				try
+				{
+					const std::size_t count = static_cast<std::size_t>(std::stoul(data[cursor + 1]));
+					std::size_t item = cursor + 2;
+					for (std::size_t clipIndex = 0; clipIndex < count && item + 2 < data.size(); ++clipIndex)
+					{
+						const std::string name = ProjectStateFormat::UnescapeField(data[item++]);
+						const float length = std::stof(data[item++]);
+						const std::size_t keyCount = static_cast<std::size_t>(std::stoul(data[item++]));
+						if (!animations.AddPositionClip(name, length)) break;
+						for (std::size_t key = 0; key < keyCount && item + 3 < data.size(); ++key)
+						{
+							const float time = std::stof(data[item++]);
+							const glm::vec3 position(std::stof(data[item++]), std::stof(data[item++]), std::stof(data[item++]));
+							animations.AddPositionKeyframe(name, time, position);
+						}
+					}
+				}
+				catch (const std::exception&) {}
+				return;
+			}
+	}
+}
 
 struct NewClassConfiguration
 {
@@ -745,6 +777,9 @@ void SceneManager::ApplyProjectState(
 			if (pendingComponent.type == "gamecomponent")
 			{
 				const auto& record = pendingComponent.componentRecord;
+				if (pendingComponent.componentClassName == "Animations")
+					if (auto* existingAnimations = object->GetComponent<Animations>())
+						RestorePositionClips(*existingAnimations, record);
 				if (record.size() > 1 && record[1] == ComponentState::Marker)
 				{
 					Component* existing = object->GetComponentByName(record.front());
@@ -772,6 +807,8 @@ void SceneManager::ApplyProjectState(
 							for (const auto& [state, event] : pendingComponent.soundEvents)
 								sounds->Add(state, { event.soundName, event.frame, event.volume, event.randomSample });
 						}
+						if (auto* animations = dynamic_cast<Animations*>(component.get()))
+							RestorePositionClips(*animations, pendingComponent.componentRecord);
 						if (auto* trigger = dynamic_cast<TriggerSphere*>(component.get()))
 						{
 							if (pendingComponent.triggerRadius >= 0.0f) trigger->SetRadius(pendingComponent.triggerRadius);

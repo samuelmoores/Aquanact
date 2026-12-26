@@ -1,7 +1,42 @@
 #include "Engine/UI/GameGUIAssetUtils.h"
 
+#include <unordered_set>
+
 namespace GameGUIAssetUtils
 {
+	std::size_t NormalizeParentHierarchy(GameGUIAsset& asset)
+	{
+		std::size_t repairedLinks = 0;
+		for (GameGUIWidgetDef& widget : asset.widgets)
+		{
+			if (!widget.parentName.empty() && !FindWidget(asset, widget.parentName))
+			{
+				widget.parentName.clear();
+				++repairedLinks;
+			}
+		}
+
+		for (GameGUIWidgetDef& widget : asset.widgets)
+		{
+			std::unordered_set<std::string> visited{ widget.name };
+			std::string parentName = widget.parentName;
+			while (!parentName.empty())
+			{
+				if (!visited.insert(parentName).second)
+				{
+					widget.parentName.clear();
+					++repairedLinks;
+					break;
+				}
+				const GameGUIWidgetDef* parent = FindWidget(asset, parentName);
+				if (!parent)
+					break;
+				parentName = parent->parentName;
+			}
+		}
+		return repairedLinks;
+	}
+
 	void RestoreLegacyPanelButtonGaps(GameGUIAsset& asset)
 	{
 		for (GameGUIWidgetDef& panel : asset.widgets)

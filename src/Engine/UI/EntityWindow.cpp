@@ -295,7 +295,7 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 					&& animationOwner.GetComponent<Sounds>() == nullptr;
 				if (addedDefaultSounds)
 					animationOwner.AddComponent<Sounds>();
-				const bool mediaChanged = !cutscene && DrawEntityMedia(animationOwner, true);
+				const bool mediaChanged = !cutscene && DrawEntityMedia(animationOwner, *componentOwner, true);
 				if (addedDefaultSounds || mediaChanged)
 				{
 					ProjectManager& projects = Root::Current().Projects();
@@ -814,9 +814,9 @@ void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) c
 	ImGui::Unindent(28.0f);
 }
 
-bool EntityWindow::DrawEntityMedia(Entity& owner, bool allowRemoval) const
+bool EntityWindow::DrawEntityMedia(Entity& owner, Entity& transformTarget, bool allowRemoval) const
 {
-	return EntityStateMachineWindow::DrawMedia(owner, m_stateMachineMedia, allowRemoval);
+	return EntityStateMachineWindow::DrawMedia(owner, transformTarget, m_stateMachineMedia, allowRemoval);
 }
 
 bool EntityWindow::DrawStateMachineButton() const

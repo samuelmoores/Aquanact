@@ -278,6 +278,7 @@ namespace {
 			widget.name = widget.text;
 			for (GameGUIWidgetDef& other : asset.widgets) if (other.parentName == previousName) other.parentName = widget.name;
 		}
+		GameGUIAssetUtils::NormalizeParentHierarchy(asset);
 
 		return asset;
 	}

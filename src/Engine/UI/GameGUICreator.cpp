@@ -37,30 +37,6 @@ namespace {
 		return index < std::size(names) ? names[index] : "Unknown";
 	}
 
-	bool WouldCreateParentCycle(const GameGUIAsset& asset, const std::string& childName, const std::string& parentName)
-	{
-		if (childName.empty() || parentName.empty() || childName == parentName)
-		{
-			return childName == parentName;
-		}
-
-		std::string currentParent = parentName;
-		while (!currentParent.empty())
-		{
-			if (currentParent == childName)
-			{
-				return true;
-			}
-			auto it = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&currentParent](const GameGUIWidgetDef& widget) { return widget.name == currentParent; });
-			if (it == asset.widgets.end())
-			{
-				return false;
-			}
-			currentParent = it->parentName;
-		}
-		return false;
-	}
-
 	Entity* FindEntity(Scene* scene, const std::string& name)
 	{
 	if (!scene) return nullptr;

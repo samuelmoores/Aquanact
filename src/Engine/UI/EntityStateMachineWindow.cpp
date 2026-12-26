@@ -186,7 +186,7 @@ void EntityStateMachineWindow::Draw(EntityStateMachine& machine)
 	EndPopup(machine);
 }
 
-bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaUiState& ui, bool allowRemoval)
+bool EntityStateMachineWindow::DrawMedia(Entity& owner, Entity& transformTarget, EntityStateMachineMediaUiState& ui, bool allowRemoval)
 {
 	auto* animations = owner.GetComponent<Animations>();
 	auto* sounds = owner.GetComponent<Sounds>();
@@ -221,28 +221,167 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaU
 			ui.previewPartitionBaseAnimation.clear();
 		}
 		const auto& clips = animations->Names();
+		const auto& positionClips = animations->PositionClips();
 		if (std::find(clips.begin(), clips.end(), ui.previewAnimationName) == clips.end())
 			ui.previewAnimationName = states.empty() && !clips.empty() ? clips.front() : std::string{};
-		changed |= DrawAnimationOverview(*animations, machine, sounds, states, ui);
+		if (!ui.positionAnimationName.empty()
+			&& std::none_of(positionClips.begin(), positionClips.end(), [&ui](const auto& clip)
+				{ return clip.name == ui.positionAnimationName; }))
+			ui.positionAnimationName.clear();
+		if (ui.positionAnimationName.empty())
+			changed |= DrawAnimationOverview(*animations, machine, sounds, states, ui);
+		else
+		{
+			auto clip = std::find_if(positionClips.begin(), positionClips.end(), [&ui](const auto& value)
+				{ return value.name == ui.positionAnimationName; });
+			if (clip != positionClips.end())
+			{
+				const bool legacyOwnerSpace = !clip->keyframes.empty()
+					&& glm::length(clip->keyframes.front().position - owner.Position()) < 0.001f;
+				float length = clip->lengthSeconds;
+				if (ImGui::DragFloat("Length (seconds)", &length, 0.05f, 0.01f, 3600.0f, "%.2f s"))
+				{
+					changed |= animations->SetPositionClipLength(clip->name, length);
+					ui.positionAnimationTime = std::min(ui.positionAnimationTime, length);
+					if (ui.selectedPositionKeyframe >= static_cast<int>(clip->keyframes.size()))
+						ui.selectedPositionKeyframe = -1;
+				}
+				const float timelineWidth = std::min(300.0f, ImGui::GetContentRegionAvail().x);
+				ImGui::InvisibleButton("##PositionAnimationTimeline", ImVec2(timelineWidth, 26.0f));
+				const ImVec2 timelineMin = ImGui::GetItemRectMin();
+				const ImVec2 timelineMax = ImGui::GetItemRectMax();
+				const float timelineLeft = timelineMin.x + 7.0f;
+				const float timelineRight = std::max(timelineLeft + 1.0f, timelineMax.x - 7.0f);
+				const float timelineSpan = timelineRight - timelineLeft;
+				const auto timeAtX = [&](float x)
+				{
+					return std::clamp((x - timelineLeft) / timelineSpan, 0.0f, 1.0f) * clip->lengthSeconds;
+				};
+				bool scrubbed = false;
+				if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+				{
+					const float mouseX = ImGui::GetIO().MousePos.x;
+					float nearestDistance = 9.0f;
+					int nearestKey = -1;
+					for (std::size_t keyIndex = 0; keyIndex < clip->keyframes.size(); ++keyIndex)
+					{
+						const float keyX = timelineLeft
+							+ std::clamp(clip->keyframes[keyIndex].seconds / clip->lengthSeconds, 0.0f, 1.0f) * timelineSpan;
+						const float distance = std::abs(keyX - mouseX);
+						if (distance < nearestDistance)
+						{
+							nearestDistance = distance;
+							nearestKey = static_cast<int>(keyIndex);
+						}
+					}
+					if (nearestKey >= 0)
+					{
+						ui.selectedPositionKeyframe = nearestKey;
+						ui.positionAnimationTime = clip->keyframes[static_cast<std::size_t>(nearestKey)].seconds;
+						scrubbed = true;
+						ui.draggingPositionTimeline = false;
+					}
+					else
+					{
+						ui.selectedPositionKeyframe = -1;
+						ui.draggingPositionTimeline = true;
+					}
+				}
+				if (ui.draggingPositionTimeline && ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				{
+					ui.positionAnimationTime = timeAtX(ImGui::GetIO().MousePos.x);
+					scrubbed = true;
+				}
+				if (ui.draggingPositionTimeline && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+				{
+					ui.positionAnimationTime = timeAtX(ImGui::GetIO().MousePos.x);
+					scrubbed = true;
+					ui.draggingPositionTimeline = false;
+				}
+				ImDrawList* drawList = ImGui::GetWindowDrawList();
+				drawList->AddRectFilled(timelineMin, timelineMax, IM_COL32(35, 39, 46, 255), 4.0f);
+				drawList->AddRect(timelineMin, timelineMax, IM_COL32(90, 96, 106, 255), 4.0f);
+				const float trackY = (timelineMin.y + timelineMax.y) * 0.5f;
+				drawList->AddLine(ImVec2(timelineLeft, trackY), ImVec2(timelineRight, trackY), IM_COL32(145, 151, 161, 255), 2.0f);
+				for (const auto& key : clip->keyframes)
+				{
+					const std::size_t keyIndex = static_cast<std::size_t>(&key - clip->keyframes.data());
+					const float keyX = timelineLeft + std::clamp(key.seconds / clip->lengthSeconds, 0.0f, 1.0f) * timelineSpan;
+					const ImU32 keyColor = static_cast<int>(keyIndex) == ui.selectedPositionKeyframe
+						? IM_COL32(255, 235, 90, 255) : IM_COL32(80, 220, 255, 255);
+					drawList->AddLine(ImVec2(keyX, timelineMin.y + 2.0f), ImVec2(keyX, timelineMax.y - 2.0f), keyColor, 4.0f);
+				}
+				const float playheadX = timelineLeft + std::clamp(ui.positionAnimationTime / clip->lengthSeconds, 0.0f, 1.0f) * timelineSpan;
+				drawList->AddLine(ImVec2(playheadX, timelineMin.y + 1.0f), ImVec2(playheadX, timelineMax.y - 1.0f),
+					IM_COL32(255, 170, 55, 255), 2.0f);
+				ImGui::SameLine();
+				ImGui::Text("%.2f s", ui.positionAnimationTime);
+				if (scrubbed)
+				{
+					glm::vec3 position = animations->EvaluatePositionClip(clip->name, ui.positionAnimationTime, transformTarget.Position());
+					if (legacyOwnerSpace)
+						position = transformTarget.DefaultPosition() + (position - owner.Position());
+					transformTarget.Translate(position - transformTarget.Position());
+				}
+				if (ImGui::Button("Keyframe Position"))
+				{
+					const glm::vec3 keyPosition = legacyOwnerSpace
+						? owner.Position() + (transformTarget.Position() - transformTarget.DefaultPosition())
+						: transformTarget.Position();
+					changed |= animations->AddPositionKeyframe(clip->name, ui.positionAnimationTime, keyPosition);
+					ui.selectedPositionKeyframe = -1;
+					for (std::size_t keyIndex = 0; keyIndex < clip->keyframes.size(); ++keyIndex)
+						if (std::abs(clip->keyframes[keyIndex].seconds - ui.positionAnimationTime) < 0.0001f)
+						{
+							ui.selectedPositionKeyframe = static_cast<int>(keyIndex);
+							break;
+						}
+				}
+				ImGui::SameLine();
+				ImGui::Text("%zu position keys", clip->keyframes.size());
+				if (ui.selectedPositionKeyframe >= 0
+					&& ui.selectedPositionKeyframe < static_cast<int>(clip->keyframes.size()))
+				{
+					const auto& key = clip->keyframes[static_cast<std::size_t>(ui.selectedPositionKeyframe)];
+					ImGui::Text("Keyframe position: X %.2f  Y %.2f  Z %.2f", key.position.x, key.position.y, key.position.z);
+				}
+			}
+		}
 
 		ImGui::Separator();
 		ImGui::TextUnformatted("Animations");
-		ImGui::BeginDisabled(clips.empty());
-		const std::string selectedClip = ui.previewAnimationName.empty()
+		const std::string selectedClip = !ui.positionAnimationName.empty()
+			? ui.positionAnimationName
+			: ui.previewAnimationName.empty()
 			? (states.empty() ? "No clips" : "<Preview State>")
 			: AnimationFileName(ui.previewAnimationName);
 		if (ImGui::BeginCombo("##PreviewClip", selectedClip.c_str()))
 		{
 			const auto selectClip = [&ui](const std::string& clip)
 			{
+				ui.positionAnimationName.clear();
 				ui.previewAnimationName = clip;
 				ui.previewFrame = 0;
 				ui.previewPlaybackBaseClip = -1;
 				ui.previewPlaybackOverlayClip = -1;
 				ui.previewPartitionEnabled = false;
 			};
+			if (ImGui::Selectable("+ Add Animation..."))
+			{
+				std::snprintf(ui.newPositionAnimationName, sizeof(ui.newPositionAnimationName), "New Animation");
+				ui.newPositionAnimationLength = 1.0f;
+				ui.addPositionAnimationPopup = true;
+				ImGui::OpenPopup("Add Position Animation");
+			}
 			if (!states.empty() && ImGui::Selectable("<Preview State>", ui.previewAnimationName.empty()))
 				selectClip({});
+			for (const auto& clip : positionClips)
+				if (ImGui::Selectable((clip.name + " [Position]").c_str(), ui.positionAnimationName == clip.name))
+				{
+					ui.positionAnimationName = clip.name;
+					ui.previewAnimationName.clear();
+					ui.positionAnimationTime = 0.0f;
+				}
 			for (std::size_t index = 0; index < clips.size(); ++index)
 			{
 				ImGui::PushID(static_cast<int>(index));
@@ -255,7 +394,27 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaU
 			}
 			ImGui::EndCombo();
 		}
-		ImGui::EndDisabled();
+		if (ui.addPositionAnimationPopup)
+		{
+			ui.addPositionAnimationPopup = false;
+			ImGui::OpenPopup("Add Position Animation");
+		}
+		if (ImGui::BeginPopupModal("Add Position Animation", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		{
+			ImGui::InputText("Name", ui.newPositionAnimationName, sizeof(ui.newPositionAnimationName));
+			ImGui::DragFloat("Length (seconds)", &ui.newPositionAnimationLength, 0.05f, 0.01f, 3600.0f, "%.2f s");
+			if (ImGui::Button("Add") && animations->AddPositionClip(ui.newPositionAnimationName, ui.newPositionAnimationLength))
+			{
+				ui.positionAnimationName = ui.newPositionAnimationName;
+				ui.previewAnimationName.clear();
+				ui.positionAnimationTime = 0.0f;
+				changed = true;
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+		}
 		ImGui::Unindent();
 	}
 	if (sounds && ui.showSoundControls && ImGui::CollapsingHeader("Sounds"))

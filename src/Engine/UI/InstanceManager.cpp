@@ -679,7 +679,7 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 						animator->Update(ImGui::GetIO().DeltaTime);
 				}
 				ImGui::Indent();
-				const bool changed = m_entityWindow.DrawEntityMedia(*m_stateMachinePreview);
+				const bool changed = m_entityWindow.DrawEntityMedia(*m_stateMachinePreview, *m_stateMachinePreview);
 				ImGui::Unindent();
 				if (changed)
 				{

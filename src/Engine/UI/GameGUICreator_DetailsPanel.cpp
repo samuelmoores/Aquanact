@@ -73,7 +73,7 @@ void GameGUICreator::DrawPanelWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 	if (ImGui::Button("Add Button"))
 	{
 		OpenCreateWidgetPopup(NewWidgetType::Button);
-		m_newWidgetParentPanel = widget.name;
+		m_newWidgetParentWidget = widget.name;
 	}
 
 	bool changed = false;
@@ -99,6 +99,8 @@ void GameGUICreator::DrawPanelWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 					if (child.targetPanel == previousName)
 						child.targetPanel = widget.name;
 				}
+				if (m_newWidgetParentWidget == previousName)
+					m_newWidgetParentWidget = widget.name;
 				if (m_activeEditingPanel == previousName)
 					m_activeEditingPanel = widget.name;
 				changed = true;

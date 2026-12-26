@@ -3,6 +3,7 @@
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/FrontEndManager.h"
 #include "Engine/UI/GameGUIManager.h"
+#include "Engine/UI/GameGUIAssetUtils.h"
 #include "Engine/UI/GameGUICreatorHelpers.h"
 #include "Engine/Core/Root.h"
 #include "Engine/Core/FileSystem.h"
@@ -57,7 +58,9 @@ namespace
 			{
 				return candidate.type == "Panel" && candidate.name == widget.targetPanel;
 			});
-			if (widget.targetPanel.empty() || target == asset.widgets.end() || widget.targetPanel == widget.parentName)
+			const GameGUIWidgetDef* source = GameGUIAssetUtils::FindOwningPanel(asset, widget);
+			if (!source || widget.targetPanel.empty() || target == asset.widgets.end()
+				|| target->name == source->name)
 			{
 				Root::Current().Debugger().LogMessage("GameGUI save warning: invalid SubPanel target for widget " + widget.name);
 			}
@@ -112,14 +115,17 @@ void GameGUICreator::ApplyProjectState(const std::vector<ProjectStateData::Pendi
 void GameGUICreator::SaveSelectedRoleGUI()
 {
 	GameGUIAsset& asset = CurrentGameGUI();
-	LogAssetReferenceWarnings(asset);
 	for (GameGUIWidgetDef& widget : asset.widgets)
 	{
 		if (widget.type != "Button" || widget.text.empty() || widget.name == widget.text) continue;
 		const std::string previousName = widget.name;
 		widget.name = widget.text;
+		if (m_newWidgetParentWidget == previousName)
+			m_newWidgetParentWidget = widget.name;
 		for (GameGUIWidgetDef& other : asset.widgets) if (other.parentName == previousName) other.parentName = widget.name;
 	}
+	GameGUIAssetUtils::NormalizeParentHierarchy(asset);
+	LogAssetReferenceWarnings(asset);
 	asset.boxSkin = m_boxSkinIndex == 0 ? "WindowFrameSkin" : m_boxSkinIndex == 1 ? "PanelSkin" : m_boxSkinIndex == 2 ? "ButtonSkin" : m_boxSkinIndex == 3 ? "ButtonEmptySkin" : m_boxSkinIndex == 4 ? "TabPanelSkin" : "ClientDefaultSkin";
 	asset.navigationMode = m_menuNavigationMode;
 	asset.boxPadding = m_boxPadding;
@@ -299,15 +305,12 @@ void GameGUICreator::SyncRuntimePreview()
 	auto& runtimeGUI = Root::Current().FrontEnd().RuntimeGUI();
 	RefreshActiveEditingPanel();
 	GameGUIAsset previewAsset = CurrentGameGUI();
-	if (!m_activeEditingPanel.empty())
+	for (GameGUIWidgetDef& widget : previewAsset.widgets)
 	{
-		for (GameGUIWidgetDef& widget : previewAsset.widgets)
+		widget.visible = widget.editorVisible;
+		if (!m_activeEditingPanel.empty() && widget.type == "Panel")
 		{
-			widget.visible = widget.editorVisible;
-			if (widget.type == "Panel")
-			{
-				widget.visible = widget.editorVisible && widget.name == m_activeEditingPanel;
-			}
+			widget.visible = widget.editorVisible && widget.name == m_activeEditingPanel;
 		}
 	}
 	runtimeGUI.LoadPreviewAsset(previewAsset);

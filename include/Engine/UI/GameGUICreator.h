@@ -67,6 +67,7 @@ private:
 	void CenterWidget(GameGUIWidgetDef& widget);
 	void ApplyPanelButtonLayout(GameGUIWidgetDef& panel);
 	void DeleteSelectedWidget();
+	void RenameWidget(GameGUIAsset& asset, GameGUIWidgetDef& widget, const std::string& newName);
 	void DrawWidgetParentPanelField(GameGUIAsset& asset, GameGUIWidgetDef& widget);
 	bool IsWidgetNameAvailable(const GameGUIAsset& asset, const std::string& name, const GameGUIWidgetDef* ignoredWidget = nullptr) const;
 	std::string MakeUniqueWidgetName(const GameGUIAsset& asset, const std::string& preferredName) const;
@@ -80,7 +81,7 @@ private:
 	void DrawCreateWidgetTextureField();
 	void DrawCreateActionField();
 	void DrawCreateLaunchLevelField();
-	void DrawCreateParentPanelField();
+	void DrawCreateParentWidgetField();
 	void DrawCreateTargetPanelField();
 	void OpenCreateWidgetPopup(NewWidgetType type);
 	void DrawCreateButtonPopup();
@@ -142,7 +143,7 @@ private:
 	GameGUIActionType m_newWidgetAction = GameGUIActionType::None;
 	std::string m_newWidgetLaunchLevel;
 	std::string m_newWidgetTargetPanel;
-	std::string m_newWidgetParentPanel;
+	std::string m_newWidgetParentWidget;
 	std::string m_activeEditingPanel;
 	bool m_newPanelVisible = true;
 	std::string m_bindingWidgetName;

@@ -161,6 +161,58 @@ int Animations::FindClip(const std::string& animationName) const
 	return -1;
 }
 
+bool Animations::AddPositionClip(std::string name, float lengthSeconds)
+{
+	if (name.empty() || std::any_of(m_positionClips.begin(), m_positionClips.end(),
+		[&name](const PositionClip& clip) { return clip.name == name; })) return false;
+	m_positionClips.push_back({ std::move(name), std::max(0.01f, lengthSeconds), {} });
+	return true;
+}
+
+bool Animations::AddPositionKeyframe(const std::string& name, float seconds, glm::vec3 position)
+{
+	auto clip = std::find_if(m_positionClips.begin(), m_positionClips.end(),
+		[&name](const PositionClip& value) { return value.name == name; });
+	if (clip == m_positionClips.end()) return false;
+	seconds = std::clamp(seconds, 0.0f, clip->lengthSeconds);
+	auto key = std::find_if(clip->keyframes.begin(), clip->keyframes.end(),
+		[seconds](const PositionKeyframe& value) { return std::abs(value.seconds - seconds) < 0.0001f; });
+	if (key == clip->keyframes.end()) clip->keyframes.push_back({ seconds, position });
+	else key->position = position;
+	std::sort(clip->keyframes.begin(), clip->keyframes.end(),
+		[](const PositionKeyframe& left, const PositionKeyframe& right) { return left.seconds < right.seconds; });
+	return true;
+}
+
+bool Animations::SetPositionClipLength(const std::string& name, float lengthSeconds)
+{
+	auto clip = std::find_if(m_positionClips.begin(), m_positionClips.end(),
+		[&name](const PositionClip& value) { return value.name == name; });
+	if (clip == m_positionClips.end()) return false;
+	clip->lengthSeconds = std::max(0.01f, lengthSeconds);
+	for (auto& key : clip->keyframes) key.seconds = std::min(key.seconds, clip->lengthSeconds);
+	std::sort(clip->keyframes.begin(), clip->keyframes.end(),
+		[](const PositionKeyframe& left, const PositionKeyframe& right) { return left.seconds < right.seconds; });
+	return true;
+}
+
+glm::vec3 Animations::EvaluatePositionClip(const std::string& name, float seconds, glm::vec3 fallback) const
+{
+	auto clip = std::find_if(m_positionClips.begin(), m_positionClips.end(),
+		[&name](const PositionClip& value) { return value.name == name; });
+	if (clip == m_positionClips.end() || clip->keyframes.empty()) return fallback;
+	if (seconds <= clip->keyframes.front().seconds) return clip->keyframes.front().position;
+	if (seconds >= clip->keyframes.back().seconds) return clip->keyframes.back().position;
+	for (std::size_t i = 1; i < clip->keyframes.size(); ++i)
+		if (seconds <= clip->keyframes[i].seconds)
+		{
+			const auto& a = clip->keyframes[i - 1]; const auto& b = clip->keyframes[i];
+			const float t = (seconds - a.seconds) / std::max(0.0001f, b.seconds - a.seconds);
+			return glm::mix(a.position, b.position, t);
+		}
+	return fallback;
+}
+
 const std::vector<Sounds::Event>& Sounds::EventsFor(const std::string& state) const
 {
 	static const std::vector<Event> empty;

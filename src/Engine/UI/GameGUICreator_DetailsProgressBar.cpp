@@ -16,7 +16,7 @@ void GameGUICreatorView::DrawProgressBarWidgetDetails(GameGUICreator& creator, G
 	{
 		if (creator.IsWidgetNameAvailable(asset, nameBuffer, &widget))
 		{
-			widget.name = nameBuffer;
+			creator.RenameWidget(asset, widget, nameBuffer);
 			creator.SyncRuntimePreview();
 			creator.SaveSelectedRoleGUI();
 		}

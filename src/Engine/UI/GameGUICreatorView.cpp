@@ -78,11 +78,7 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 
 				std::string annotation;
 				annotation = widget.editorVisible ? " [editor visible]" : " [editor hidden]";
-				if (widget.type == "Panel")
-				{
-					annotation += widget.visible ? " [game visible on load]" : " [game hidden on load]";
-				}
-				else if (widget.type == "Button" && widget.action == GameGUIActionType::SubPanel)
+				if (widget.type == "Button" && widget.action == GameGUIActionType::SubPanel)
 				{
 					annotation = " -> " + (widget.targetPanel.empty() ? std::string("<missing panel>") : widget.targetPanel);
 				}
@@ -120,19 +116,23 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 {
 	if (!creator.m_showWidgetDetailsWindow)
 		return;
-	if (!ImGui::Begin("Widget Details", &creator.m_showWidgetDetailsWindow, ImGuiWindowFlags_AlwaysAutoResize))
+	std::string windowTitle = "Widget";
+	GameGUIAsset& asset = creator.CurrentGameGUI();
+	if (creator.m_selectedWidgetIndex >= 0
+		&& creator.m_selectedWidgetIndex < static_cast<int>(asset.widgets.size()))
+		windowTitle = asset.widgets[static_cast<std::size_t>(creator.m_selectedWidgetIndex)].type + " Widget";
+	if (!ImGui::Begin(windowTitle.c_str(), &creator.m_showWidgetDetailsWindow, ImGuiWindowFlags_AlwaysAutoResize))
 	{
 		ImGui::End();
 		return;
 	}
-	if (creator.CurrentGameGUI().widgets.empty())
+	if (asset.widgets.empty())
 	{
 		ImGui::TextUnformatted("No widget selected.");
 		ImGui::End();
 		return;
 	}
 
-	GameGUIAsset& asset = creator.CurrentGameGUI();
 	if (creator.m_selectedWidgetIndex < 0 || creator.m_selectedWidgetIndex >= static_cast<int>(asset.widgets.size()))
 	{
 		ImGui::TextUnformatted("No widget selected.");
@@ -141,21 +141,6 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 	}
 
 	GameGUIWidgetDef& widget = asset.widgets[static_cast<std::size_t>(creator.m_selectedWidgetIndex)];
-	const bool isPanel = widget.type == "Panel";
-	if (!isPanel || ImGui::CollapsingHeader("Visibility"))
-	{
-		if (!isPanel)
-			ImGui::TextUnformatted("Visibility");
-		const bool editorVisibilityChanged = ImGui::Checkbox("Visible in editor", &widget.editorVisible);
-		const bool gameplayVisibilityChanged = ImGui::Checkbox("Visible on gameplay load", &widget.visible);
-		if (editorVisibilityChanged || gameplayVisibilityChanged)
-		{
-			creator.SyncRuntimePreview();
-			creator.SaveSelectedRoleGUI();
-		}
-	}
-	if (!isPanel)
-		ImGui::Separator();
 
 	if (widget.type == "Button")
 	{
@@ -182,7 +167,16 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 		creator.DrawTextWidgetDetails(asset, widget);
 	}
 
-	ImGui::Separator();
+	if (widget.type != "Image" && widget.type != "ImageBox")
+	{
+		ImGui::Separator();
+		if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
+		{
+			creator.SyncRuntimePreview();
+			creator.SaveSelectedRoleGUI();
+		}
+		ImGui::Separator();
+	}
 	if (ImGui::Button("Delete Widget"))
 	{
 		creator.DeleteSelectedWidget();

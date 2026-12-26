@@ -29,7 +29,8 @@ namespace
 		});
 	}
 
-	void RenameButtonWidget(GameGUIAsset& asset, GameGUIWidgetDef& widget, const char* newName)
+	void RenameButtonWidget(GameGUIAsset& asset, GameGUIWidgetDef& widget, const char* newName,
+		std::string& pendingParentName)
 	{
 		if (!newName || !*newName || widget.name == newName)
 		{
@@ -39,6 +40,8 @@ namespace
 		const std::string previousName = widget.name;
 		widget.name = newName;
 		widget.text = widget.name;
+		if (pendingParentName == previousName)
+			pendingParentName = widget.name;
 		for (GameGUIWidgetDef& otherWidget : asset.widgets)
 		{
 			if (otherWidget.parentName == previousName)
@@ -113,7 +116,7 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 	{
 		if (IsWidgetNameAvailable(asset, buttonText, &widget))
 		{
-			RenameButtonWidget(asset, widget, buttonText);
+			RenameButtonWidget(asset, widget, buttonText, m_newWidgetParentWidget);
 			SyncRuntimePreview();
 			SaveSelectedRoleGUI();
 		}

@@ -449,10 +449,19 @@ namespace ProjectStateSerializer {
 						contents += ";keepempty";
 					contents += ";separatemedia\n";
 				}
-				else if (dynamic_cast<const Animations*>(component))
+				else if (const auto* animations = dynamic_cast<const Animations*>(component))
 				{
 					AppendComponentLine(contents, projectPath, object, "gamecomponent");
-					contents += ";Animations\n";
+					contents += ";Animations;positionclips1;" + std::to_string(animations->PositionClips().size());
+					for (const auto& clip : animations->PositionClips())
+					{
+						contents += ";" + ProjectStateFormat::EscapeField(clip.name) + ";" + std::to_string(clip.lengthSeconds);
+						contents += ";" + std::to_string(clip.keyframes.size());
+						for (const auto& key : clip.keyframes)
+							contents += ";" + std::to_string(key.seconds) + ";" + std::to_string(key.position.x)
+								+ ";" + std::to_string(key.position.y) + ";" + std::to_string(key.position.z);
+					}
+					contents += "\n";
 				}
 				else if (const Sounds* sounds = dynamic_cast<const Sounds*>(component))
 				{

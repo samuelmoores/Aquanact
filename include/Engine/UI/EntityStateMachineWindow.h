@@ -33,6 +33,13 @@ struct EntityStateMachineMediaUiState
 	std::string previewPartitionStateName;
 	std::string previewPartitionBaseAnimation;
 	std::string previewAnimationName;
+	std::string positionAnimationName;
+	char newPositionAnimationName[96] = "New Animation";
+	float newPositionAnimationLength = 1.0f;
+	float positionAnimationTime = 0.0f;
+	bool draggingPositionTimeline = false;
+	int selectedPositionKeyframe = -1;
+	bool addPositionAnimationPopup = false;
 	bool showSoundControls = true;
 	bool previewSoundTimelineInitialized = false;
 	float previewSoundPreviousTicks = 0.0f;
@@ -163,7 +170,7 @@ public:
 	bool BeginPopup(EntityStateMachine& machine);
 	void EndPopup(EntityStateMachine& machine);
 	void Draw(EntityStateMachine& machine);
-	static bool DrawMedia(Entity& owner, EntityStateMachineMediaUiState& ui, bool allowRemoval);
+	static bool DrawMedia(Entity& owner, Entity& transformTarget, EntityStateMachineMediaUiState& ui, bool allowRemoval);
 
 	static void CopyStateName(char* destination, std::size_t destinationSize, const std::string& value)
 	{

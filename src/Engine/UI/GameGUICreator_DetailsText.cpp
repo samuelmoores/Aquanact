@@ -19,7 +19,7 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 	{
 		if (IsWidgetNameAvailable(asset, nameBuffer, &widget))
 		{
-			widget.name = nameBuffer;
+			RenameWidget(asset, widget, nameBuffer);
 			SyncRuntimePreview();
 			SaveSelectedRoleGUI();
 		}

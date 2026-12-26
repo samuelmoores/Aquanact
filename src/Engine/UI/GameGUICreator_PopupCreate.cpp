@@ -90,7 +90,7 @@ void GameGUICreator::OpenCreateWidgetPopup(NewWidgetType type)
 	}
 	if (type == NewWidgetType::Panel)
 	{
-		m_newWidgetParentPanel.clear();
+		m_newWidgetParentWidget.clear();
 		m_newPanelVisible = std::none_of(CurrentGameGUI().widgets.begin(), CurrentGameGUI().widgets.end(), [](const GameGUIWidgetDef& widget)
 		{
 			return widget.type == "Panel";
@@ -99,7 +99,7 @@ void GameGUICreator::OpenCreateWidgetPopup(NewWidgetType type)
 	else
 	{
 		RefreshActiveEditingPanel();
-		m_newWidgetParentPanel = m_activeEditingPanel;
+		m_newWidgetParentWidget = m_activeEditingPanel;
 	}
 }
 
@@ -176,31 +176,30 @@ void GameGUICreator::DrawCreateActionField()
 	}
 }
 
-void GameGUICreator::DrawCreateParentPanelField()
+void GameGUICreator::DrawCreateParentWidgetField()
 {
 	GameGUIAsset& asset = CurrentGameGUI();
-	const char* parentLabel = m_newWidgetParentPanel.empty() ? "<No Panel>" : m_newWidgetParentPanel.c_str();
-	if (!ImGui::BeginCombo("Parent Panel", parentLabel))
+	const char* parentLabel = m_newWidgetParentWidget.empty() ? "<No Parent>" : m_newWidgetParentWidget.c_str();
+	if (!ImGui::BeginCombo("Parent Widget", parentLabel))
 	{
 		return;
 	}
-	if (ImGui::Selectable("<No Panel>", m_newWidgetParentPanel.empty()))
+	if (ImGui::Selectable("<No Parent>", m_newWidgetParentWidget.empty()))
 	{
-		m_newWidgetParentPanel.clear();
+		m_newWidgetParentWidget.clear();
 		m_newWidgetTargetPanel.clear();
 	}
-	for (const GameGUIWidgetDef& panel : asset.widgets)
+	for (const GameGUIWidgetDef& parentWidget : asset.widgets)
 	{
-		if (panel.type != "Panel")
+		const bool selected = m_newWidgetParentWidget == parentWidget.name;
+		const std::string label = parentWidget.name + " (" + parentWidget.type + ")";
+		if (ImGui::Selectable(label.c_str(), selected))
 		{
-			continue;
-		}
-		const bool selected = m_newWidgetParentPanel == panel.name;
-		if (ImGui::Selectable(panel.name.c_str(), selected))
-		{
-			m_newWidgetParentPanel = panel.name;
-			m_activeEditingPanel = panel.name;
-			if (m_newWidgetTargetPanel == panel.name)
+			m_newWidgetParentWidget = parentWidget.name;
+			const std::string owningPanel = OwningPanelName(asset, parentWidget);
+			if (!owningPanel.empty())
+				m_activeEditingPanel = owningPanel;
+			if (m_newWidgetTargetPanel == owningPanel)
 			{
 				m_newWidgetTargetPanel.clear();
 			}
@@ -219,20 +218,25 @@ void GameGUICreator::DrawCreateTargetPanelField()
 	{
 		return;
 	}
-	if (m_newWidgetParentPanel.empty())
+	GameGUIAsset& asset = CurrentGameGUI();
+	const auto parentWidget = std::find_if(asset.widgets.begin(), asset.widgets.end(), [this](const GameGUIWidgetDef& widget)
 	{
-		m_newWidgetTargetPanel.clear();
-		ImGui::TextDisabled("Choose a parent panel before selecting a target.");
+		return widget.name == m_newWidgetParentWidget;
+	});
+	const std::string sourcePanel = parentWidget == asset.widgets.end()
+		? std::string{} : OwningPanelName(asset, *parentWidget);
+	if (sourcePanel.empty())
+	{
+		ImGui::TextDisabled("Choose a parent widget inside a panel before selecting a target.");
 		return;
 	}
 
-	GameGUIAsset& asset = CurrentGameGUI();
 	const char* targetLabel = m_newWidgetTargetPanel.empty() ? "<Select Panel>" : m_newWidgetTargetPanel.c_str();
 	if (ImGui::BeginCombo("Target Panel", targetLabel))
 	{
 		for (const GameGUIWidgetDef& panel : asset.widgets)
 		{
-			if (panel.type != "Panel" || panel.name == m_newWidgetParentPanel)
+			if (panel.type != "Panel" || panel.name == sourcePanel)
 			{
 				continue;
 			}
@@ -293,13 +297,19 @@ void GameGUICreator::DrawCreateButtonPopup()
 	DrawCreateWidgetPopupHeader("Create a button widget:");
 	ImGui::Separator();
 	ImGui::TextUnformatted("Binding");
-	DrawCreateParentPanelField();
+	DrawCreateParentWidgetField();
 	DrawCreateActionField();
 	DrawCreateLaunchLevelField();
 	DrawCreateTargetPanelField();
 
+	const auto parentWidget = std::find_if(CurrentGameGUI().widgets.begin(), CurrentGameGUI().widgets.end(), [this](const GameGUIWidgetDef& widget)
+	{
+		return widget.name == m_newWidgetParentWidget;
+	});
+	const std::string sourcePanel = parentWidget == CurrentGameGUI().widgets.end()
+		? std::string{} : OwningPanelName(CurrentGameGUI(), *parentWidget);
 	const bool invalidSubPanel = m_newWidgetAction == GameGUIActionType::SubPanel &&
-		(m_newWidgetParentPanel.empty() || m_newWidgetTargetPanel.empty() || m_newWidgetParentPanel == m_newWidgetTargetPanel);
+		(sourcePanel.empty() || m_newWidgetTargetPanel.empty() || sourcePanel == m_newWidgetTargetPanel);
 	ImGui::BeginDisabled(invalidSubPanel);
 	if (ImGui::Button("Create"))
 	{
@@ -336,7 +346,7 @@ void GameGUICreator::DrawCreatePanelPopup()
 void GameGUICreator::DrawCreateImagePopup()
 {
 	DrawCreateWidgetPopupHeader("Create an image widget:");
-	DrawCreateParentPanelField();
+	DrawCreateParentWidgetField();
 	ImGui::Checkbox("Solid White Box", &m_newWidgetSolidWhiteBox);
 	if (m_newWidgetSolidWhiteBox)
 	{
@@ -379,7 +389,7 @@ void GameGUICreator::DrawCreateIconPopup()
 	};
 	static const char* const iconNames[] = { "Arrow Right", "Arrow Left", "Arrow Up", "Arrow Down" };
 	DrawCreateWidgetPopupHeader("Create a static icon widget:");
-	DrawCreateParentPanelField();
+	DrawCreateParentWidgetField();
 	ImGui::Combo("Icon", &m_newWidgetIconIndex, iconNames, IM_ARRAYSIZE(iconNames));
 	int size = std::max(1, m_newWidgetImageWidth);
 	if (ImGui::DragInt("Size", &size, 1.0f, 8, 512))
@@ -397,7 +407,7 @@ void GameGUICreator::DrawCreateIconPopup()
 void GameGUICreator::DrawCreateProgressBarPopup()
 {
 	DrawCreateWidgetPopupHeader("Create a progress bar widget:");
-	DrawCreateParentPanelField();
+	DrawCreateParentWidgetField();
 	DrawCreateWidgetTextureField();
 
 	if (ImGui::Button("Create"))
@@ -414,7 +424,7 @@ void GameGUICreator::DrawCreateProgressBarPopup()
 void GameGUICreator::DrawCreateTextPopup()
 {
 	DrawCreateWidgetPopupHeader("Create a text widget:");
-	DrawCreateParentPanelField();
+	DrawCreateParentWidgetField();
 
 	if (ImGui::Button("Create"))
 	{

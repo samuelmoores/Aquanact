@@ -2,6 +2,7 @@
 
 #include "Engine/UI/GameGUIAsset.h"
 
+#include <cstddef>
 #include <string>
 
 struct GameGUIPanelTransition
@@ -20,6 +21,7 @@ struct GameGUIPanelTransition
 namespace GameGUIAssetUtils
 {
 	void RestoreLegacyPanelButtonGaps(GameGUIAsset& asset);
+	std::size_t NormalizeParentHierarchy(GameGUIAsset& asset);
 	const GameGUIWidgetDef* FindWidget(const GameGUIAsset& asset, const std::string& name);
 	const GameGUIWidgetDef* FindOwningPanel(const GameGUIAsset& asset, const GameGUIWidgetDef& widget);
 	GameGUIPanelTransition ResolveSubPanelTransition(const GameGUIAsset& asset, const std::string& buttonName);
