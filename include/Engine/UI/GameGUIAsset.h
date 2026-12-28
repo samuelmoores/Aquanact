@@ -25,6 +25,24 @@ enum class GameGUIMenuNavigationMode
 
 struct GameGUIWidgetDef
 {
+	struct Binding
+	{
+		struct Value
+		{
+			std::string name;
+			std::string operation = "Equals";
+			std::string expected;
+			bool output = false;
+		};
+		struct Component
+		{
+			std::string name;
+			std::vector<Value> values;
+		};
+		std::string target = "Visibility"; // Visibility, Text, Image, or Progress
+		std::string entity; // Empty means any matching entity.
+		std::vector<Component> components;
+	};
 	static constexpr int DefaultPanelButtonGap = 10;
 
 	struct WorldAnchorOffset
@@ -103,6 +121,11 @@ struct GameGUIWidgetDef
 	GameGUIActionType action = GameGUIActionType::None;
 	std::string launchLevel;
 	std::string targetPanel;
+	std::string visibilityBindEntity;
+	std::string visibilityBindComponent;
+	std::string visibilityBindMember;
+	bool visibilityBindingEnabled = false;
+	std::vector<Binding> bindings;
 
 	// Runtime binding
 	// These fields connect a widget to a live entity/component/member at runtime.

@@ -233,13 +233,7 @@ bool GameGUICreator::SetHUDWidgetFollowActiveTrigger(const std::string& widgetNa
 	if (follow)
 		widget->worldAnchored = true;
 
-	const GUIRole selectedGUI = m_selectedGUI;
-	m_selectedGUI = GUIRole::HUD;
-	LoadNavigationSettingsFromAsset();
-	SaveSelectedRoleGUI();
-	m_selectedGUI = selectedGUI;
-	LoadNavigationSettingsFromAsset();
-	if (m_initialized && selectedGUI == GUIRole::HUD)
+	if (m_initialized && m_selectedGUI == GUIRole::HUD)
 		SyncRuntimePreview();
 	return true;
 }

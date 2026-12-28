@@ -18,8 +18,11 @@ void GameGUICreatorView::DrawProgressBarWidgetDetails(GameGUICreator& creator, G
 		{
 			creator.RenameWidget(asset, widget, nameBuffer);
 			creator.SyncRuntimePreview();
-			creator.SaveSelectedRoleGUI();
 		}
+	}
+	if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
+	{
+		creator.SyncRuntimePreview();
 	}
 	creator.DrawWidgetParentPanelField(asset, widget);
 
@@ -31,7 +34,6 @@ void GameGUICreatorView::DrawProgressBarWidgetDetails(GameGUICreator& creator, G
 			widget.height = widget.defaultHeight;
 		}
 		creator.SyncRuntimePreview();
-		creator.SaveSelectedRoleGUI();
 	}
 
 	int position[2] = { widget.x, widget.y };
@@ -55,27 +57,6 @@ void GameGUICreatorView::DrawProgressBarWidgetDetails(GameGUICreator& creator, G
 	if (changed)
 	{
 		creator.SyncRuntimePreview();
-		creator.SaveSelectedRoleGUI();
-	}
-
-	ImGui::Separator();
-	ImGui::TextUnformatted("Progress source");
-	Scene* activeLevel = Root::Current().Scenes().ActiveLevel();
-	if (GameGUICreatorHelpers::DrawValueBindingControls(widget, activeLevel))
-	{
-		creator.SyncRuntimePreview();
-		creator.SaveSelectedRoleGUI();
-	}
-	if (!widget.bindEntity.empty() || !widget.bindComponent.empty() || !widget.bindMember.empty())
-	{
-		if (ImGui::Button("Clear Binding"))
-		{
-			widget.bindEntity.clear();
-			widget.bindComponent.clear();
-			widget.bindMember.clear();
-			creator.SyncRuntimePreview();
-			creator.SaveSelectedRoleGUI();
-		}
 	}
 
 }

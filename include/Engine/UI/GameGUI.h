@@ -105,6 +105,7 @@ private:
 	void BindProgressBarFromDef(const GameGUIWidgetDef& def, MyGUI::ProgressBar* progress);
 	void UpdateDeathOverlay();
 	void UpdateWorldAnchoredWidgets();
+	void UpdateDataBindings();
 	void RefreshVisibleControllerButtons();
 	void FocusFirstControllerButtonInPanel(const std::string& panelName);
 

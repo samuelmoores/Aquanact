@@ -13,6 +13,7 @@
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/Input.h"
 #include "Engine/Core/InteractionCapabilities.h"
+#include "Engine/Core/TriggerSphere.h"
 #include "Engine/UI/GameGUICreatorHelpers.h"
 
 #include <imgui.h>
@@ -167,13 +168,173 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 		creator.DrawTextWidgetDetails(asset, widget);
 	}
 
+	if (ImGui::CollapsingHeader("Bindings"))
+	{
+		ImGui::Indent();
+		if (widget.type == "Image" || widget.type == "ImageBox")
+			creator.DrawImageSpriteField(widget);
+
+		Scene* scene = Root::Current().Scenes().ActiveLevel();
+		if (ImGui::Button("Add Binding"))
+			widget.bindings.emplace_back();
+		for (std::size_t bi = 0; bi < widget.bindings.size(); ++bi)
+		{
+			auto& binding = widget.bindings[bi];
+			ImGui::PushID(static_cast<int>(bi));
+			const char* targets[] = { "Visibility", "Text", "Image", "Progress" };
+			int target = 0;
+			for (int i = 0; i < 4; ++i) if (binding.target == targets[i]) target = i;
+			if (ImGui::Combo("Binding target", &target, targets, 4))
+				binding.target = targets[target];
+			const bool visibility = binding.target == "Visibility";
+			std::vector<std::string> entities{ "Any entity" };
+			if (scene) for (const auto& entity : scene->Objects()) if (entity) entities.push_back(entity->Name());
+			std::vector<const char*> entityLabels;
+			for (const std::string& name : entities) entityLabels.push_back(name.c_str());
+			int entityIndex = 0;
+			for (std::size_t i = 1; i < entities.size(); ++i) if (binding.entity == entities[i]) entityIndex = static_cast<int>(i);
+			if (ImGui::Combo("Entity", &entityIndex, entityLabels.data(), static_cast<int>(entityLabels.size())))
+				binding.entity = entityIndex == 0 ? std::string{} : entities[static_cast<std::size_t>(entityIndex)];
+			ImGui::Indent();
+			if (ImGui::Button("Add Component"))
+				binding.components.emplace_back();
+			for (std::size_t ci = 0; ci < binding.components.size(); ++ci)
+			{
+				auto& requirement = binding.components[ci];
+				ImGui::PushID(static_cast<int>(ci));
+				std::vector<std::string> componentNames;
+				if (scene) for (const auto& entity : scene->Objects()) if (entity && (binding.entity.empty() || entity->Name() == binding.entity))
+					for (const Component* component : entity->Components()) if (component && std::find(componentNames.begin(), componentNames.end(), component->Name()) == componentNames.end()) componentNames.emplace_back(component->Name());
+				if (componentNames.empty()) componentNames.push_back("TriggerSphere");
+				if (ImGui::BeginCombo("Component", requirement.name.empty() ? "Select component" : requirement.name.c_str()))
+				{
+					for (const std::string& name : componentNames)
+					{
+						if (ImGui::Selectable(name.c_str(), requirement.name == name) && requirement.name != name)
+							requirement.name = name;
+					}
+					ImGui::EndCombo();
+				}
+				ImGui::Indent();
+				if (ImGui::Button("Add Value"))
+					requirement.values.emplace_back();
+				for (std::size_t vi = 0; vi < requirement.values.size(); ++vi)
+				{
+					auto& value = requirement.values[vi];
+					ImGui::PushID(static_cast<int>(vi));
+					const bool triggerVisibility = visibility && requirement.name == "TriggerSphere";
+					std::vector<std::string> memberNames;
+					if (triggerVisibility)
+						memberNames = { "Modes", "Triggered" };
+					else if (scene)
+					{
+						for (const auto& entity : scene->Objects())
+						{
+							if (!entity || (!binding.entity.empty() && entity->Name() != binding.entity))
+								continue;
+							const Component* component = entity->GetComponentByName(requirement.name);
+							if (!component)
+								continue;
+							for (const BindableMember& member : component->GetBindableMembers())
+							{
+								if (visibility && member.typeName != "bool")
+									continue;
+								if (std::find(memberNames.begin(), memberNames.end(), member.name) == memberNames.end())
+									memberNames.push_back(member.name);
+							}
+						}
+					}
+					if (!visibility && requirement.name == "TriggerSphere") memberNames.push_back("Modes");
+					std::string valueLabel = value.name.empty() ? "Select value" : value.name;
+					if (triggerVisibility && value.name == "Modes")
+						valueLabel = "Mode";
+					if (ImGui::BeginCombo("Value", valueLabel.c_str()))
+					{
+						for (const std::string& name : memberNames)
+						{
+							const char* label = triggerVisibility && name == "Modes" ? "Mode" : name.c_str();
+							if (ImGui::Selectable(label, value.name == name) && value.name != name)
+							{
+								value.name = name;
+								if (visibility)
+								{
+									value.operation.clear();
+									value.expected.clear();
+									value.output = false;
+								}
+							}
+						}
+						ImGui::EndCombo();
+					}
+					if (visibility)
+					{
+						if (triggerVisibility && value.name == "Modes"
+							&& ImGui::BeginCombo("Mode", value.expected.empty() ? "Select mode" : value.expected.c_str()))
+						{
+							std::vector<std::string> modes{ "Interact", "Attach" };
+							if (scene)
+							{
+								for (const auto& entity : scene->Objects())
+								{
+									if (!entity || (!binding.entity.empty() && entity->Name() != binding.entity))
+										continue;
+									if (const auto* trigger = entity->GetComponent<TriggerSphere>())
+									{
+										for (const std::string& mode : trigger->Modes())
+										{
+											if (std::find(modes.begin(), modes.end(), mode) == modes.end())
+												modes.push_back(mode);
+										}
+									}
+								}
+							}
+							for (const std::string& mode : modes)
+							{
+								if (ImGui::Selectable(mode.c_str(), value.expected == mode) && value.expected != mode)
+									value.expected = mode;
+							}
+							ImGui::EndCombo();
+						}
+						ImGui::PopID();
+						continue;
+					}
+					if (value.name == "Modes")
+					{
+						const char* ops[] = { "Contains", "NotContains" }; int op = value.operation == "NotContains" ? 1 : 0;
+						if (ImGui::Combo("Check", &op, ops, 2))
+							value.operation = ops[op];
+						char text[128]{}; std::snprintf(text, sizeof(text), "%s", value.expected.c_str());
+						if (ImGui::InputText("Mode", text, sizeof(text)))
+							value.expected = text;
+					}
+					else
+					{
+						const char* ops[] = { "Equals", "NotEquals", "GreaterThan", "LessThan" }; int op = 0;
+						for (int oi = 0; oi < 4; ++oi) if (value.operation == ops[oi]) op = oi;
+						if (ImGui::Combo("Check", &op, ops, 4))
+							value.operation = ops[op];
+						char text[128]{}; std::snprintf(text, sizeof(text), "%s", value.expected.c_str());
+						if (ImGui::InputText("Expected", text, sizeof(text)))
+							value.expected = text;
+					}
+					ImGui::Checkbox("Use as output", &value.output);
+					ImGui::PopID();
+				}
+				ImGui::Unindent();
+				ImGui::PopID();
+			}
+			ImGui::Unindent();
+			ImGui::PopID();
+		}
+		ImGui::Unindent();
+	}
+
 	if (widget.type != "Image" && widget.type != "ImageBox")
 	{
 		ImGui::Separator();
 		if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
 		{
 			creator.SyncRuntimePreview();
-			creator.SaveSelectedRoleGUI();
 		}
 		ImGui::Separator();
 	}

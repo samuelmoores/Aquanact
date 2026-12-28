@@ -106,6 +106,8 @@ void GameGUICreator::DrawPanelWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 				changed = true;
 			}
 		}
+		if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
+			changed = true;
 
 		int position[] = { widget.x, widget.y };
 		if (ImGui::DragInt2("Position", position, 1.0f))
@@ -243,6 +245,5 @@ void GameGUICreator::DrawPanelWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 	if (changed || layoutChanged)
 	{
 		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
 	}
 }

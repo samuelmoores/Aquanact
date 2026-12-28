@@ -1,9 +1,218 @@
 #include "Engine/UI/GameGUIAssetUtils.h"
 
 #include <unordered_set>
+#include <sstream>
+#include <iomanip>
 
 namespace GameGUIAssetUtils
 {
+	namespace
+	{
+		std::string HexEncode(const std::string& value)
+		{
+			std::ostringstream out;
+			out << std::hex << std::setfill('0');
+			for (unsigned char c : value) out << std::setw(2) << static_cast<int>(c);
+			return out.str();
+		}
+		std::string HexDecode(const std::string& value)
+		{
+			std::string result;
+			for (std::size_t i = 0; i + 1 < value.size(); i += 2)
+			{
+				unsigned int byte = 0;
+				std::istringstream in(value.substr(i, 2));
+				if (!(in >> std::hex >> byte)) return {};
+				result.push_back(static_cast<char>(byte));
+			}
+			return result;
+		}
+	}
+
+	std::vector<GameGUIWidgetDef::WorldAnchorOffset> DecodeWorldAnchorOffsets(const std::string& encoded)
+	{
+		auto hexValue = [](char value) -> int
+		{
+			if (value >= '0' && value <= '9') return value - '0';
+			if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+			if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+			return -1;
+		};
+		std::vector<GameGUIWidgetDef::WorldAnchorOffset> offsets;
+		std::size_t recordStart = 0;
+		while (recordStart < encoded.size())
+		{
+			const std::size_t recordEnd = encoded.find(';', recordStart);
+			const std::string record = encoded.substr(recordStart,
+				recordEnd == std::string::npos ? std::string::npos : recordEnd - recordStart);
+			recordStart = recordEnd == std::string::npos ? encoded.size() : recordEnd + 1;
+			const std::size_t comma1 = record.find(',');
+			const std::size_t comma2 = comma1 == std::string::npos ? comma1 : record.find(',', comma1 + 1);
+			const std::size_t comma3 = comma2 == std::string::npos ? comma2 : record.find(',', comma2 + 1);
+			if (comma1 == std::string::npos || comma2 == std::string::npos || comma3 == std::string::npos)
+				continue;
+			const std::string encodedName = record.substr(0, comma1);
+			if (encodedName.size() % 2 != 0)
+				continue;
+			std::string name;
+			bool valid = true;
+			for (std::size_t index = 0; index < encodedName.size(); index += 2)
+			{
+				const int high = hexValue(encodedName[index]);
+				const int low = hexValue(encodedName[index + 1]);
+				if (high < 0 || low < 0) { valid = false; break; }
+				name.push_back(static_cast<char>((high << 4) | low));
+			}
+			if (!valid || name.empty())
+				continue;
+			try
+			{
+				offsets.push_back({ name, glm::vec3(
+					std::stof(record.substr(comma1 + 1, comma2 - comma1 - 1)),
+					std::stof(record.substr(comma2 + 1, comma3 - comma2 - 1)),
+					std::stof(record.substr(comma3 + 1))) });
+			}
+			catch (...) {}
+		}
+		return offsets;
+	}
+
+	std::string EncodeBindings(const std::vector<GameGUIWidgetDef::Binding>& bindings)
+	{
+		std::ostringstream out;
+		out << "v2|";
+		bool first = true;
+		for (const auto& b : bindings)
+		{
+			if (!first) out << '|';
+			first = false;
+			out << HexEncode(b.target) << ':' << HexEncode(b.entity);
+			for (const auto& component : b.components)
+			{
+				out << ":c:" << HexEncode(component.name);
+				for (const auto& value : component.values)
+					out << ":v:" << HexEncode(value.name) << ':' << HexEncode(value.operation)
+						<< ':' << HexEncode(value.expected) << ':' << (value.output ? '1' : '0');
+			}
+		}
+		return out.str();
+	}
+
+	std::vector<GameGUIWidgetDef::Binding> DecodeBindings(const std::string& encoded)
+	{
+		std::vector<GameGUIWidgetDef::Binding> result;
+		const bool version2 = encoded.rfind("v2|", 0) == 0;
+		if (version2)
+		{
+			std::istringstream records(encoded.substr(3));
+			std::string record;
+			while (std::getline(records, record, '|'))
+			{
+				std::istringstream fields(record);
+				std::vector<std::string> tokens;
+				std::string token;
+				while (std::getline(fields, token, ':')) tokens.push_back(token);
+				// An unfinished binding can end with an empty entity or component.
+				if (record.ends_with(':')) tokens.emplace_back();
+				if (tokens.size() < 2) continue;
+				GameGUIWidgetDef::Binding binding;
+				binding.target = HexDecode(tokens[0]);
+				binding.entity = HexDecode(tokens[1]);
+				GameGUIWidgetDef::Binding::Component* component = nullptr;
+				for (std::size_t i = 2; i < tokens.size();)
+				{
+					if (tokens[i] == "c" && i + 1 < tokens.size())
+					{
+						binding.components.push_back({ HexDecode(tokens[i + 1]), {} });
+						component = &binding.components.back(); i += 2;
+					}
+					else if (tokens[i] == "v" && i + 4 < tokens.size() && component)
+					{
+						component->values.push_back({ HexDecode(tokens[i + 1]), HexDecode(tokens[i + 2]), HexDecode(tokens[i + 3]), tokens[i + 4] == "1" });
+						i += 5;
+					}
+					else break;
+				}
+				if (!binding.target.empty()) result.push_back(std::move(binding));
+			}
+			return result;
+		}
+		std::istringstream entries(encoded);
+		std::string entry;
+		while (std::getline(entries, entry, ';'))
+		{
+			std::istringstream fields(entry);
+			std::string field;
+			std::vector<std::string> values;
+			while (std::getline(fields, field, ',')) values.push_back(HexDecode(field));
+			// Legacy value bindings leave the last field (event) empty.
+			if (entry.ends_with(',')) values.emplace_back();
+			if (values.size() == 5 && !values[0].empty())
+			{
+				GameGUIWidgetDef::Binding binding;
+				binding.target = values[0]; binding.entity = values[1];
+				binding.components.push_back({ values[2], {} });
+				if (!values[3].empty()) binding.components.back().values.push_back({ values[3], "Equals", {}, true });
+				result.push_back(std::move(binding));
+			}
+		}
+		return result;
+	}
+
+	void NormalizeBindings(GameGUIAsset& asset)
+	{
+		for (GameGUIWidgetDef& w : asset.widgets)
+		{
+			const auto add = [&w](const char* target, const std::string& entity, const std::string& component,
+				const std::string& member, const std::string& event = {})
+			{
+				if (entity.empty() || component.empty() || (member.empty() && event.empty())) return;
+				const auto found = std::find_if(w.bindings.begin(), w.bindings.end(), [target](const auto& b) { return b.target == target; });
+				if (found == w.bindings.end())
+				{
+					GameGUIWidgetDef::Binding binding;
+					binding.target = target; binding.entity = entity;
+					binding.components.push_back({ component, {} });
+					if (!member.empty()) binding.components.back().values.push_back({ member, "Equals", {}, target != std::string("Visibility") });
+					w.bindings.push_back(std::move(binding));
+				}
+			};
+			if (w.visibilityBindingEnabled) add("Visibility", w.visibilityBindEntity, w.visibilityBindComponent, w.visibilityBindMember);
+			if (w.bindingEnabled)
+			{
+				const bool content = w.type == "Text" || w.type == "TextBox";
+				const bool progress = w.type == "ProgressBar";
+				add(content ? "Text" : (progress ? "Progress" : "Visibility"), w.bindEntity, w.bindComponent, w.bindMember, w.bindEvent);
+			}
+			w.visibilityBindingEnabled = false;
+			w.visibilityBindEntity.clear(); w.visibilityBindComponent.clear(); w.visibilityBindMember.clear();
+			w.bindingEnabled = false;
+			w.bindEntity.clear(); w.bindComponent.clear(); w.bindMember.clear(); w.bindEvent.clear();
+		}
+	}
+
+	void MigrateLegacyVisibilityBindings(GameGUIAsset& asset)
+	{
+		for (GameGUIWidgetDef& widget : asset.widgets)
+		{
+			const bool contentBoundWidget = widget.type == "Text" || widget.type == "TextBox"
+				|| widget.type == "ProgressBar";
+			if (contentBoundWidget || !widget.bindingEnabled || widget.visibilityBindingEnabled)
+				continue;
+
+			widget.visibilityBindEntity = widget.bindEntity;
+			widget.visibilityBindComponent = widget.bindComponent;
+			widget.visibilityBindMember = widget.bindMember;
+			widget.visibilityBindingEnabled = !widget.visibilityBindEntity.empty()
+				&& !widget.visibilityBindComponent.empty() && !widget.visibilityBindMember.empty();
+			widget.bindingEnabled = false;
+			widget.bindEntity.clear();
+			widget.bindComponent.clear();
+			widget.bindMember.clear();
+			widget.bindEvent.clear();
+		}
+	}
+
 	std::size_t NormalizeParentHierarchy(GameGUIAsset& asset)
 	{
 		std::size_t repairedLinks = 0;

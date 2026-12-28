@@ -204,29 +204,27 @@ GameCodeGenerationResult GameCodeMaintenance::CreateTriggerSphereSubclass(const 
 	{
 		const std::string header =
 			"#pragma once\n\n"
-			"#include \"Engine/Core/TriggerSphere.h\"\n\n"
+			"#include \"Engine/Core/Component.h\"\n\n"
 		"class Entity;\n\n"
-		"class " + className + " final : public TriggerSphere\n"
+		"class " + className + " final : public Component\n"
 		"{\n"
 		"public:\n"
 		"\tconst char* Name() const override { return \"" + className + "\"; }\n"
-		"\tvoid OnEntityEnter(Entity& triggerOwner, Entity& enteringEntity) override;\n"
-		"\tvoid OnEntityExit(Entity& triggerOwner, Entity& leavingEntity) override;\n"
+		"\tvoid OnTriggerActorEnter(Entity& enteringEntity) override;\n"
+		"\tvoid OnTriggerActorExit(Entity& leavingEntity) override;\n"
 		"};\n";
 		const std::string source =
 			"// AQUA_REGISTER_COMPONENT " + className + " " + className + ".h\n"
 			"#include \"" + className + ".h\"\n\n"
 			"#include \"Engine/Core/Entity.h\"\n\n"
-			"void " + className + "::OnEntityEnter(Entity& triggerOwner, Entity& enteringEntity)\n"
+			"void " + className + "::OnTriggerActorEnter(Entity& enteringEntity)\n"
 			"{\n"
 			"\t// Add this trigger's entry behavior here.\n"
-			"\t(void)triggerOwner;\n"
 			"\t(void)enteringEntity;\n"
 			"}\n\n"
-			"void " + className + "::OnEntityExit(Entity& triggerOwner, Entity& leavingEntity)\n"
+			"void " + className + "::OnTriggerActorExit(Entity& leavingEntity)\n"
 			"{\n"
 			"\t// Add this trigger's exit behavior here.\n"
-			"\t(void)triggerOwner;\n"
 			"\t(void)leavingEntity;\n"
 			"}\n";
 		if (!Root::Current().FileSystemRef().WriteTextFile(headerPath, header)

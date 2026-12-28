@@ -69,12 +69,9 @@ namespace ProjectStateData {
 		std::vector<std::string> componentRecord;
 		float triggerRadius = 90.0f;
 		bool triggerEnabled = true;
-		std::string triggerPromptWidgetName = "interact";
-		int triggerModes = 0;
-		std::string triggerAttachSocketName;
+		std::vector<std::string> triggerModes;
 		glm::vec3 triggerPositionOffset{0.0f};
-		bool triggerActorFilterEnabled = false;
-		std::vector<std::string> triggerActorNames;
+		std::string triggerActorComponentFilter;
 		bool pickupEnabled = true;
 		std::string pickupSocketName = "RightHandSocket";
 		glm::vec3 pickupPositionOffset{0.0f};

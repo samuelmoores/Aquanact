@@ -516,15 +516,11 @@ namespace ProjectStateSerializer {
 					contents += ";offset;" + std::to_string(trigger->PositionOffset().x);
 					contents += ";" + std::to_string(trigger->PositionOffset().y);
 					contents += ";" + std::to_string(trigger->PositionOffset().z);
-					contents += ";promptwidget;" + ProjectStateFormat::EscapeField(trigger->PromptWidgetName());
-					int triggerModes = 0;
-					for (TriggerSphereMode mode : trigger->Modes())
-						triggerModes |= 1 << static_cast<int>(mode);
-					contents += ";triggermodes;" + std::to_string(triggerModes);
-					contents += ";triggerattachsocket;" + ProjectStateFormat::EscapeField(trigger->AttachSocketName());
-					contents += ";triggerfilter;" + std::to_string(trigger->TriggeringActorFilterEnabled() ? 1 : 0);
-					for (const std::string& actorName : trigger->TriggeringActorNames())
-						contents += ";triggeractor;" + ProjectStateFormat::EscapeField(actorName);
+					contents += ";triggermodesv2;" + std::to_string(trigger->Modes().size());
+					for (const std::string& mode : trigger->Modes())
+						contents += ";" + ProjectStateFormat::EscapeField(mode);
+					contents += ";triggeractorcomponent;"
+						+ ProjectStateFormat::EscapeField(trigger->ActorComponentFilter());
 					contents += "\n";
 				}
 				else if (const char* componentName = component->Name(); componentName && componentName[0] != '\0')
@@ -1312,21 +1308,32 @@ namespace ProjectStateSerializer {
 								component.triggerPositionOffset.y = std::stof(fields[triggerDataIndex + 4]);
 								component.triggerPositionOffset.z = std::stof(fields[triggerDataIndex + 5]);
 							}
-							for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
-								if (fields[marker] == "promptwidget")
-								{
-									component.triggerPromptWidgetName = ProjectStateFormat::UnescapeField(fields[marker + 1]);
-									break;
-								}
 							bool hasTriggerModes = false;
 							for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
-								if (fields[marker] == "triggermodes")
+								if (fields[marker] == "triggermodesv2")
 								{
-									try { component.triggerModes = std::max(0, std::stoi(fields[marker + 1])); }
-									catch (...) { component.triggerModes = 0; }
+									std::size_t modeCount = 0;
+									try { modeCount = std::stoul(fields[marker + 1]); }
+									catch (...) { modeCount = 0; }
+									for (std::size_t index = 0; index < modeCount && marker + 2 + index < fields.size(); ++index)
+										component.triggerModes.push_back(
+											ProjectStateFormat::UnescapeField(fields[marker + 2 + index]));
 									hasTriggerModes = true;
 									break;
 								}
+							if (!hasTriggerModes)
+								for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
+									if (fields[marker] == "triggermodes")
+									{
+										int legacyMask = 0;
+										try { legacyMask = std::max(0, std::stoi(fields[marker + 1])); }
+										catch (...) { legacyMask = 0; }
+										if (legacyMask & (1 << 0) || legacyMask & (1 << 3)) component.triggerModes.push_back("Interact");
+										if (legacyMask & (1 << 1)) component.triggerModes.push_back("Gameplay");
+										if (legacyMask & (1 << 2)) component.triggerModes.push_back("Attach");
+										hasTriggerModes = true;
+										break;
+									}
 							if (!hasTriggerModes)
 								for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
 									if (fields[marker] == "triggermode")
@@ -1334,24 +1341,17 @@ namespace ProjectStateSerializer {
 										try
 										{
 											const int legacyMode = std::clamp(std::stoi(fields[marker + 1]), 0, 2);
-											component.triggerModes = 1 << legacyMode;
+											component.triggerModes.push_back(legacyMode == 2 ? "Attach"
+												: (legacyMode == 1 ? "Gameplay" : "Interact"));
 										}
-										catch (...) { component.triggerModes = 1; }
+										catch (...) { component.triggerModes.push_back("Interact"); }
 										break;
 									}
-							for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
-								if (fields[marker] == "triggerattachsocket")
-								{
-									component.triggerAttachSocketName = ProjectStateFormat::UnescapeField(fields[marker + 1]);
-									break;
-								}
 				for (std::size_t marker = triggerDataIndex + 2; marker + 1 < fields.size(); ++marker)
 				{
-					if (fields[marker] == "triggerfilter")
-						component.triggerActorFilterEnabled = fields[marker + 1] == "1";
-					else if (fields[marker] == "triggeractor")
-						component.triggerActorNames.push_back(
-							ProjectStateFormat::UnescapeField(fields[marker + 1]));
+					if (fields[marker] == "triggeractorcomponent")
+						component.triggerActorComponentFilter =
+							ProjectStateFormat::UnescapeField(fields[marker + 1]);
 				}
 						}
 						else if (component.componentClassName == "Sounds")

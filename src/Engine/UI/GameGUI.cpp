@@ -65,6 +65,7 @@ using GameGUIDataManager = MyGUI::OpenGLDataManager;
 #include <cctype>
 #include <unordered_map>
 #include <vector>
+#include <charconv>
 #include "Engine/Core/Texture.h"
 
 namespace {
@@ -1058,6 +1059,7 @@ void GameGUI::Draw()
 	}
 
 	UpdateDeathOverlay();
+	UpdateDataBindings();
 	UpdateWorldAnchoredWidgets();
 
 	// MyGUI needs a per-frame tick so internal widget state and input-driven updates
@@ -1078,6 +1080,148 @@ void GameGUI::Draw()
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 	m_platform->getRenderManagerPtr()->drawOneFrame();
+}
+
+void GameGUI::UpdateDataBindings()
+{
+	if (Root::Current().State().IsEditorMode()
+		&& Root::Current().FrontEnd().FrontEndModeValue() == FrontEndMode::GameGUICreator)
+		return;
+	Scene* scene = Root::Current().Scenes().ActiveLevel();
+	auto matches = [](const GameGUIWidgetDef::Binding& binding, Entity& entity)
+	{
+		if (!binding.entity.empty() && binding.entity != entity.Name()) return false;
+		const bool visibility = binding.target == "Visibility";
+		bool hasVisibilitySource = false;
+		for (const auto& requirement : binding.components)
+		{
+			Component* component = entity.GetComponentByName(requirement.name);
+			if (!component) return false;
+			for (const auto& condition : requirement.values)
+			{
+				if (condition.output && binding.target != "Visibility") continue;
+				if (condition.name == "Modes"
+					&& (visibility || condition.operation == "Contains" || condition.operation == "NotContains"))
+				{
+					const auto* trigger = dynamic_cast<const TriggerSphere*>(component);
+					if (!trigger || condition.expected.empty()) return false;
+					const bool hasMode = trigger->HasMode(condition.expected);
+					const bool expectsMode = visibility || condition.operation == "Contains";
+					if (hasMode != expectsMode) return false;
+					hasVisibilitySource = visibility;
+					continue;
+				}
+				if (visibility && requirement.name == "TriggerSphere" && condition.name != "Triggered")
+					return false;
+				const auto members = component->GetBindableMembers();
+				const auto metadata = std::find_if(members.begin(), members.end(), [&condition](const BindableMember& member)
+					{ return member.name == condition.name; });
+				float actual = 0.0f;
+				if (!component->TryGetBindableValue(condition.name, actual)) return false;
+				if (visibility)
+				{
+					if (metadata == members.end() || metadata->typeName != "bool" || actual < 0.5f)
+						return false;
+					hasVisibilitySource = true;
+					continue;
+				}
+				float expected = 0.0f;
+				if (metadata != members.end() && metadata->typeName == "bool")
+					expected = condition.expected == "true" || condition.expected == "1" ? 1.0f : 0.0f;
+				else
+					try { expected = std::stof(condition.expected); } catch (...) { return false; }
+				const bool equal = std::abs(actual - expected) < 0.0001f;
+				if ((condition.operation == "Equals" && !equal)
+					|| (condition.operation == "NotEquals" && equal)
+					|| (condition.operation == "GreaterThan" && !(actual > expected))
+					|| (condition.operation == "LessThan" && !(actual < expected))) return false;
+			}
+		}
+		return !visibility || hasVisibilitySource;
+	};
+	for (const GameGUIWidgetDef& def : m_loadedAsset.widgets)
+	{
+		if (def.bindings.empty()) continue;
+		MyGUI::Widget* widget = RuntimeWidget(def.name);
+		if (!widget) continue;
+		bool visibilityBound = false;
+		bool visible = true;
+		Entity* anchorEntity = nullptr;
+		for (const auto& binding : def.bindings)
+		{
+			const bool visibility = binding.target == "Visibility";
+			const bool findTriggerAnchor = visibility && def.worldAnchored
+				&& def.worldAnchorFollowTrigger && !anchorEntity;
+			Entity* matchedEntity = nullptr;
+			if (scene)
+			{
+				for (const auto& candidate : scene->Objects())
+				{
+					if (!candidate || !matches(binding, *candidate))
+						continue;
+					if (!matchedEntity)
+						matchedEntity = candidate.get();
+					if (!findTriggerAnchor)
+						break;
+
+					const auto* trigger = candidate->GetComponent<TriggerSphere>();
+					if (trigger && trigger->Triggered())
+					{
+						anchorEntity = candidate.get();
+						break;
+					}
+				}
+			}
+			if (visibility)
+			{
+				visibilityBound = true;
+				visible = visible && matchedEntity != nullptr;
+				continue;
+			}
+			if (!matchedEntity) continue;
+			for (const auto& requirement : binding.components)
+			{
+				Component* component = matchedEntity->GetComponentByName(requirement.name);
+				if (!component) continue;
+				for (const auto& value : requirement.values)
+				{
+					if (!value.output) continue;
+					float current = 0.0f;
+					if (!component->TryGetBindableValue(value.name, current)) continue;
+					if (binding.target == "Text")
+						if (auto* text = dynamic_cast<MyGUI::TextBox*>(widget)) text->setCaption(FormatBindableValue(current));
+					if (binding.target == "Progress")
+						if (auto* progress = dynamic_cast<MyGUI::ProgressBar*>(widget)) progress->setProgressPosition(static_cast<int>(std::lround(std::clamp(current, 0.0f, 100.0f))));
+				}
+			}
+		}
+		if (visibilityBound)
+		{
+			m_boundVisibilityOverrides[def.name] = visible;
+			widget->setVisible(visible);
+
+			if (def.worldAnchored && def.worldAnchorFollowTrigger)
+			{
+				static const std::string source = "GameGUI.VisibilityBinding";
+				const auto sources = m_runtimeWorldAnchorSources.find(def.name);
+				const RuntimeWorldAnchor* previousAnchor = nullptr;
+				if (sources != m_runtimeWorldAnchorSources.end())
+				{
+					const auto previous = sources->second.find(source);
+					if (previous != sources->second.end())
+						previousAnchor = &previous->second;
+				}
+				if (visible && anchorEntity)
+				{
+					if (!previousAnchor || previousAnchor->entityId != anchorEntity->Id()
+						|| previousAnchor->entityName != anchorEntity->Name())
+						SetRuntimeWidgetWorldAnchor(def.name, *anchorEntity, source);
+				}
+				else if (previousAnchor)
+					ClearRuntimeWidgetWorldAnchor(def.name, source);
+			}
+		}
+	}
 }
 
 void GameGUI::DrawCreatorDiagnosticsWindow(bool* open) const
@@ -1547,12 +1691,12 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 						: object->Name() == anchorEntityName))
 					{
 						glm::vec3 anchorPosition = object->WorldPosition();
-						if (useRuntimeAnchor)
-						{
-							if (const TriggerSphere* trigger = object->GetComponent<TriggerSphere>())
-								anchorPosition = trigger->WorldPosition(*object);
-						}
-						else if (definition.worldAnchorUseSubmesh)
+						const bool useTriggerCenter = useRuntimeAnchor
+							|| (creatorPreview && definition.worldAnchorFollowTrigger);
+						const auto* trigger = useTriggerCenter ? object->GetComponent<TriggerSphere>() : nullptr;
+						if (trigger)
+							anchorPosition = trigger->WorldPosition(*object);
+						else if (!useRuntimeAnchor && definition.worldAnchorUseSubmesh)
 						{
 							Mesh* mesh = object->GetMesh();
 							if (!mesh || definition.worldAnchorSubmeshIndex < 0
@@ -1740,6 +1884,7 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 	m_highlightColour = MyGUI::Colour(asset.highlightR, asset.highlightG, asset.highlightB);
 	m_selectedColour = MyGUI::Colour(asset.selectedR, asset.selectedG, asset.selectedB);
 	m_loadedAsset = asset;
+	GameGUIAssetUtils::NormalizeBindings(m_loadedAsset);
 	const std::size_t repairedParentLinks = GameGUIAssetUtils::NormalizeParentHierarchy(m_loadedAsset);
 	if (repairedParentLinks > 0)
 		Root::Current().Debugger().LogMessage("GameGUI repaired " + std::to_string(repairedParentLinks)
@@ -1802,7 +1947,7 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 
 	for (const GameGUIWidgetDef& widget : m_loadedAsset.widgets)
 	{
-		if (!widget.bindMember.empty() || !widget.bindEvent.empty())
+		if (!widget.bindMember.empty() || !widget.bindEvent.empty() || !widget.bindings.empty())
 		{
 			auto it = m_runtimeWidgetLookup.find(widget.name);
 			if (it != m_runtimeWidgetLookup.end())

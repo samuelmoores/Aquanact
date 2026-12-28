@@ -218,6 +218,7 @@ public:
 	virtual void OnTriggerEnter(Entity&) {}
 	virtual void OnTriggerExit(Entity&) {}
 	virtual void OnTriggerActorEnter(Entity&) {}
+	virtual void OnTriggerActorExit(Entity&) {}
 	// Combat hooks keep Hitbox independent of game-specific health classes.
 	// A non-zero team id prevents friendly fire against the same team.
 	virtual int TeamId() const { return 0; }

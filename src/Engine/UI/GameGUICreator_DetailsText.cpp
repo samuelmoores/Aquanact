@@ -21,24 +21,25 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 		{
 			RenameWidget(asset, widget, nameBuffer);
 			SyncRuntimePreview();
-			SaveSelectedRoleGUI();
 		}
 	}
 	DrawWidgetParentPanelField(asset, widget);
 	if (ImGui::Checkbox("World Anchored", &widget.worldAnchored))
 	{
 		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
 	}
 	if (widget.worldAnchored)
 	{
-		if (ImGui::Checkbox("Follow Active UI Trigger", &widget.worldAnchorFollowTrigger))
+		if (ImGui::Checkbox("Draw at Active Entity", &widget.worldAnchorFollowTrigger))
 		{
 			SyncRuntimePreview();
-			SaveSelectedRoleGUI();
 		}
+		const bool drawAtActiveEntity = widget.worldAnchorFollowTrigger;
+		if (drawAtActiveEntity)
+			ImGui::Indent();
 		const char* anchorLabel = widget.worldAnchorEntity.empty() ? "<World Position>" : widget.worldAnchorEntity.c_str();
-		if (ImGui::BeginCombo("Match Object", anchorLabel))
+		const char* entityLabel = drawAtActiveEntity ? "Test Active Entity" : "Match Object";
+		if (ImGui::BeginCombo(entityLabel, anchorLabel))
 		{
 			if (ImGui::Selectable("<World Position>", widget.worldAnchorEntity.empty()))
 			{
@@ -76,7 +77,6 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 				widget.worldAnchorEntity.clear();
 				widget.worldAnchorUseSubmesh = false;
 				SyncRuntimePreview();
-				SaveSelectedRoleGUI();
 			}
 			if (Scene* scene = Root::Current().Scenes().ActiveLevel())
 			{
@@ -93,7 +93,6 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 						widget.worldZ = objectOffset.z;
 						widget.worldAnchorUseSubmesh = false;
 						SyncRuntimePreview();
-						SaveSelectedRoleGUI();
 					}
 				}
 			}
@@ -123,7 +122,6 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 				if (widget.worldAnchorUseSubmesh && widget.worldAnchorSubmeshIndex >= anchorMesh->NumBuffers())
 					widget.worldAnchorSubmeshIndex = 0;
 				SyncRuntimePreview();
-				SaveSelectedRoleGUI();
 			}
 			if (widget.worldAnchorUseSubmesh)
 			{
@@ -142,7 +140,6 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 						{
 							widget.worldAnchorSubmeshIndex = index;
 							SyncRuntimePreview();
-							SaveSelectedRoleGUI();
 						}
 					}
 					ImGui::EndCombo();
@@ -157,10 +154,9 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 			widget.worldZ = worldPosition[2];
 			widget.SetWorldOffsetFor(widget.worldAnchorEntity, glm::vec3(worldPosition[0], worldPosition[1], worldPosition[2]));
 			SyncRuntimePreview();
-			SaveSelectedRoleGUI();
 		}
-		if (widget.worldAnchorFollowTrigger)
-			ImGui::TextDisabled("At runtime, the selected UI TriggerSphere supplies the active world object.");
+		if (drawAtActiveEntity)
+			ImGui::Unindent();
 	}
 
 	char textBuffer[256] = {};
@@ -169,7 +165,6 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 	{
 		widget.text = textBuffer;
 		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
 	}
 	float textColour[3] = { 0.0f, 0.0f, 0.0f };
 	std::sscanf(widget.textColor.c_str(), "%f %f %f", &textColour[0], &textColour[1], &textColour[2]);
@@ -180,7 +175,6 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 			textColour[0], textColour[1], textColour[2]);
 		widget.textColor = colourValue;
 		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
 	}
 	int textBounds[2] = { widget.width, widget.height };
 	if (ImGui::DragInt2("Widget size", textBounds, 1.0f, 1, 4096))
@@ -188,7 +182,6 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 		widget.width = std::max(1, textBounds[0]);
 		widget.height = std::max(1, textBounds[1]);
 		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
 	}
 
 	// Treat the stored position as the image center in the editor.
@@ -206,43 +199,6 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 	if (ImGui::DragInt("Text size (px)", &widget.fontSize, 1, 1, 256))
 	{
 		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
-	}
-
-	ImGui::Separator();
-	if (ImGui::Checkbox("Bindable", &widget.bindingEnabled))
-	{
-		if (!widget.bindingEnabled)
-		{
-			widget.bindEntity.clear();
-			widget.bindComponent.clear();
-			widget.bindMember.clear();
-			widget.bindEvent.clear();
-		}
-		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
-	}
-	if (widget.bindingEnabled)
-	{
-		Scene* activeLevel = Root::Current().Scenes().ActiveLevel();
-		if (GameGUICreatorHelpers::DrawValueBindingControls(widget, activeLevel))
-		{
-			SyncRuntimePreview();
-			SaveSelectedRoleGUI();
-		}
-		if (!widget.bindEntity.empty() || !widget.bindComponent.empty()
-			|| !widget.bindMember.empty() || !widget.bindEvent.empty())
-		{
-			if (ImGui::Button("Clear Binding"))
-			{
-				widget.bindEntity.clear();
-				widget.bindComponent.clear();
-				widget.bindMember.clear();
-				widget.bindEvent.clear();
-				SyncRuntimePreview();
-				SaveSelectedRoleGUI();
-			}
-		}
 	}
 
 }

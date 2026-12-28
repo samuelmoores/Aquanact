@@ -814,15 +814,8 @@ void SceneManager::ApplyProjectState(
 							if (pendingComponent.triggerRadius >= 0.0f) trigger->SetRadius(pendingComponent.triggerRadius);
 							trigger->SetEnabled(pendingComponent.triggerEnabled);
 							trigger->SetPositionOffset(pendingComponent.triggerPositionOffset);
-							trigger->SetPromptWidgetName(*object, pendingComponent.triggerPromptWidgetName);
-							trigger->SetAttachSocketName(*object, pendingComponent.triggerAttachSocketName);
-							std::vector<TriggerSphereMode> triggerModes;
-							for (int mode = 0; mode <= static_cast<int>(TriggerSphereMode::Attach); ++mode)
-								if (pendingComponent.triggerModes & (1 << mode))
-									triggerModes.push_back(static_cast<TriggerSphereMode>(mode));
-							trigger->SetModes(*object, std::move(triggerModes));
-							trigger->SetTriggeringActorFilterEnabled(pendingComponent.triggerActorFilterEnabled);
-							trigger->SetTriggeringActorNames(pendingComponent.triggerActorNames);
+							trigger->SetModes(pendingComponent.triggerModes);
+							trigger->SetActorComponentFilter(pendingComponent.triggerActorComponentFilter);
 						}
 						if (auto* hitbox = dynamic_cast<Hitbox*>(component.get()))
 						{

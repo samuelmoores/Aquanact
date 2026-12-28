@@ -52,7 +52,6 @@ void GameGUICreator::AddButtonWidget()
 	}
 	m_newWidgetParentWidget.clear();
 	m_selectedWidgetIndex = static_cast<int>(asset.widgets.size() - 1);
-	SaveSelectedRoleGUI();
 }
 
 bool GameGUICreator::AddImageWidget()
@@ -85,7 +84,6 @@ bool GameGUICreator::AddImageWidget()
 	}
 	asset.widgets.push_back(widget);
 	m_selectedWidgetIndex = static_cast<int>(asset.widgets.size() - 1);
-	SaveSelectedRoleGUI();
 	return true;
 }
 
@@ -106,7 +104,6 @@ void GameGUICreator::AddIconWidget()
 	CenterWidget(widget);
 	asset.widgets.push_back(widget);
 	m_selectedWidgetIndex = static_cast<int>(asset.widgets.size() - 1);
-	SaveSelectedRoleGUI();
 }
 
 void GameGUICreator::AddProgressBarWidget()
@@ -128,7 +125,6 @@ void GameGUICreator::AddProgressBarWidget()
 	CenterWidget(widget);
 	asset.widgets.push_back(widget);
 	m_selectedWidgetIndex = static_cast<int>(asset.widgets.size() - 1);
-	SaveSelectedRoleGUI();
 }
 
 void GameGUICreator::AddPanelWidget()
@@ -152,7 +148,6 @@ void GameGUICreator::AddPanelWidget()
 	asset.widgets.push_back(panel);
 	m_activeEditingPanel = panel.name;
 	m_selectedWidgetIndex = static_cast<int>(asset.widgets.size() - 1);
-	SaveSelectedRoleGUI();
 }
 
 void GameGUICreator::AddTextWidget()
@@ -175,7 +170,6 @@ void GameGUICreator::AddTextWidget()
 
 	asset.widgets.push_back(widget);
 	m_selectedWidgetIndex = static_cast<int>(asset.widgets.size() - 1);
-	SaveSelectedRoleGUI();
 }
 
 void GameGUICreator::CenterWidget(GameGUIWidgetDef& widget)
@@ -315,7 +309,6 @@ void GameGUICreator::DrawWidgetParentPanelField(GameGUIAsset& asset, GameGUIWidg
 		if (!owningPanel.empty())
 			m_activeEditingPanel = owningPanel;
 		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
 	};
 
 	if (ImGui::Selectable("<No Parent>", widget.parentName.empty()))
@@ -484,7 +477,6 @@ void GameGUICreator::DeleteSelectedWidget()
 	}
 	RefreshActiveEditingPanel();
 
-	SaveSelectedRoleGUI();
 	SyncRuntimePreview();
 }
 

@@ -262,7 +262,6 @@ void BuildGameWindow::Draw(bool& popupRequested)
 	{
 		m_requestedBuild = false;
 		m_requestedWebBuild = false;
-		Root::Current().FrontEnd().Creator().SaveAllRoleGUIs();
 		const std::filesystem::path projectFile = Root::Current().Projects().CurrentProjectPath();
 		if (projectFile.empty() || !Root::Current().Projects().SaveProject(projectFile, Root::Current().Scenes()))
 		{

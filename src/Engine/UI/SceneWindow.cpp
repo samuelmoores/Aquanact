@@ -79,10 +79,6 @@ void SceneWindow::DrawNewLevelPopup(SceneManager& sceneManager, bool& requested)
 			m_newLevelStatusMessage = "Scene already exists.";
 		else if ((m_newSceneKind == 0 ? sceneManager.CreateLevel(levelName) : sceneManager.CreateCutscene(levelName)))
 		{
-			// Persist the currently edited GUI before activating the new scene.
-			// Otherwise a New Game destination can appear to revert after the
-			// scene editor changes scenes.
-			Root::Current().FrontEnd().Creator().SaveAllRoleGUIs();
 			sceneManager.SetActiveLevel(levelName);
 			m_newLevelStatusMessage = "Created " + std::string(sceneKinds[m_newSceneKind]) + " " + levelName + ".";
 		}

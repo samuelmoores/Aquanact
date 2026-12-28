@@ -30,7 +30,6 @@ public:
 	bool SelectGUIAsset(const std::string& assetName);
 	void PreviewSelectedGUI();
 	void RestoreEditorViewState();
-	void SaveAllRoleGUIs();
 	void ReplaceSceneDestination(const std::string& previous, const std::string& replacement);
 	void ReloadAssetsFromDisk();
 	void ApplyProjectState(const std::vector<ProjectStateData::PendingGameGUIAction>& actions);
@@ -95,6 +94,7 @@ private:
 	void DrawButtonLaunchSceneField(GameGUIWidgetDef& widget);
 	void DrawPanelWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef& widget);
 	void DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef& widget);
+	void DrawImageSpriteField(GameGUIWidgetDef& widget);
 	void DrawIconWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef& widget);
 	void DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef& widget);
 	void DrawProgressBarWidgetDetails(GameGUICreator& creator, GameGUIAsset& asset, GameGUIWidgetDef& widget);

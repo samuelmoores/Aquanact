@@ -95,7 +95,6 @@ void GameGUICreator::DrawButtonLaunchSceneField(GameGUIWidgetDef& widget)
 	if (widget.launchLevel != previousScene)
 	{
 		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
 		ProjectManager& projects = Root::Current().Projects();
 		if (!projects.CurrentProjectPath().empty())
 		{
@@ -118,19 +117,20 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 		{
 			RenameButtonWidget(asset, widget, buttonText, m_newWidgetParentWidget);
 			SyncRuntimePreview();
-			SaveSelectedRoleGUI();
 		}
+	}
+	if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
+	{
+		SyncRuntimePreview();
 	}
 	if (ImGui::Checkbox("Show button text", &widget.showButtonText))
 	{
 		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
 	}
 
 	if (ImGui::Checkbox("Use button skin", &widget.useSkin))
 	{
 		SyncRuntimePreview();
-		SaveSelectedRoleGUI();
 	}
 
 	const auto audioRoot = GameGUICreatorHelpers::SourceRoot() / "assets";
@@ -141,7 +141,6 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 		{
 			widget.focusSound.clear();
 			SyncRuntimePreview();
-			SaveSelectedRoleGUI();
 		}
 		std::error_code ec;
 		if (std::filesystem::exists(audioRoot, ec))
@@ -154,7 +153,6 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 				{
 					widget.focusSound = relative;
 					SyncRuntimePreview();
-					SaveSelectedRoleGUI();
 				}
 			}
 		}
@@ -188,7 +186,6 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 					widget.targetPanel.clear();
 				}
 				SyncRuntimePreview();
-				SaveSelectedRoleGUI();
 			}
 			if (selected)
 			{
@@ -234,7 +231,6 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 			std::snprintf(colourValue, sizeof(colourValue), "%.3f %.3f %.3f", textColour[0], textColour[1], textColour[2]);
 			widget.textColor = colourValue;
 			SyncRuntimePreview();
-			SaveSelectedRoleGUI();
 		}
 	}
 
@@ -270,7 +266,6 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 					{
 						widget.targetPanel = candidate.name;
 						SyncRuntimePreview();
-						SaveSelectedRoleGUI();
 					}
 					if (selected)
 					{

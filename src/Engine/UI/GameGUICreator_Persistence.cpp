@@ -68,18 +68,6 @@ namespace
 	}
 }
 
-void GameGUICreator::SaveAllRoleGUIs()
-{
-	const GUIRole selectedGUI = m_selectedGUI;
-	for (std::size_t i = 0; i < m_assets.size(); ++i)
-	{
-		m_selectedGUI = static_cast<GUIRole>(i);
-		SaveSelectedRoleGUI();
-	}
-	m_selectedGUI = selectedGUI;
-	LoadNavigationSettingsFromAsset();
-}
-
 void GameGUICreator::ReplaceSceneDestination(const std::string& previous, const std::string& replacement)
 {
 	for (GameGUIAsset& asset : m_assets)
@@ -220,11 +208,7 @@ void GameGUICreator::SaveSelectedRoleGUI()
 		json << "      \"action\": \"" << GameGUICreatorHelpers::ActionToString(widget.action) << "\",\n";
 		json << "      \"launchLevel\": \"" << widget.launchLevel << "\",\n";
 		json << "      \"targetPanel\": \"" << widget.targetPanel << "\",\n";
-		json << "      \"bindEntity\": \"" << widget.bindEntity << "\",\n";
-		json << "      \"bindComponent\": \"" << widget.bindComponent << "\",\n";
-		json << "      \"bindMember\": \"" << widget.bindMember << "\",\n";
-		json << "      \"bindEvent\": \"" << widget.bindEvent << "\",\n";
-		json << "      \"bindingEnabled\": " << (widget.bindingEnabled ? "true" : "false") << "\n";
+		json << "      \"bindings\": \"" << GameGUIAssetUtils::EncodeBindings(widget.bindings) << "\"\n";
 		json << "    }" << (i + 1 < asset.widgets.size() ? "," : "") << "\n";
 	}
 	json << "  ]\n";

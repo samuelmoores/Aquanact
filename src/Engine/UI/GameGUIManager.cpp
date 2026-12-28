@@ -238,6 +238,8 @@ namespace {
 			widget.worldX = ReadFloatField(readField("\"worldX\":", widgetPos), 0.0f);
 			widget.worldY = ReadFloatField(readField("\"worldY\":", widgetPos), 0.0f);
 			widget.worldZ = ReadFloatField(readField("\"worldZ\":", widgetPos), 0.0f);
+			widget.worldAnchorOffsets = GameGUIAssetUtils::DecodeWorldAnchorOffsets(
+				readField("\"worldAnchorOffsets\":", widgetPos));
 			if (widget.defaultWidth <= 0) widget.defaultWidth = widget.textureWidth;
 			if (widget.defaultHeight <= 0) widget.defaultHeight = widget.textureHeight;
 			widget.layer = readField("\"layer\":", widgetPos);
@@ -259,6 +261,11 @@ namespace {
 			widget.bindComponent = readField("\"bindComponent\":", widgetPos);
 			widget.bindMember = readField("\"bindMember\":", widgetPos);
 			widget.bindEvent = readField("\"bindEvent\":", widgetPos);
+			widget.bindings = GameGUIAssetUtils::DecodeBindings(readField("\"bindings\":", widgetPos));
+			widget.visibilityBindEntity = readField("\"visibilityBindEntity\":", widgetPos);
+			widget.visibilityBindComponent = readField("\"visibilityBindComponent\":", widgetPos);
+			widget.visibilityBindMember = readField("\"visibilityBindMember\":", widgetPos);
+			widget.visibilityBindingEnabled = readField("\"visibilityBindingEnabled\":", widgetPos).find("true") != std::string::npos;
 			const std::string bindingEnabledField = readField("\"bindingEnabled\":", widgetPos);
 			const bool isTextWidget = widget.type == "Text" || widget.type == "TextBox";
 			widget.bindingEnabled = bindingEnabledField.empty()
@@ -278,6 +285,7 @@ namespace {
 			widget.name = widget.text;
 			for (GameGUIWidgetDef& other : asset.widgets) if (other.parentName == previousName) other.parentName = widget.name;
 		}
+		GameGUIAssetUtils::NormalizeBindings(asset);
 		GameGUIAssetUtils::NormalizeParentHierarchy(asset);
 
 		return asset;

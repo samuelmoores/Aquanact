@@ -1010,140 +1010,96 @@ void EntityWindow::DrawComponentControls(Component& component) const
 	}
 	else if (TriggerSphere* trigger = dynamic_cast<TriggerSphere*>(&component))
 	{
-		Entity* owner = component.Owner();
-		if (ImGui::Button("Add Mode"))
-			ImGui::OpenPopup("Add Trigger Mode");
-		if (ImGui::BeginPopup("Add Trigger Mode"))
-		{
-			const auto addMode = [trigger, owner](const char* label, TriggerSphereMode mode)
-			{
-				if (!trigger->HasMode(mode) && ImGui::MenuItem(label) && owner)
-					trigger->AddMode(*owner, mode);
-			};
-			addMode("UI", TriggerSphereMode::UI);
-			addMode("Gameplay", TriggerSphereMode::Gameplay);
-			addMode("Attach", TriggerSphereMode::Attach);
-			ImGui::EndPopup();
-		}
-		if (trigger->HasMode(TriggerSphereMode::UI)
-			&& ImGui::CollapsingHeader("UI Mode"))
-		{
-			ImGui::Indent();
-			if (ImGui::Button("Remove UI Mode") && owner)
-				trigger->RemoveMode(*owner, TriggerSphereMode::UI);
-			const std::vector<std::string> widgetNames = Root::Current().FrontEnd().Creator().HUDWidgetNames();
-			const std::string& selectedWidget = trigger->PromptWidgetName();
-			const char* preview = selectedWidget.empty() ? "Select HUD widget" : selectedWidget.c_str();
-			if (widgetNames.empty())
-				ImGui::TextDisabled("No widgets are defined in the HUD.");
-			else if (ImGui::BeginCombo("UI Element Name", preview))
-			{
-				for (const std::string& widgetName : widgetNames)
-				{
-					const bool isSelected = selectedWidget == widgetName;
-					if (ImGui::Selectable(widgetName.c_str(), isSelected))
-						if (Entity* owner = component.Owner())
-							trigger->SetPromptWidgetName(*owner, widgetName);
-					if (isSelected)
-						ImGui::SetItemDefaultFocus();
-				}
-				ImGui::EndCombo();
-			}
-			if (!selectedWidget.empty())
-			{
-				GameGUICreator& creator = Root::Current().FrontEnd().Creator();
-				bool followActiveTrigger = creator.HUDWidgetFollowsActiveTrigger(selectedWidget);
-				if (ImGui::Checkbox("Follow Active UI Trigger", &followActiveTrigger))
-					creator.SetHUDWidgetFollowActiveTrigger(selectedWidget, followActiveTrigger);
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("When enabled, this widget follows the active trigger in world space. When disabled, it uses its configured world position if World Anchored is on; otherwise it stays at its UI Creator position.");
-			}
-			ImGui::Unindent();
-		}
-		if (trigger->HasMode(TriggerSphereMode::Gameplay)
-			&& ImGui::CollapsingHeader("Gameplay Mode"))
-		{
-			ImGui::Indent();
-			ImGui::TextDisabled("Gameplay callbacks run when actors enter or leave this trigger.");
-			if (ImGui::Button("Remove Gameplay Mode") && owner)
-				trigger->RemoveMode(*owner, TriggerSphereMode::Gameplay);
-			ImGui::Unindent();
-		}
-		if (trigger->HasMode(TriggerSphereMode::Attach)
-			&& ImGui::CollapsingHeader("Attach Mode"))
-		{
-			ImGui::Indent();
-			if (owner)
-			{
-				const auto& sockets = owner->SkeletalSockets();
-				const std::string& selectedSocket = trigger->AttachSocketName();
-				const char* preview = selectedSocket.empty() ? "Select socket" : selectedSocket.c_str();
-				if (sockets.empty())
-					ImGui::TextDisabled("Add a socket to this entity's Skeletal Mesh first.");
-				else if (ImGui::BeginCombo("Attach Socket", preview))
-				{
-					for (const SkeletalMeshSocket& socket : sockets)
-					{
-						const bool isSelected = selectedSocket == socket.name;
-						if (ImGui::Selectable(socket.name.c_str(), isSelected))
-							trigger->SetAttachSocketName(*owner, socket.name);
-						if (isSelected)
-							ImGui::SetItemDefaultFocus();
-					}
-					ImGui::EndCombo();
-				}
-				ImGui::TextDisabled("Actors attach when they enter. Disable the trigger or remove Attach Mode to release them.");
-			}
-			if (ImGui::Button("Remove Attach Mode") && owner)
-				trigger->RemoveMode(*owner, TriggerSphereMode::Attach);
-			ImGui::Unindent();
-		}
-		bool actorFilterEnabled = trigger->TriggeringActorFilterEnabled();
-		if (ImGui::Checkbox("Restrict Triggering Actors", &actorFilterEnabled))
-			trigger->SetTriggeringActorFilterEnabled(actorFilterEnabled);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("When enabled, only the listed entity names can activate this trigger.");
-		if (actorFilterEnabled)
-		{
-			std::vector<std::string> actorNames;
-			if (const Scene* scene = Root::Current().Scenes().ActiveLevel())
-			{
-				for (const std::unique_ptr<Entity>& actor : scene->Objects())
-					if (actor && actor.get() != component.Owner()
-						&& !actor->IsSubmeshComponentOwner()
-						&& !scene->IsGameManagerEntity(*actor) && !actor->Name().empty())
-						actorNames.push_back(actor->Name());
-			}
-			std::sort(actorNames.begin(), actorNames.end());
-			actorNames.erase(std::unique(actorNames.begin(), actorNames.end()), actorNames.end());
-
-			std::string actorPreview = trigger->TriggeringActorNames().empty()
-				? "No actors selected"
-				: std::to_string(trigger->TriggeringActorNames().size()) + " actor(s) selected";
-			if (ImGui::BeginCombo("Triggering Actors", actorPreview.c_str()))
-			{
-				for (const std::string& actorName : actorNames)
-				{
-					const auto& currentSelection = trigger->TriggeringActorNames();
-					bool selected = std::find(currentSelection.begin(), currentSelection.end(), actorName)
-						!= currentSelection.end();
-					if (ImGui::Selectable(actorName.c_str(), selected,
-						ImGuiSelectableFlags_DontClosePopups))
-						trigger->SetTriggeringActorAllowed(actorName, !selected);
-				}
-				ImGui::EndCombo();
-			}
-			if (actorNames.empty())
-				ImGui::TextDisabled("No scene actors are available to select.");
-		}
+		glm::vec3 positionOffset = trigger->PositionOffset();
+		if (ImGui::DragFloat3("Position", &positionOffset.x, 0.1f, -10000.0f, 10000.0f, "%.2f"))
+			trigger->SetPositionOffset(positionOffset);
 		float radius = trigger->Radius();
 		ImGui::SetNextItemWidth(140.0f);
-		if (ImGui::DragFloat("Radius", &radius, 0.1f, 0.0f, 10000.0f, "%.2f")) trigger->SetRadius(radius);
-		glm::vec3 positionOffset = trigger->PositionOffset();
-		if (ImGui::DragFloat3("Position Offset", &positionOffset.x, 0.1f, -10000.0f, 10000.0f, "%.2f"))
-			trigger->SetPositionOffset(positionOffset);
-		bool enabled = trigger->Enabled();
-		if (ImGui::Checkbox("Enabled", &enabled)) trigger->SetEnabled(enabled);
+		if (ImGui::DragFloat("Radius", &radius, 0.1f, 0.0f, 10000.0f, "%.2f"))
+			trigger->SetRadius(radius);
+
+		ImGui::PushID(&component);
+		bool openAddModeWindow = false;
+		ImGui::SetNextItemWidth(180.0f);
+		if (ImGui::BeginCombo("##TriggerSphereModes", "Modes"))
+		{
+			bool interactEnabled = trigger->HasMode("Interact");
+			if (ImGui::Checkbox("Interact", &interactEnabled))
+			{
+				if (interactEnabled)
+					trigger->AddMode("Interact");
+				else
+					trigger->RemoveMode("Interact");
+			}
+			bool attachEnabled = trigger->HasMode("Attach");
+			if (ImGui::Checkbox("Attach", &attachEnabled))
+			{
+				if (attachEnabled)
+					trigger->AddMode("Attach");
+				else
+					trigger->RemoveMode("Attach");
+			}
+			const std::vector<std::string> activeModes = trigger->Modes();
+			for (const std::string& mode : activeModes)
+			{
+				if (mode == "Interact" || mode == "Attach")
+					continue;
+				bool selected = true;
+				if (ImGui::Checkbox(mode.c_str(), &selected))
+					trigger->RemoveMode(mode);
+			}
+			ImGui::Separator();
+			openAddModeWindow = ImGui::Selectable("Add Mode");
+			ImGui::EndCombo();
+		}
+		static char customModeName[128] = {};
+		if (openAddModeWindow)
+		{
+			customModeName[0] = '\0';
+			ImGui::OpenPopup("Add TriggerSphere Mode");
+		}
+		if (ImGui::BeginPopupModal("Add TriggerSphere Mode", nullptr,
+			ImGuiWindowFlags_AlwaysAutoResize))
+		{
+			const bool submitted = ImGui::InputTextWithHint("Mode",
+				"Enter a custom mode name", customModeName, sizeof(customModeName),
+				ImGuiInputTextFlags_EnterReturnsTrue);
+			const bool addClicked = ImGui::Button("Save");
+			if ((submitted || addClicked) && customModeName[0] != '\0')
+			{
+				trigger->AddMode(customModeName);
+				customModeName[0] = '\0';
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Cancel"))
+				ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+		}
+		ImGui::PopID();
+
+		const std::string& actorComponentFilter = trigger->ActorComponentFilter();
+		const char* actorComponentPreview = actorComponentFilter.empty()
+			? "Any actor component" : actorComponentFilter.c_str();
+		if (ImGui::BeginCombo("Enter / Exit Component", actorComponentPreview))
+		{
+			const bool anySelected = actorComponentFilter.empty();
+			if (ImGui::Selectable("Any component", anySelected))
+				trigger->SetActorComponentFilter({});
+			if (anySelected)
+				ImGui::SetItemDefaultFocus();
+			for (const std::string& componentName : ComponentFactory::Instance().Names())
+			{
+				const bool selected = actorComponentFilter == componentName;
+				if (ImGui::Selectable(componentName.c_str(), selected))
+					trigger->SetActorComponentFilter(componentName);
+				if (selected)
+					ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Enter and exit events only fire for overlapping entities with this component. Any component accepts all actors.");
 		bool debugDraw = Root::Current().Debugger().ShowTriggerSpheres();
 		if (ImGui::Checkbox("Debug Draw", &debugDraw)) Root::Current().Debugger().SetShowTriggerSpheres(debugDraw);
 	}

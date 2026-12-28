@@ -69,11 +69,7 @@
       "action": "None",
       "launchLevel": "",
       "targetPanel": "",
-      "bindEntity": "",
-      "bindComponent": "",
-      "bindMember": "",
-      "bindEvent": "",
-      "bindingEnabled": false
+      "bindings": "v2|"
     },
     {
       "type": "Button",
@@ -125,11 +121,7 @@
       "action": "NewGame",
       "launchLevel": "Level1",
       "targetPanel": "",
-      "bindEntity": "",
-      "bindComponent": "",
-      "bindMember": "",
-      "bindEvent": "",
-      "bindingEnabled": false
+      "bindings": "v2|"
     },
     {
       "type": "Button",
@@ -181,11 +173,7 @@
       "action": "Quit",
       "launchLevel": "",
       "targetPanel": "",
-      "bindEntity": "",
-      "bindComponent": "",
-      "bindMember": "",
-      "bindEvent": "",
-      "bindingEnabled": false
+      "bindings": "v2|"
     }
   ]
 }

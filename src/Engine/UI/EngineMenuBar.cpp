@@ -599,10 +599,6 @@ void EngineMenuBar::DrawSceneMenu(
 			const Scene* scene = sceneManager.FindLevel(name);
 			if (ImGui::MenuItem(name.c_str(), nullptr, sceneManager.ActiveLevel() == scene))
 			{
-				// Flush GUI edits before changing the active scene. This is especially
-				// important for New Game destinations, which are edited in the GUI
-				// creator but should not be lost during a scene transition.
-				Root::Current().FrontEnd().Creator().SaveAllRoleGUIs();
 				sceneManager.SetActiveLevel(name);
 				sceneManager.SetStartupLevelName(name);
 			}
@@ -622,10 +618,6 @@ void EngineMenuBar::DrawSceneMenu(
 			const Scene* scene = sceneManager.FindLevel(name);
 			if (ImGui::MenuItem(name.c_str(), nullptr, sceneManager.ActiveLevel() == scene))
 			{
-				// Flush GUI edits before changing the active scene. This is especially
-				// important for New Game destinations, which are edited in the GUI
-				// creator but should not be lost during a scene transition.
-				Root::Current().FrontEnd().Creator().SaveAllRoleGUIs();
 				sceneManager.SetActiveLevel(name);
 				sceneManager.SetStartupLevelName(name);
 			}
@@ -694,7 +686,6 @@ void EngineMenuBar::DrawGameMenu(
 
 	if (ImGui::MenuItem("Play Game"))
 	{
-		Root::Current().FrontEnd().Creator().SaveAllRoleGUIs();
 		Root::Current().FrontEnd().RuntimeGUI().ReloadAssetsFromDisk();
 		if (projectManager.SaveProject(projectManager.CurrentProjectPath(), sceneManager))
 		{
@@ -713,7 +704,6 @@ void EngineMenuBar::DrawGameMenu(
 
 	if (ImGui::MenuItem("Play Scene"))
 	{
-		Root::Current().FrontEnd().Creator().SaveAllRoleGUIs();
 		Root::Current().FrontEnd().RuntimeGUI().ReloadAssetsFromDisk();
 		if (projectManager.SaveProject(projectManager.CurrentProjectPath(), sceneManager))
 		{
