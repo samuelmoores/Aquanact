@@ -441,3 +441,8 @@ out/
 
 # vcpkg generated installation and build artifacts
 /vcpkg_installed/
+
+# Local operating system and runtime logs
+.DS_Store
+/MyGUI.log
+/logs/

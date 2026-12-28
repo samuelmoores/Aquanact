@@ -46,7 +46,7 @@ Step 1 baseline findings (2026-11-12)
   vcpkg executable (2026-10-29). Their commands resolve under `/opt/homebrew/bin`.
 - The Homebrew vcpkg package contains the executable but not the cloned vcpkg
   repository/scripts. A shallow checkout is now available at
-  `/Users/samuelmoores/.cache/vcpkg` (revision 177e8175), and its
+  `$HOME/.cache/vcpkg` (revision 177e8175), and its
   `scripts/buildsystems/vcpkg.cmake` toolchain file is present. Set
   `VCPKG_ROOT` to that path in the build shell; it has not been added to a shell
   startup file.
@@ -139,7 +139,7 @@ Step 3 implementation notes (2026-11-12)
   macOS SDK. The macOS presets select these overlays; Windows presets are not
   changed.
 - CMake configuration succeeded with `VCPKG_ROOT` set to
-  `/Users/samuelmoores/.cache/vcpkg` using
+  `$HOME/.cache/vcpkg` using
   `cmake --preset macos-arm64-debug`. CMake resolved the expected separate
   MyGUI debug/release archives and all declared package targets. It emitted a
   non-fatal RapidJSON CMake deprecation warning.
