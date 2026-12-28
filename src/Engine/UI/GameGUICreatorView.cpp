@@ -37,7 +37,7 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 {
 	if (!creator.m_showWidgetListWindow)
 		return;
-	if (!ImGui::Begin("Widget List", &creator.m_showWidgetListWindow, ImGuiWindowFlags_AlwaysAutoResize))
+	if (!ImGui::Begin("Widgets", &creator.m_showWidgetListWindow, ImGuiWindowFlags_AlwaysAutoResize))
 	{
 		ImGui::End();
 		return;
@@ -414,7 +414,7 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 		}
 		if (ImGui::BeginMenu("View"))
 		{
-			ImGui::MenuItem("Widget List", nullptr, &creator.m_showWidgetListWindow);
+			ImGui::MenuItem("Widgets", nullptr, &creator.m_showWidgetListWindow);
 			ImGui::MenuItem("Widget Details", nullptr, &creator.m_showWidgetDetailsWindow);
 			ImGui::MenuItem("Navigation Mode", nullptr, &creator.m_showNavigationModeWindow);
 			ImGui::MenuItem("Camera View", nullptr, &creator.m_showCameraViewWindow);
@@ -570,7 +570,6 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 		{
 			PathedCamera& previewCamera = Root::Current().Render().GetPathedCamera();
 			EngineCamera& orientationCamera = Root::Current().Render().GetEngineCamera();
-			const bool moveEngineCameraToPreview = ImGui::Button("Move Engine Camera to Position");
 			if (!creator.m_cameraPreviewSensitivityInitialized)
 			{
 				creator.m_cameraPreviewLookSensitivity = orientationCamera.LookSensitivity();
@@ -637,7 +636,6 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 						{
 							creator.m_selectedCameraPoseKey = choice.key;
 							creator.m_sceneCameraPathMode = false;
-							creator.m_sceneCameraPathPlaying = false;
 							if (choice.key.rfind("component:", 0) == 0)
 								creator.m_cameraPreviewLookAtPlayer = false;
 						}
@@ -674,15 +672,6 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 			const bool validScenePath = cameraPath.points.size() >= 2 && IsValidCameraPath(cameraPath);
 			if (validScenePath)
 			{
-				ImGui::Checkbox("Travel path", &creator.m_sceneCameraPathPlaying);
-				const Input::InputFrame& inputFrame = Root::Current().InputRef().Frame();
-				if (creator.m_sceneCameraPathPlaying)
-				{
-					creator.m_sceneCameraPathMode = true;
-					previewCamera.SetPlayerProgress(previewCamera.PlayerProgress() + inputFrame.deltaTime * 0.15f);
-					if (previewCamera.PlayerProgress() >= 1.0f)
-						previewCamera.SetPlayerProgress(0.0f);
-				}
 				float progress = previewCamera.PlayerProgress();
 				if (ImGui::SliderFloat("Path Position", &progress, 0.0f, 1.0f, "%.3f"))
 				{
@@ -713,8 +702,14 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 				+ (creator.m_cameraPreviewLookAtPlayer ? "|look-at" : "|free");
 			if (creator.m_cameraPreviewOrientationKey != orientationKey)
 			{
+				const bool enteringFreeOrientation = creator.m_cameraPreviewOrientationKey.empty()
+					|| (creator.m_cameraPreviewOrientationKey.find("|look-at") != std::string::npos
+						&& !creator.m_cameraPreviewLookAtPlayer);
 				creator.m_cameraPreviewOrientationKey = orientationKey;
-				creator.m_cameraPreviewFacing = cameraFacing;
+				if (creator.m_cameraPreviewLookAtPlayer)
+					creator.m_cameraPreviewFacing = cameraFacing;
+				else if (enteringFreeOrientation)
+					creator.m_cameraPreviewFacing = previewCamera.GetFacing();
 			}
 			if (creator.m_cameraPreviewLookAtPlayer && playerTarget)
 			{
@@ -738,11 +733,6 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 			}
 			if (glm::dot(selectedUp, selectedUp) <= 1e-8f)
 				selectedUp = glm::vec3(0.0f, 1.0f, 0.0f);
-			if (moveEngineCameraToPreview)
-			{
-				orientationCamera.SetPose(cameraPosition, cameraFacing);
-				creator.m_cameraPreviewFacing = cameraFacing;
-			}
 			previewCamera.ClearOverridePosition();
 			previewCamera.SetPose(cameraPosition, cameraFacing, selectedUp);
 		}

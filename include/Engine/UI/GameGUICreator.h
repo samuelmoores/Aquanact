@@ -139,7 +139,6 @@ private:
 	std::string m_cameraPreviewOrientationKey;
 	std::string m_selectedCameraPoseKey = "scene-position";
 	bool m_sceneCameraPathMode = false;
-	bool m_sceneCameraPathPlaying = false;
 	GameGUIActionType m_newWidgetAction = GameGUIActionType::None;
 	std::string m_newWidgetLaunchLevel;
 	std::string m_newWidgetTargetPanel;
