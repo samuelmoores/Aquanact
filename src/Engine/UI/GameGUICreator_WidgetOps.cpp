@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <imgui.h>
+#include <limits>
 #include <unordered_set>
 
 void GameGUICreator::AddButtonWidget()
@@ -174,26 +175,9 @@ void GameGUICreator::AddTextWidget()
 
 void GameGUICreator::CenterWidget(GameGUIWidgetDef& widget)
 {
-	if (!widget.parentName.empty())
-	{
-		const GameGUIAsset& asset = CurrentGameGUI();
-		auto parent = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& candidate)
-		{
-			return candidate.name == widget.parentName;
-		});
-		if (parent != asset.widgets.end())
-		{
-			widget.x = 0;
-			widget.y = 0;
-			return;
-		}
-	}
-
-	int framebufferWidth = 0;
-	int framebufferHeight = 0;
-	Root::Current().WindowRef().GetFramebufferSize(framebufferWidth, framebufferHeight);
-	widget.x = (framebufferWidth - widget.width) / 2;
-	widget.y = (framebufferHeight - widget.height) / 2;
+	widget.anchor = GameGUIAnchor::Center;
+	widget.x = 0;
+	widget.y = 0;
 }
 
 bool GameGUICreator::IsWidgetNameAvailable(const GameGUIAsset& asset, const std::string& name, const GameGUIWidgetDef* ignoredWidget) const
@@ -373,6 +357,9 @@ void GameGUICreator::ApplyPanelButtonLayout(GameGUIWidgetDef& panel)
 			buttons.push_back(&widget);
 	}
 
+	if (buttons.empty())
+		return;
+
 	for (GameGUIWidgetDef* button : buttons)
 	{
 		button->width = std::max(1, panel.panelButtonWidth);
@@ -382,24 +369,61 @@ void GameGUICreator::ApplyPanelButtonLayout(GameGUIWidgetDef& panel)
 		// layout edits must not reset per-button font settings.
 	}
 
-	if (!panel.uniformButtonSpacing || buttons.empty()) 
-		return;
-
-	const bool horizontal = panel.horizontalButtonLayout;
-	const int panelExtent = horizontal ? panel.width : panel.height;
-	const int buttonExtent = horizontal ? buttons.front()->width : buttons.front()->height;
-	const int gap = panel.panelButtonGap;
-	const int buttonCount = static_cast<int>(buttons.size());
-	const int groupExtent = buttonCount * buttonExtent + (buttonCount - 1) * gap;
-	// Center the group when it fits. Widget positions are stored as offsets from
-	// the position a single centered button would have.
-	const int groupStart = std::max(0, (panelExtent - groupExtent) / 2);
-	int offset = groupStart - (panelExtent - buttonExtent) / 2;
-	for (GameGUIWidgetDef* button : buttons)
+	std::vector<std::pair<int, int>> localPositions(buttons.size());
+	int groupWidth = 0;
+	int groupHeight = 0;
+	if (panel.uniformButtonSpacing)
 	{
-		button->x = horizontal ? offset : 0;
-		button->y = horizontal ? 0 : offset;
-		offset += buttonExtent + gap;
+		const int buttonCount = static_cast<int>(buttons.size());
+		const int gap = panel.panelButtonGap;
+		const bool horizontal = panel.horizontalButtonLayout;
+		groupWidth = horizontal ? buttonCount * panel.panelButtonWidth + (buttonCount - 1) * gap
+			: panel.panelButtonWidth;
+		groupHeight = horizontal ? panel.panelButtonHeight
+			: buttonCount * panel.panelButtonHeight + (buttonCount - 1) * gap;
+		int offset = 0;
+		for (std::size_t index = 0; index < buttons.size(); ++index)
+		{
+			localPositions[index] = horizontal ? std::pair<int, int>{ offset, 0 }
+				: std::pair<int, int>{ 0, offset };
+			offset += (horizontal ? panel.panelButtonWidth : panel.panelButtonHeight) + gap;
+		}
+	}
+	else
+	{
+		std::vector<std::pair<int, int>> currentPositions;
+		currentPositions.reserve(buttons.size());
+		int minX = std::numeric_limits<int>::max();
+		int minY = std::numeric_limits<int>::max();
+		int maxX = std::numeric_limits<int>::min();
+		int maxY = std::numeric_limits<int>::min();
+		for (GameGUIWidgetDef* button : buttons)
+		{
+			const auto position = GameGUIAssetUtils::ResolveAnchoredPosition(button->anchor,
+				button->x, button->y, button->width, button->height, panel.width, panel.height);
+			currentPositions.push_back(position);
+			minX = std::min(minX, position.first);
+			minY = std::min(minY, position.second);
+			maxX = std::max(maxX, position.first + button->width);
+			maxY = std::max(maxY, position.second + button->height);
+		}
+		groupWidth = maxX - minX;
+		groupHeight = maxY - minY;
+		for (std::size_t index = 0; index < currentPositions.size(); ++index)
+			localPositions[index] = { currentPositions[index].first - minX, currentPositions[index].second - minY };
+	}
+
+	const auto [groupLeft, groupTop] = GameGUIAssetUtils::ResolveAnchoredPosition(
+		panel.panelButtonArrayAnchor, panel.panelButtonArrayX, panel.panelButtonArrayY,
+		groupWidth, groupHeight, panel.width, panel.height);
+	for (std::size_t index = 0; index < buttons.size(); ++index)
+	{
+		GameGUIWidgetDef& button = *buttons[index];
+		const auto [buttonX, buttonY] = GameGUIAssetUtils::OffsetForAnchoredPosition(button.anchor,
+			groupLeft + localPositions[index].first, groupTop + localPositions[index].second,
+			button.width, button.height, panel.width, panel.height);
+		button.x = buttonX;
+		button.y = buttonY;
 	}
 }
 

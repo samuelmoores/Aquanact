@@ -172,6 +172,11 @@ namespace {
 		asset.selectedR = ReadFloatField(readAssetField("selectedR"), asset.selectedR);
 		asset.selectedG = ReadFloatField(readAssetField("selectedG"), asset.selectedG);
 		asset.selectedB = ReadFloatField(readAssetField("selectedB"), asset.selectedB);
+		asset.testLevel = readAssetField("testLevel");
+		asset.designWidth = std::max(1, ReadIntField(readAssetField("designWidth"), asset.designWidth));
+		asset.designHeight = std::max(1, ReadIntField(readAssetField("designHeight"), asset.designHeight));
+		asset.creatorWindowLayouts = GameGUIAssetUtils::DecodeCreatorWindowLayouts(
+			readAssetField("creatorWindowLayouts"));
 
 		std::size_t widgetPos = contents.find("\"type\": \"");
 		while (widgetPos != std::string::npos)
@@ -202,6 +207,10 @@ namespace {
 			widget.type = readField("\"type\":", widgetPos);
 			widget.name = readField("\"name\":", widgetPos);
 			widget.parentName = readField("\"parent\":", widgetPos);
+			const std::string anchorField = readField("\"anchor\":", widgetPos);
+			widget.anchor = anchorField.empty()
+				? GameGUIAssetUtils::LegacyAnchorForWidget(!widget.parentName.empty())
+				: GameGUIAssetUtils::AnchorFromString(anchorField);
 			widget.skin = readField("\"skin\":", widgetPos);
 			widget.useSkin = readField("\"useSkin\":", widgetPos).find("false") == std::string::npos;
 			widget.uniformButtonSpacing = readField("\"uniformButtonSpacing\":", widgetPos).find("true") != std::string::npos;
@@ -214,6 +223,10 @@ namespace {
 				widget.panelButtonGap = ReadIntField(readField("\"panelButtonGap\":", widgetPos), -1);
 			widget.panelButtonWidth = ReadIntField(readField("\"panelButtonWidth\":", widgetPos), 100);
 			widget.panelButtonHeight = ReadIntField(readField("\"panelButtonHeight\":", widgetPos), 30);
+			widget.panelButtonArrayAnchor = GameGUIAssetUtils::AnchorFromString(
+				readField("\"panelButtonArrayAnchor\":", widgetPos), GameGUIAnchor::Center);
+			widget.panelButtonArrayX = ReadIntField(readField("\"panelButtonArrayX\":", widgetPos), 0);
+			widget.panelButtonArrayY = ReadIntField(readField("\"panelButtonArrayY\":", widgetPos), 0);
 			widget.panelButtonTextColor = readField("\"panelButtonTextColor\":", widgetPos);
 			if (widget.panelButtonTextColor.empty()) widget.panelButtonTextColor = "0 0 0";
 			widget.panelButtonFontName = readField("\"panelButtonFontName\":", widgetPos);
@@ -874,11 +887,20 @@ void GameGUIManager::ReturnToEditor()
 	Audio::StopMusic();
 	root.FrontEnd().CaptureRuntimeLayout();
 	root.Scenes().RestoreActiveLevelEditorTransforms();
-	const auto gameplayLevels = root.Scenes().SceneNames(SceneManager::SceneKind::Level);
-	if (!gameplayLevels.empty())
+	const std::string& startScene = root.EditorSessionStartScene();
+	if (!startScene.empty() && root.Scenes().FindLevel(startScene))
 	{
-		root.Scenes().SetActiveLevel(gameplayLevels.front());
-		root.Scenes().SetStartupLevelName(gameplayLevels.front());
+		root.Scenes().SetActiveLevel(startScene);
+		root.Scenes().SetStartupLevelName(root.EditorSessionStartupScene());
+	}
+	else
+	{
+		const auto gameplayLevels = root.Scenes().SceneNames(SceneManager::SceneKind::Level);
+		if (!gameplayLevels.empty())
+		{
+			root.Scenes().SetActiveLevel(gameplayLevels.front());
+			root.Scenes().SetStartupLevelName(gameplayLevels.front());
+		}
 	}
 	// Play mode autosaves before starting. Restore the loaded scene to avoid
 	// reimporting all assets and rebuilding the project on return.
@@ -886,8 +908,11 @@ void GameGUIManager::ReturnToEditor()
 	root.Scenes().startUp();
 	root.InputRef().ReleaseCursorForUI();
 	root.EditorLaunchedGameSession() = false;
+	root.SetEditorSessionStartLocation({}, {});
 	root.State().SetMode(EngineMode::Editor);
 	root.Render().SetEditorMode();
+	if (root.FrontEnd().FrontEndModeValue() == FrontEndMode::GameGUICreator)
+		root.FrontEnd().Creator().PreviewSelectedGUI();
 	LogAction("Return to editor requested");
 }
 

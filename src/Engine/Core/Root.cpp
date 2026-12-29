@@ -21,6 +21,8 @@
 #include "Engine/Core/ComponentRegistry.h"
 #include "Engine/Core/BootLog.h"
 
+#include <utility>
+
 #include <chrono>
 #include <filesystem>
 #include <string_view>
@@ -91,6 +93,13 @@ SpawnManager& Root::Spawns() { return *m_spawnManager; }
 EngineState& Root::State() { return m_engineState; }
 bool& Root::GameModeDebugFlag() { return m_gameModeDebug; }
 bool& Root::EditorLaunchedGameSession() { return m_editorLaunchedGameSession; }
+void Root::SetEditorSessionStartLocation(std::string activeScene, std::string startupScene)
+{
+	m_editorSessionStartScene = std::move(activeScene);
+	m_editorSessionStartupScene = std::move(startupScene);
+}
+const std::string& Root::EditorSessionStartScene() const { return m_editorSessionStartScene; }
+const std::string& Root::EditorSessionStartupScene() const { return m_editorSessionStartupScene; }
 
 void Root::InitializeOwnedSystems()
 {

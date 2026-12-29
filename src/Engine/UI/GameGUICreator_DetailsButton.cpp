@@ -1,4 +1,5 @@
 #include "Engine/UI/GameGUICreator.h"
+#include "Engine/UI/GameGUIAssetUtils.h"
 #include "Engine/UI/GameGUICreatorHelpers.h"
 #include "Engine/Core/Root.h"
 #include "Engine/Core/ProjectManager.h"
@@ -105,123 +106,86 @@ void GameGUICreator::DrawButtonLaunchSceneField(GameGUIWidgetDef& widget)
 
 void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef& widget)
 {
-	// Button widgets are the most interactive editor case, because name, caption,
-	// skin state, size, and parent-panel membership all interact with one another.
 	const bool controlledByPanel = IsButtonControlledByPanel(asset, widget);
 
-	char buttonText[256] = {};
-	std::snprintf(buttonText, sizeof(buttonText), "%s", widget.text.c_str());
-	if (ImGui::InputText("Button text", buttonText, sizeof(buttonText)))
+	if (ImGui::CollapsingHeader("Button###ButtonWidgetDetailsV1"))
 	{
-		if (IsWidgetNameAvailable(asset, buttonText, &widget))
+		ImGui::Indent();
+		char buttonText[256] = {};
+		std::snprintf(buttonText, sizeof(buttonText), "%s", widget.text.c_str());
+		if (ImGui::InputText("Button text", buttonText, sizeof(buttonText)))
 		{
-			RenameButtonWidget(asset, widget, buttonText, m_newWidgetParentWidget);
-			SyncRuntimePreview();
-		}
-	}
-	if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
-	{
-		SyncRuntimePreview();
-	}
-	if (ImGui::Checkbox("Show button text", &widget.showButtonText))
-	{
-		SyncRuntimePreview();
-	}
-
-	if (ImGui::Checkbox("Use button skin", &widget.useSkin))
-	{
-		SyncRuntimePreview();
-	}
-
-	const auto audioRoot = GameGUICreatorHelpers::SourceRoot() / "assets";
-	std::string focusSoundLabel = widget.focusSound.empty() ? "<No focus sound>" : widget.focusSound;
-	if (ImGui::BeginCombo("Focus sound", focusSoundLabel.c_str()))
-	{
-		if (ImGui::Selectable("<No focus sound>", widget.focusSound.empty()))
-		{
-			widget.focusSound.clear();
-			SyncRuntimePreview();
-		}
-		std::error_code ec;
-		if (std::filesystem::exists(audioRoot, ec))
-		{
-			for (const auto& entry : std::filesystem::recursive_directory_iterator(audioRoot, ec))
+			if (IsWidgetNameAvailable(asset, buttonText, &widget))
 			{
-				if (ec || !entry.is_regular_file() || !IsAudioFile(entry.path())) continue;
-				const auto relative = std::filesystem::relative(entry.path(), audioRoot, ec).generic_string();
-				if (ImGui::Selectable(relative.c_str(), widget.focusSound == relative))
-				{
-					widget.focusSound = relative;
-					SyncRuntimePreview();
-				}
-			}
-		}
-		ImGui::EndCombo();
-	}
-
-	GameGUIActionType action = widget.action;
-	if (ImGui::BeginCombo("Action", GameGUICreatorHelpers::ActionLabel(action)))
-	{
-		const GameGUIActionType options[] = {
-			GameGUIActionType::None,
-			GameGUIActionType::NewGame,
-			GameGUIActionType::Pause,
-			GameGUIActionType::Resume,
-			GameGUIActionType::SubPanel,
-			GameGUIActionType::Quit,
-		};
-		for (GameGUIActionType option : options)
-		{
-			const bool selected = option == action;
-			if (ImGui::Selectable(GameGUICreatorHelpers::ActionLabel(option), selected))
-			{
-				action = option;
-				widget.action = action;
-				if (action != GameGUIActionType::NewGame)
-				{
-					widget.launchLevel.clear();
-				}
-				if (action != GameGUIActionType::SubPanel)
-				{
-					widget.targetPanel.clear();
-				}
+				RenameButtonWidget(asset, widget, buttonText, m_newWidgetParentWidget);
 				SyncRuntimePreview();
 			}
-			if (selected)
-			{
-				ImGui::SetItemDefaultFocus();
-			}
 		}
-		ImGui::EndCombo();
+		if (!controlledByPanel)
+		{
+			if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
+				SyncRuntimePreview();
+			if (ImGui::Checkbox("Show button text", &widget.showButtonText))
+				SyncRuntimePreview();
+		}
+		ImGui::Unindent();
 	}
 
-	// Keep the New Game destination directly beneath the action selector so it
-	// is immediately visible when editing the widget's behavior.
-	DrawButtonLaunchSceneField(widget);
-
-	if (!controlledByPanel)
+	if (!controlledByPanel && ImGui::CollapsingHeader("Transform###ButtonTransformV1"))
 	{
-		// Standalone buttons keep an editable size. Panel-owned buttons are sized
-		// by the panel layout code instead.
-		if (m_dimensionRequestWidgetName != widget.name)
+		ImGui::Indent();
+		static constexpr const char* anchorNames[] = {
+			"Top Left", "Top Center", "Top Right",
+			"Center Left", "Center", "Center Right",
+			"Bottom Left", "Bottom Center", "Bottom Right"
+		};
+		int anchorIndex = static_cast<int>(widget.anchor);
+		if (ImGui::Combo("Anchor", &anchorIndex, anchorNames, IM_ARRAYSIZE(anchorNames)))
 		{
-			m_dimensionRequestWidgetName = widget.name;
-			m_dimensionRequestWidth = widget.width;
-			m_dimensionRequestHeight = widget.height;
-		}
-
-		// Treat the stored position as the image center in the editor.
-		const char* positionLabel = widget.parentName.empty() ? "Screen Position" : "Position in Parent";
-		int buttonPosition[2] = {
-			widget.parentName.empty() ? widget.x + widget.width / 2 : widget.x,
-			widget.parentName.empty() ? widget.y + widget.height / 2 : widget.y };
-		if (ImGui::DragInt2(positionLabel, buttonPosition, 1.0f))
-		{
-			widget.x = widget.parentName.empty() ? buttonPosition[0] - widget.width / 2 : buttonPosition[0];
-			widget.y = widget.parentName.empty() ? buttonPosition[1] - widget.height / 2 : buttonPosition[1];
+			int containerWidth = asset.designWidth;
+			int containerHeight = asset.designHeight;
+			if (!widget.parentName.empty())
+			{
+				const auto parent = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& candidate)
+				{
+					return candidate.name == widget.parentName;
+				});
+				if (parent != asset.widgets.end())
+				{
+					containerWidth = parent->width;
+					containerHeight = parent->height;
+				}
+			}
+			GameGUIAssetUtils::SetAnchorPreservingPosition(widget,
+				static_cast<GameGUIAnchor>(anchorIndex), containerWidth, containerHeight);
 			SyncRuntimePreview();
 		}
+		int buttonPosition[2] = { widget.x, widget.y };
+		if (ImGui::DragInt2("Position", buttonPosition, 1.0f))
+		{
+			widget.x = buttonPosition[0];
+			widget.y = buttonPosition[1];
+			SyncRuntimePreview();
+		}
+		int buttonSize[2] = { widget.width, widget.height };
+		if (ImGui::DragInt2("Size", buttonSize, 1.0f, 1, 4000, "%d px", ImGuiSliderFlags_AlwaysClamp))
+		{
+			widget.width = buttonSize[0];
+			widget.height = buttonSize[1];
+			SyncRuntimePreview();
+		}
+		ImGui::Unindent();
+	}
 
+	if (!controlledByPanel && ImGui::CollapsingHeader("Appearance###ButtonAppearanceV1"))
+	{
+		ImGui::Indent();
+		if (ImGui::Checkbox("Use button skin", &widget.useSkin))
+			SyncRuntimePreview();
+
+		if (ImGui::DragInt("Text size", &widget.fontSize, 1.0f, 1, 256, "%d px",
+			ImGuiSliderFlags_AlwaysClamp))
+			SyncRuntimePreview();
 
 		float textColour[3] = { 0.0f, 0.0f, 0.0f };
 		std::sscanf(widget.textColor.c_str(), "%f %f %f", &textColour[0], &textColour[1], &textColour[2]);
@@ -232,53 +196,114 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 			widget.textColor = colourValue;
 			SyncRuntimePreview();
 		}
-	}
 
-	// Parent panel selection keeps the hierarchy editable after a rename.
-	DrawWidgetParentPanelField(asset, widget);
-
-	if (widget.action == GameGUIActionType::SubPanel)
-	{
-		const std::string sourcePanel = OwningPanelName(asset, widget);
-		if (sourcePanel.empty())
+		const auto audioRoot = GameGUICreatorHelpers::SourceRoot() / "assets";
+		std::string focusSoundLabel = widget.focusSound.empty() ? "<No focus sound>" : widget.focusSound;
+		if (ImGui::BeginCombo("Focus sound", focusSoundLabel.c_str()))
 		{
-			widget.targetPanel.clear();
-			ImGui::TextDisabled("Sub Panel buttons must belong to a panel.");
-		}
-		else
-		{
-			const bool targetExists = std::any_of(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& candidate)
+			if (ImGui::Selectable("<No focus sound>", widget.focusSound.empty()))
 			{
-				return candidate.type == "Panel" && candidate.name == widget.targetPanel;
-			});
-			const bool targetValid = targetExists && widget.targetPanel != sourcePanel;
-			const char* targetLabel = widget.targetPanel.empty() ? "<Select Panel>" : widget.targetPanel.c_str();
-			if (ImGui::BeginCombo("Target panel", targetLabel))
+				widget.focusSound.clear();
+				SyncRuntimePreview();
+			}
+			std::error_code ec;
+			if (std::filesystem::exists(audioRoot, ec))
 			{
-				for (const GameGUIWidgetDef& candidate : asset.widgets)
+				for (const auto& entry : std::filesystem::recursive_directory_iterator(audioRoot, ec))
 				{
-					if (candidate.type != "Panel" || candidate.name == sourcePanel)
+					if (ec || !entry.is_regular_file() || !IsAudioFile(entry.path())) continue;
+					const auto relative = std::filesystem::relative(entry.path(), audioRoot, ec).generic_string();
+					if (ImGui::Selectable(relative.c_str(), widget.focusSound == relative))
 					{
-						continue;
-					}
-					const bool selected = widget.targetPanel == candidate.name;
-					if (ImGui::Selectable(candidate.name.c_str(), selected))
-					{
-						widget.targetPanel = candidate.name;
+						widget.focusSound = relative;
 						SyncRuntimePreview();
 					}
-					if (selected)
-					{
-						ImGui::SetItemDefaultFocus();
-					}
 				}
-				ImGui::EndCombo();
 			}
-			if (!widget.targetPanel.empty() && !targetValid)
-			{
-				ImGui::TextDisabled("Target panel is missing or matches the source; choose a replacement.");
-			}
+			ImGui::EndCombo();
 		}
+		ImGui::Unindent();
 	}
 
+	if (ImGui::CollapsingHeader("Behavior###ButtonBehaviorV1"))
+	{
+		ImGui::Indent();
+		GameGUIActionType action = widget.action;
+		if (ImGui::BeginCombo("Action", GameGUICreatorHelpers::ActionLabel(action)))
+		{
+			const GameGUIActionType options[] = {
+				GameGUIActionType::None,
+				GameGUIActionType::NewGame,
+				GameGUIActionType::Pause,
+				GameGUIActionType::Resume,
+				GameGUIActionType::SubPanel,
+				GameGUIActionType::Quit,
+			};
+			for (GameGUIActionType option : options)
+			{
+				const bool selected = option == action;
+				if (ImGui::Selectable(GameGUICreatorHelpers::ActionLabel(option), selected))
+				{
+					action = option;
+					widget.action = action;
+					if (action != GameGUIActionType::NewGame)
+						widget.launchLevel.clear();
+					if (action != GameGUIActionType::SubPanel)
+						widget.targetPanel.clear();
+					SyncRuntimePreview();
+				}
+				if (selected)
+					ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+
+		DrawButtonLaunchSceneField(widget);
+
+		if (widget.action == GameGUIActionType::SubPanel)
+		{
+			const std::string sourcePanel = OwningPanelName(asset, widget);
+			if (sourcePanel.empty())
+			{
+				widget.targetPanel.clear();
+				ImGui::TextDisabled("Sub Panel buttons must belong to a panel.");
+			}
+			else
+			{
+				const bool targetExists = std::any_of(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& candidate)
+				{
+					return candidate.type == "Panel" && candidate.name == widget.targetPanel;
+				});
+				const bool targetValid = targetExists && widget.targetPanel != sourcePanel;
+				const char* targetLabel = widget.targetPanel.empty() ? "<Select Panel>" : widget.targetPanel.c_str();
+				if (ImGui::BeginCombo("Target panel", targetLabel))
+				{
+					for (const GameGUIWidgetDef& candidate : asset.widgets)
+					{
+						if (candidate.type != "Panel" || candidate.name == sourcePanel)
+							continue;
+						const bool selected = widget.targetPanel == candidate.name;
+						if (ImGui::Selectable(candidate.name.c_str(), selected))
+						{
+							widget.targetPanel = candidate.name;
+							SyncRuntimePreview();
+						}
+						if (selected)
+							ImGui::SetItemDefaultFocus();
+					}
+					ImGui::EndCombo();
+				}
+				if (!widget.targetPanel.empty() && !targetValid)
+					ImGui::TextDisabled("Target panel is missing or matches the source; choose a replacement.");
+			}
+		}
+		ImGui::Unindent();
+	}
+
+	if (ImGui::CollapsingHeader("Hierarchy###ButtonHierarchyV1"))
+	{
+		ImGui::Indent();
+		DrawWidgetParentPanelField(asset, widget);
+		ImGui::Unindent();
+	}
 }

@@ -3,9 +3,160 @@
 #include <unordered_set>
 #include <sstream>
 #include <iomanip>
+#include <cmath>
+#include <algorithm>
 
 namespace GameGUIAssetUtils
 {
+	namespace
+	{
+		std::pair<float, float> AnchorFactors(GameGUIAnchor anchor)
+		{
+			switch (anchor)
+			{
+			case GameGUIAnchor::TopCenter: return { 0.5f, 0.0f };
+			case GameGUIAnchor::TopRight: return { 1.0f, 0.0f };
+			case GameGUIAnchor::CenterLeft: return { 0.0f, 0.5f };
+			case GameGUIAnchor::Center: return { 0.5f, 0.5f };
+			case GameGUIAnchor::CenterRight: return { 1.0f, 0.5f };
+			case GameGUIAnchor::BottomLeft: return { 0.0f, 1.0f };
+			case GameGUIAnchor::BottomCenter: return { 0.5f, 1.0f };
+			case GameGUIAnchor::BottomRight: return { 1.0f, 1.0f };
+			case GameGUIAnchor::TopLeft:
+			default: return { 0.0f, 0.0f };
+			}
+		}
+	}
+
+	const char* AnchorToString(GameGUIAnchor anchor)
+	{
+		switch (anchor)
+		{
+		case GameGUIAnchor::TopCenter: return "TopCenter";
+		case GameGUIAnchor::TopRight: return "TopRight";
+		case GameGUIAnchor::CenterLeft: return "CenterLeft";
+		case GameGUIAnchor::Center: return "Center";
+		case GameGUIAnchor::CenterRight: return "CenterRight";
+		case GameGUIAnchor::BottomLeft: return "BottomLeft";
+		case GameGUIAnchor::BottomCenter: return "BottomCenter";
+		case GameGUIAnchor::BottomRight: return "BottomRight";
+		case GameGUIAnchor::TopLeft:
+		default: return "TopLeft";
+		}
+	}
+
+	GameGUIAnchor AnchorFromString(const std::string& value, GameGUIAnchor fallback)
+	{
+		static constexpr GameGUIAnchor anchors[] = {
+			GameGUIAnchor::TopLeft, GameGUIAnchor::TopCenter, GameGUIAnchor::TopRight,
+			GameGUIAnchor::CenterLeft, GameGUIAnchor::Center, GameGUIAnchor::CenterRight,
+			GameGUIAnchor::BottomLeft, GameGUIAnchor::BottomCenter, GameGUIAnchor::BottomRight
+		};
+		for (GameGUIAnchor anchor : anchors)
+			if (value == AnchorToString(anchor)) return anchor;
+		return fallback;
+	}
+
+	GameGUIAnchor LegacyAnchorForWidget(bool hasParent)
+	{
+		// Older nested widgets were positioned from their parent's center.
+		return hasParent ? GameGUIAnchor::Center : GameGUIAnchor::TopLeft;
+	}
+
+	std::pair<int, int> ResolveAnchoredPosition(GameGUIAnchor anchor, int offsetX, int offsetY,
+		int widgetWidth, int widgetHeight, int containerWidth, int containerHeight)
+	{
+		const auto [factorX, factorY] = AnchorFactors(anchor);
+		const int originX = static_cast<int>(std::lround((containerWidth - widgetWidth) * factorX));
+		const int originY = static_cast<int>(std::lround((containerHeight - widgetHeight) * factorY));
+		return { originX + (factorX >= 1.0f ? -offsetX : offsetX),
+			originY + (factorY >= 1.0f ? -offsetY : offsetY) };
+	}
+
+	std::pair<int, int> OffsetForAnchoredPosition(GameGUIAnchor anchor, int left, int top,
+		int widgetWidth, int widgetHeight, int containerWidth, int containerHeight)
+	{
+		const auto [factorX, factorY] = AnchorFactors(anchor);
+		const int originX = static_cast<int>(std::lround((containerWidth - widgetWidth) * factorX));
+		const int originY = static_cast<int>(std::lround((containerHeight - widgetHeight) * factorY));
+		return { (factorX >= 1.0f ? originX - left : left - originX),
+			(factorY >= 1.0f ? originY - top : top - originY) };
+	}
+
+	float CalculateLayoutScale(int designWidth, int designHeight, int screenWidth, int screenHeight)
+	{
+		if (designWidth <= 0 || designHeight <= 0 || screenWidth <= 0 || screenHeight <= 0)
+			return 1.0f;
+		return std::min(static_cast<float>(screenWidth) / static_cast<float>(designWidth),
+			static_cast<float>(screenHeight) / static_cast<float>(designHeight));
+	}
+
+	int ScaleLayoutValue(int value, float scale)
+	{
+		return static_cast<int>(std::lround(static_cast<float>(value) * std::max(0.0f, scale)));
+	}
+
+	std::string EncodeCreatorWindowLayouts(const std::vector<GameGUIWindowLayout>& layouts)
+	{
+		std::ostringstream encoded;
+		for (const GameGUIWindowLayout& layout : layouts)
+		{
+			if (layout.key.empty() || layout.width <= 0 || layout.height <= 0)
+				continue;
+			encoded << layout.key << ',' << layout.x << ',' << layout.y << ','
+				<< layout.width << ',' << layout.height << ';';
+		}
+		return encoded.str();
+	}
+
+	std::vector<GameGUIWindowLayout> DecodeCreatorWindowLayouts(const std::string& encoded)
+	{
+		std::vector<GameGUIWindowLayout> layouts;
+		std::size_t recordStart = 0;
+		while (recordStart < encoded.size())
+		{
+			const std::size_t recordEnd = encoded.find(';', recordStart);
+			const std::string record = encoded.substr(recordStart,
+				recordEnd == std::string::npos ? std::string::npos : recordEnd - recordStart);
+			recordStart = recordEnd == std::string::npos ? encoded.size() : recordEnd + 1;
+			std::istringstream fields(record);
+			GameGUIWindowLayout layout;
+			std::string x, y, width, height;
+			if (!std::getline(fields, layout.key, ',') || !std::getline(fields, x, ',')
+				|| !std::getline(fields, y, ',') || !std::getline(fields, width, ',')
+				|| !std::getline(fields, height, ',') || layout.key.empty())
+				continue;
+			try
+			{
+				layout.x = std::stoi(x);
+				layout.y = std::stoi(y);
+				layout.width = std::stoi(width);
+				layout.height = std::stoi(height);
+			}
+			catch (...)
+			{
+				continue;
+			}
+			if (layout.width > 0 && layout.height > 0)
+				layouts.push_back(std::move(layout));
+		}
+		return layouts;
+	}
+
+	void SetAnchorPreservingPosition(GameGUIWidgetDef& widget, GameGUIAnchor anchor,
+		int containerWidth, int containerHeight)
+	{
+		const int width = std::max(1, widget.width);
+		const int height = std::max(1, widget.height);
+		const auto [left, top] = ResolveAnchoredPosition(widget.anchor, widget.x, widget.y,
+			width, height, containerWidth, containerHeight);
+		const auto [offsetX, offsetY] = OffsetForAnchoredPosition(anchor, left, top,
+			width, height, containerWidth, containerHeight);
+		widget.anchor = anchor;
+		widget.x = offsetX;
+		widget.y = offsetY;
+	}
+
 	namespace
 	{
 		std::string HexEncode(const std::string& value)

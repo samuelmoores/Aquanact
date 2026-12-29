@@ -134,6 +134,11 @@ void GameGUICreator::SaveSelectedRoleGUI()
 	std::ostringstream json;
 	json << "{\n";
 	json << "  \"name\": \"" << asset.name << "\",\n";
+	json << "  \"testLevel\": \"" << asset.testLevel << "\",\n";
+	json << "  \"designWidth\": " << asset.designWidth << ",\n";
+	json << "  \"designHeight\": " << asset.designHeight << ",\n";
+	json << "  \"creatorWindowLayouts\": \""
+		<< GameGUIAssetUtils::EncodeCreatorWindowLayouts(asset.creatorWindowLayouts) << "\",\n";
 	json << "  \"navigationMode\": \"" << (m_menuNavigationMode == MenuNavigationMode::TextHighlight ? "TextHighlight" : m_menuNavigationMode == MenuNavigationMode::Boxed ? "Boxed" : "Pointer") << "\",\n";
 	json << "  \"boxSkin\": \"" << (m_boxSkinIndex == 0 ? "WindowFrameSkin" : m_boxSkinIndex == 1 ? "PanelSkin" : m_boxSkinIndex == 2 ? "ButtonSkin" : m_boxSkinIndex == 3 ? "ButtonEmptySkin" : m_boxSkinIndex == 4 ? "TabPanelSkin" : "ClientDefaultSkin") << "\",\n";
 	const char* pointerSkins[] = { "ButtonRightSkin", "ButtonLeftSkin", "ButtonUpSkin", "ButtonDownSkin" };
@@ -172,6 +177,9 @@ void GameGUICreator::SaveSelectedRoleGUI()
 		json << "      \"panelButtonGap\": " << widget.panelButtonGap << ",\n";
 		json << "      \"panelButtonWidth\": " << widget.panelButtonWidth << ",\n";
 		json << "      \"panelButtonHeight\": " << widget.panelButtonHeight << ",\n";
+		json << "      \"panelButtonArrayAnchor\": \"" << GameGUIAssetUtils::AnchorToString(widget.panelButtonArrayAnchor) << "\",\n";
+		json << "      \"panelButtonArrayX\": " << widget.panelButtonArrayX << ",\n";
+		json << "      \"panelButtonArrayY\": " << widget.panelButtonArrayY << ",\n";
 		json << "      \"panelButtonTextColor\": \"" << widget.panelButtonTextColor << "\",\n";
 		json << "      \"panelButtonFontName\": \"" << widget.panelButtonFontName << "\",\n";
 		json << "      \"panelButtonFontSize\": " << widget.panelButtonFontSize << ",\n";
@@ -182,6 +190,7 @@ void GameGUICreator::SaveSelectedRoleGUI()
 		json << "      \"texture\": \"" << widget.texture << "\",\n";
 		json << "      \"solidWhiteBox\": " << (widget.solidWhiteBox ? "true" : "false") << ",\n";
 		json << "      \"layer\": \"" << widget.layer << "\",\n";
+		json << "      \"anchor\": \"" << GameGUIAssetUtils::AnchorToString(widget.anchor) << "\",\n";
 		json << "      \"x\": " << widget.x << ",\n";
 		json << "      \"y\": " << widget.y << ",\n";
 		json << "      \"width\": " << widget.width << ",\n";
@@ -260,6 +269,7 @@ void GameGUICreator::SaveSelectedRoleGUI()
 
 void GameGUICreator::LoadSelectedRoleGUI()
 {
+	m_appliedCreatorWindowLayouts.clear();
 	GameGUIAsset& asset = CurrentGameGUI();
 	asset.widgets.clear();
 	const std::filesystem::path assetPath = GUIPathFor(asset);
@@ -304,6 +314,15 @@ void GameGUICreator::PreviewSelectedGUI()
 {
 	if (m_initialized)
 	{
+		GameGUIAsset& asset = CurrentGameGUI();
+		const auto rootPanel = std::find_if(asset.widgets.begin(), asset.widgets.end(), [](const GameGUIWidgetDef& widget)
+		{
+			return widget.type == "Panel" && widget.parentName.empty();
+		});
+		if (rootPanel != asset.widgets.end())
+			m_activeEditingPanel = rootPanel->name;
+		else
+			m_activeEditingPanel.clear();
 		SyncRuntimePreview();
 	}
 }

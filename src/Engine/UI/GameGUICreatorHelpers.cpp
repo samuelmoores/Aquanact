@@ -674,6 +674,11 @@ namespace GameGUICreatorHelpers {
 		asset.selectedR = ReadFloatField(readField("\"selectedR\":", 0), asset.selectedR);
 		asset.selectedG = ReadFloatField(readField("\"selectedG\":", 0), asset.selectedG);
 		asset.selectedB = ReadFloatField(readField("\"selectedB\":", 0), asset.selectedB);
+		asset.designWidth = std::max(1, ReadIntField(readField("\"designWidth\":", 0), asset.designWidth));
+		asset.designHeight = std::max(1, ReadIntField(readField("\"designHeight\":", 0), asset.designHeight));
+		asset.testLevel = readField("\"testLevel\":", 0);
+		asset.creatorWindowLayouts = GameGUIAssetUtils::DecodeCreatorWindowLayouts(
+			readField("\"creatorWindowLayouts\":", 0));
 
 		// Each widget block is parsed independently so partially edited files still load.
 		std::size_t widgetPos = contents.find("\"type\": \"");
@@ -684,6 +689,10 @@ namespace GameGUICreatorHelpers {
 			widget.type = readField("\"type\":", widgetPos);
 			widget.name = readField("\"name\":", widgetPos);
 			widget.parentName = readField("\"parent\":", widgetPos);
+			const std::string anchorField = readField("\"anchor\":", widgetPos);
+			widget.anchor = anchorField.empty()
+				? GameGUIAssetUtils::LegacyAnchorForWidget(!widget.parentName.empty())
+				: GameGUIAssetUtils::AnchorFromString(anchorField);
 			widget.skin = readField("\"skin\":", widgetPos);
 			widget.useSkin = readField("\"useSkin\":", widgetPos).find("false") == std::string::npos;
 			widget.uniformButtonSpacing = readField("\"uniformButtonSpacing\":", widgetPos).find("true") != std::string::npos;
@@ -696,6 +705,10 @@ namespace GameGUICreatorHelpers {
 				widget.panelButtonGap = ReadIntField(readField("\"panelButtonGap\":", widgetPos), -1);
 			widget.panelButtonWidth = ReadIntField(readField("\"panelButtonWidth\":", widgetPos), 100);
 			widget.panelButtonHeight = ReadIntField(readField("\"panelButtonHeight\":", widgetPos), 30);
+			widget.panelButtonArrayAnchor = GameGUIAssetUtils::AnchorFromString(
+				readField("\"panelButtonArrayAnchor\":", widgetPos), GameGUIAnchor::Center);
+			widget.panelButtonArrayX = ReadIntField(readField("\"panelButtonArrayX\":", widgetPos), 0);
+			widget.panelButtonArrayY = ReadIntField(readField("\"panelButtonArrayY\":", widgetPos), 0);
 			widget.panelButtonTextColor = readField("\"panelButtonTextColor\":", widgetPos);
 			if (widget.panelButtonTextColor.empty())
 			{

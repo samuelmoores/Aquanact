@@ -4,6 +4,7 @@
 #include "Engine/UI/GameGUIAsset.h"
 #include <filesystem>
 #include <unordered_map>
+#include <unordered_set>
 #include <string>
 #include <vector>
 class Window;
@@ -56,6 +57,8 @@ private:
 	void SaveSelectedRoleGUI();
 	void LoadSelectedRoleGUI();
 	void SyncRuntimePreview();
+	void ApplyCreatorWindowLayout(const std::string& key);
+	void CaptureCreatorWindowLayout(const std::string& key);
 	// Widget creation and mutation helpers.
 	void AddButtonWidget();
 	bool AddImageWidget();
@@ -107,6 +110,7 @@ private:
 	Window* m_window = nullptr;
 	bool m_initialized = false;
 	std::vector<GameGUIAsset> m_assets;
+	std::unordered_set<std::string> m_appliedCreatorWindowLayouts;
 	GUIRole m_selectedGUI = GUIRole::MainMenu;
 	int m_selectedWidgetIndex = -1;
 

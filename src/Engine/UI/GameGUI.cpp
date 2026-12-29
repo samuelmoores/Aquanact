@@ -1060,6 +1060,7 @@ void GameGUI::Draw()
 
 	UpdateDeathOverlay();
 	UpdateDataBindings();
+	UpdateScreenAnchoredWidgets();
 	UpdateWorldAnchoredWidgets();
 
 	// MyGUI needs a per-frame tick so internal widget state and input-driven updates
@@ -1644,6 +1645,80 @@ void GameGUI::DrawCreatorDiagnosticsWindow(bool* open) const
 	*open = visible;
 }
 
+void GameGUI::UpdateScreenAnchoredWidgets()
+{
+	if (!m_window || m_runtimeWidgetLookup.empty())
+		return;
+
+	int screenWidth = 0;
+	int screenHeight = 0;
+	m_window->GetFramebufferSize(screenWidth, screenHeight);
+	if (screenWidth <= 0 || screenHeight <= 0
+		|| (screenWidth == m_lastScreenAnchorWidth && screenHeight == m_lastScreenAnchorHeight))
+		return;
+
+	m_lastScreenAnchorWidth = screenWidth;
+	m_lastScreenAnchorHeight = screenHeight;
+	m_layoutScale = GameGUIAssetUtils::CalculateLayoutScale(
+		m_loadedAsset.designWidth, m_loadedAsset.designHeight, screenWidth, screenHeight);
+	if (m_platform && m_platform->getRenderManagerPtr())
+		m_platform->getRenderManagerPtr()->setViewSize(screenWidth, screenHeight);
+
+	m_boxPadding = GameGUIAssetUtils::ScaleLayoutValue(m_loadedAsset.boxPadding, m_layoutScale);
+	m_boxOffsetX = GameGUIAssetUtils::ScaleLayoutValue(m_loadedAsset.boxOffsetX, m_layoutScale);
+	m_boxOffsetY = GameGUIAssetUtils::ScaleLayoutValue(m_loadedAsset.boxOffsetY, m_layoutScale);
+	m_pointerWidth = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(m_loadedAsset.pointerWidth, m_layoutScale));
+	m_pointerHeight = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(m_loadedAsset.pointerHeight, m_layoutScale));
+	m_pointerGap = GameGUIAssetUtils::ScaleLayoutValue(m_loadedAsset.pointerGap, m_layoutScale);
+	if (m_menuPointer)
+		m_menuPointer->setSize(m_pointerWidth, m_pointerHeight);
+
+	for (const GameGUIWidgetDef& definition : m_loadedAsset.widgets)
+	{
+		const auto widgetIt = m_runtimeWidgetLookup.find(definition.name);
+		if (widgetIt == m_runtimeWidgetLookup.end() || !widgetIt->second)
+			continue;
+
+		MyGUI::Widget* widget = widgetIt->second;
+		const int width = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(definition.width, m_layoutScale));
+		const int height = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(definition.height, m_layoutScale));
+		if (widget->getWidth() != width || widget->getHeight() != height)
+			widget->setSize(width, height);
+		if (auto* button = dynamic_cast<MyGUI::Button*>(widget); button && definition.fontSize > 0)
+			button->setFontHeight(std::max(1, GameGUIAssetUtils::ScaleLayoutValue(definition.fontSize, m_layoutScale)));
+		else if (auto* text = dynamic_cast<MyGUI::TextBox*>(widget); text && definition.fontSize > 0)
+			text->setFontHeight(std::max(1, GameGUIAssetUtils::ScaleLayoutValue(definition.fontSize, m_layoutScale)));
+	}
+
+	for (const GameGUIWidgetDef& definition : m_loadedAsset.widgets)
+	{
+		if (definition.worldAnchored
+			|| m_runtimeWorldAnchorOverrides.find(definition.name) != m_runtimeWorldAnchorOverrides.end())
+			continue;
+		const auto widgetIt = m_runtimeWidgetLookup.find(definition.name);
+		if (widgetIt == m_runtimeWidgetLookup.end() || !widgetIt->second)
+			continue;
+
+		int containerWidth = screenWidth;
+		int containerHeight = screenHeight;
+		if (!definition.parentName.empty())
+		{
+			const auto parentIt = m_runtimeWidgetLookup.find(definition.parentName);
+			if (parentIt == m_runtimeWidgetLookup.end() || !parentIt->second)
+				continue;
+			containerWidth = parentIt->second->getWidth();
+			containerHeight = parentIt->second->getHeight();
+		}
+
+		const int offsetX = GameGUIAssetUtils::ScaleLayoutValue(definition.x, m_layoutScale);
+		const int offsetY = GameGUIAssetUtils::ScaleLayoutValue(definition.y, m_layoutScale);
+		const auto [left, top] = GameGUIAssetUtils::ResolveAnchoredPosition(definition.anchor,
+			offsetX, offsetY, widgetIt->second->getWidth(), widgetIt->second->getHeight(),
+			containerWidth, containerHeight);
+		widgetIt->second->setPosition(left, top);
+	}
+}
+
 void GameGUI::UpdateWorldAnchoredWidgets()
 {
 	if (!m_window || m_runtimeWidgetLookup.empty())
@@ -1800,8 +1875,10 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 		if (image && std::isfinite(cameraDistance) && cameraDistance > 0.001f)
 		{
 			constexpr float referenceDistance = 5.0f;
-			const int baseWidth = std::max(1, definition.width);
-			const int baseHeight = std::max(1, definition.height);
+			const float layoutScale = GameGUIAssetUtils::CalculateLayoutScale(
+				m_loadedAsset.designWidth, m_loadedAsset.designHeight, viewportWidth, viewportHeight);
+			const int baseWidth = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(definition.width, layoutScale));
+			const int baseHeight = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(definition.height, layoutScale));
 			const float distanceScale = std::clamp(referenceDistance / cameraDistance, 0.1f, 10.0f);
 			// Keep the anchored image smaller than the viewport so its position
 			// bounds stay ordered even when the authored image is very large or the
@@ -1821,9 +1898,13 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 				const auto childIt = m_runtimeWidgetLookup.find(childDefinition.name);
 				if (childIt == m_runtimeWidgetLookup.end() || !childIt->second)
 					continue;
-				childIt->second->setPosition(
-					(image->getWidth() - std::max(1, childDefinition.width)) / 2 + childDefinition.x,
-					(image->getHeight() - std::max(1, childDefinition.height)) / 2 + childDefinition.y);
+				const int childWidth = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(childDefinition.width, layoutScale));
+				const int childHeight = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(childDefinition.height, layoutScale));
+				const auto [childLeft, childTop] = GameGUIAssetUtils::ResolveAnchoredPosition(
+					childDefinition.anchor, GameGUIAssetUtils::ScaleLayoutValue(childDefinition.x, layoutScale),
+					GameGUIAssetUtils::ScaleLayoutValue(childDefinition.y, layoutScale), childWidth, childHeight,
+					image->getWidth(), image->getHeight());
+				childIt->second->setPosition(childLeft, childTop);
 			}
 		}
 
@@ -1872,18 +1953,24 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 	}
 
 	ClearUI();
+	m_loadedAsset = asset;
+	int screenWidth = 0;
+	int screenHeight = 0;
+	if (m_window)
+		m_window->GetFramebufferSize(screenWidth, screenHeight);
+	m_layoutScale = GameGUIAssetUtils::CalculateLayoutScale(
+		m_loadedAsset.designWidth, m_loadedAsset.designHeight, screenWidth, screenHeight);
 	m_menuNavigationMode = asset.navigationMode;
 	m_boxSkin = asset.boxSkin;
 	m_pointerSkin = asset.pointerSkin;
-	m_boxPadding = asset.boxPadding;
-	m_boxOffsetX = asset.boxOffsetX;
-	m_boxOffsetY = asset.boxOffsetY;
-	m_pointerWidth = asset.pointerWidth;
-	m_pointerHeight = asset.pointerHeight;
-	m_pointerGap = asset.pointerGap;
+	m_boxPadding = GameGUIAssetUtils::ScaleLayoutValue(asset.boxPadding, m_layoutScale);
+	m_boxOffsetX = GameGUIAssetUtils::ScaleLayoutValue(asset.boxOffsetX, m_layoutScale);
+	m_boxOffsetY = GameGUIAssetUtils::ScaleLayoutValue(asset.boxOffsetY, m_layoutScale);
+	m_pointerWidth = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(asset.pointerWidth, m_layoutScale));
+	m_pointerHeight = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(asset.pointerHeight, m_layoutScale));
+	m_pointerGap = GameGUIAssetUtils::ScaleLayoutValue(asset.pointerGap, m_layoutScale);
 	m_highlightColour = MyGUI::Colour(asset.highlightR, asset.highlightG, asset.highlightB);
 	m_selectedColour = MyGUI::Colour(asset.selectedR, asset.selectedG, asset.selectedB);
-	m_loadedAsset = asset;
 	GameGUIAssetUtils::NormalizeBindings(m_loadedAsset);
 	const std::size_t repairedParentLinks = GameGUIAssetUtils::NormalizeParentHierarchy(m_loadedAsset);
 	if (repairedParentLinks > 0)
@@ -1924,9 +2011,7 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 				continue;
 			}
 
-			GameGUIWidgetDef runtimeDefinition = widget;
-			runtimeDefinition.x += (parentIt->second->getWidth() - std::max(1, widget.width)) / 2;
-			runtimeDefinition.y += (parentIt->second->getHeight() - std::max(1, widget.height)) / 2;
+			const GameGUIWidgetDef& runtimeDefinition = widget;
 			MyGUI::Widget* createdWidget = CreateWidgetFromDef(runtimeDefinition, parentIt->second);
 			if (createdWidget)
 			{
@@ -2004,6 +2089,8 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 void GameGUI::ClearUI()
 {
 	m_deathOverlayVisible = false;
+	m_lastScreenAnchorWidth = -1;
+	m_lastScreenAnchorHeight = -1;
 	for (const auto& [name, widget] : m_runtimeWidgetLookup)
 	{
 		(void)name;
@@ -2071,29 +2158,56 @@ void GameGUI::ClearUI()
 
 MyGUI::Widget* GameGUI::CreateWidgetFromDef(const GameGUIWidgetDef& def, MyGUI::Widget* parent)
 {
-	if (def.type == "Panel")
+	GameGUIWidgetDef resolvedDefinition = def;
+	int screenWidth = 0;
+	int screenHeight = 0;
+	if (m_window)
+		m_window->GetFramebufferSize(screenWidth, screenHeight);
+	const float layoutScale = GameGUIAssetUtils::CalculateLayoutScale(
+		m_loadedAsset.designWidth, m_loadedAsset.designHeight, screenWidth, screenHeight);
+	resolvedDefinition.x = GameGUIAssetUtils::ScaleLayoutValue(def.x, layoutScale);
+	resolvedDefinition.y = GameGUIAssetUtils::ScaleLayoutValue(def.y, layoutScale);
+	resolvedDefinition.width = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(def.width, layoutScale));
+	resolvedDefinition.height = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(def.height, layoutScale));
+	if (def.fontSize > 0)
+		resolvedDefinition.fontSize = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(def.fontSize, layoutScale));
+
+	int containerWidth = screenWidth;
+	int containerHeight = screenHeight;
+	if (parent)
 	{
-		return CreatePanelWidget(def, parent);
+		containerWidth = parent->getWidth();
+		containerHeight = parent->getHeight();
 	}
-	if (def.type == "Button")
+	const auto [left, top] = GameGUIAssetUtils::ResolveAnchoredPosition(resolvedDefinition.anchor,
+		resolvedDefinition.x, resolvedDefinition.y, resolvedDefinition.width, resolvedDefinition.height,
+		containerWidth, containerHeight);
+	resolvedDefinition.x = left;
+	resolvedDefinition.y = top;
+
+	if (resolvedDefinition.type == "Panel")
 	{
-		return CreateButtonWidget(def, parent);
+		return CreatePanelWidget(resolvedDefinition, parent);
 	}
-	if (def.type == "Icon")
+	if (resolvedDefinition.type == "Button")
 	{
-		return CreateIconWidget(def, parent);
+		return CreateButtonWidget(resolvedDefinition, parent);
 	}
-	if (def.type == "TextBox" || def.type == "Text")
+	if (resolvedDefinition.type == "Icon")
 	{
-		return CreateTextWidget(def, parent);
+		return CreateIconWidget(resolvedDefinition, parent);
 	}
-	if (def.type == "ImageBox" || def.type == "Image")
+	if (resolvedDefinition.type == "TextBox" || def.type == "Text")
 	{
-		return CreateImageWidget(def, parent);
+		return CreateTextWidget(resolvedDefinition, parent);
 	}
-	if (def.type == "ProgressBar")
+	if (resolvedDefinition.type == "ImageBox" || def.type == "Image")
 	{
-		return CreateProgressBarWidget(def, parent);
+		return CreateImageWidget(resolvedDefinition, parent);
+	}
+	if (resolvedDefinition.type == "ProgressBar")
+	{
+		return CreateProgressBarWidget(resolvedDefinition, parent);
 	}
 	return nullptr;
 }
@@ -2552,6 +2666,13 @@ void GameGUI::OnWidgetClicked(MyGUI::Widget* sender)
 {
 	if (!sender)
 	{
+		return;
+	}
+	if (Root::Current().State().IsEditorMode()
+		&& Root::Current().FrontEnd().FrontEndModeValue() == FrontEndMode::GameGUICreator)
+	{
+		// GameGUI creator previews are visual only. The same guard covers mouse
+		// clicks and controller activation routed through this handler.
 		return;
 	}
 

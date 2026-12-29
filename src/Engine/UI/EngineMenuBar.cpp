@@ -695,6 +695,9 @@ void EngineMenuBar::DrawGameMenu(
 			Root::Current().Render().SetGameMode();
 			Root::Current().Gameplay().startUp(sceneManager, Root::Current().FrontEnd(), Root::Current().Debugger(), Root::Current().State());
 			Root::Current().Gameplay().BootMainMenu(Root::Current().FrontEnd(), Root::Current().Debugger());
+			const Scene* startScene = sceneManager.ActiveLevel();
+			Root::Current().SetEditorSessionStartLocation(
+				startScene ? startScene->Name() : std::string{}, sceneManager.StartupLevelName());
 		}
 		else
 		{
@@ -713,6 +716,9 @@ void EngineMenuBar::DrawGameMenu(
 			Root::Current().Render().SetGameMode();
 			Root::Current().Gameplay().startUp(sceneManager, Root::Current().FrontEnd(), Root::Current().Debugger(), Root::Current().State());
 			Root::Current().Gameplay().StartGameSession(Root::Current().FrontEnd(), Root::Current().Debugger(), Root::Current().State());
+			const Scene* startScene = sceneManager.ActiveLevel();
+			Root::Current().SetEditorSessionStartLocation(
+				startScene ? startScene->Name() : std::string{}, sceneManager.StartupLevelName());
 		}
 		else
 		{

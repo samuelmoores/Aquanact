@@ -26,14 +26,11 @@ void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 		ImGui::Indent();
 		if (!widget.worldAnchored)
 		{
-			const char* positionLabel = widget.parentName.empty() ? "Position" : "Position in Parent";
-			int imagePosition[2] = {
-				widget.parentName.empty() ? widget.x + widget.width / 2 : widget.x,
-				widget.parentName.empty() ? widget.y + widget.height / 2 : widget.y };
-			if (ImGui::DragInt2(positionLabel, imagePosition, 1.0f))
+			int imagePosition[2] = { widget.x, widget.y };
+			if (ImGui::DragInt2("Position", imagePosition, 1.0f))
 			{
-				widget.x = widget.parentName.empty() ? imagePosition[0] - widget.width / 2 : imagePosition[0];
-				widget.y = widget.parentName.empty() ? imagePosition[1] - widget.height / 2 : imagePosition[1];
+				widget.x = imagePosition[0];
+				widget.y = imagePosition[1];
 				SyncRuntimePreview();
 			}
 			ImGui::SameLine();
@@ -58,12 +55,8 @@ void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 				else
 					newWidth = std::max(1, static_cast<int>(std::lround(newHeight / aspect)));
 			}
-			const int centerX = widget.x + widget.width / 2;
-			const int centerY = widget.y + widget.height / 2;
 			widget.width = newWidth;
 			widget.height = newHeight;
-			widget.x = centerX - widget.width / 2;
-			widget.y = centerY - widget.height / 2;
 			SyncRuntimePreview();
 		}
 		ImGui::SameLine();
@@ -177,15 +170,11 @@ void GameGUICreator::DrawImageSpriteField(GameGUIWidgetDef& widget)
 		if (!GameGUICreatorHelpers::GetTextureDimensions(
 			GameGUICreatorHelpers::ResolveTexturePath(selectedTexture), textureWidth, textureHeight))
 			return;
-		const int previousWidth = widget.width;
-		const int previousHeight = widget.height;
 		widget.texture = selectedTexture;
 		widget.solidWhiteBox = false;
 		GameGUICreatorHelpers::RefreshTextureBaseline(widget, selectedTexture, false);
 		widget.width = widget.defaultWidth;
 		widget.height = widget.defaultHeight;
-		widget.x += (previousWidth - widget.width) / 2;
-		widget.y += (previousHeight - widget.height) / 2;
 	}
 	SyncRuntimePreview();
 }
@@ -216,23 +205,17 @@ void GameGUICreator::DrawIconWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 		SyncRuntimePreview();
 	}
 
-	int position[2] = {
-		widget.parentName.empty() ? widget.x + widget.width / 2 : widget.x,
-		widget.parentName.empty() ? widget.y + widget.height / 2 : widget.y };
-	if (ImGui::DragInt2(widget.parentName.empty() ? "Screen Position" : "Position in Parent", position, 1.0f))
+	int position[2] = { widget.x, widget.y };
+	if (ImGui::DragInt2("Position", position, 1.0f))
 	{
-		widget.x = widget.parentName.empty() ? position[0] - widget.width / 2 : position[0];
-		widget.y = widget.parentName.empty() ? position[1] - widget.height / 2 : position[1];
+		widget.x = position[0];
+		widget.y = position[1];
 		SyncRuntimePreview();
 	}
 	int size = std::max(1, widget.width);
 	if (ImGui::DragInt("Size", &size, 1.0f, 8, 1024))
 	{
-		const int centerX = widget.x + widget.width / 2;
-		const int centerY = widget.y + widget.height / 2;
 		widget.width = widget.height = widget.defaultWidth = widget.defaultHeight = std::max(8, size);
-		widget.x = centerX - widget.width / 2;
-		widget.y = centerY - widget.height / 2;
 		SyncRuntimePreview();
 	}
 

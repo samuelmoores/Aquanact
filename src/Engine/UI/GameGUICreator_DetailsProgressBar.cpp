@@ -38,7 +38,7 @@ void GameGUICreatorView::DrawProgressBarWidgetDetails(GameGUICreator& creator, G
 
 	int position[2] = { widget.x, widget.y };
 	bool changed = false;
-	const char* positionLabel = widget.parentName.empty() ? "Screen Position" : "Position in Parent";
+	const char* positionLabel = "Position";
 	if (ImGui::DragInt2(positionLabel, position, 1.0f))
 	{
 		widget.x = position[0];

@@ -23,6 +23,28 @@ enum class GameGUIMenuNavigationMode
 	Boxed,
 };
 
+enum class GameGUIAnchor
+{
+	TopLeft,
+	TopCenter,
+	TopRight,
+	CenterLeft,
+	Center,
+	CenterRight,
+	BottomLeft,
+	BottomCenter,
+	BottomRight,
+};
+
+struct GameGUIWindowLayout
+{
+	std::string key;
+	int x = 0;
+	int y = 0;
+	int width = 0;
+	int height = 0;
+};
+
 struct GameGUIWidgetDef
 {
 	struct Binding
@@ -72,6 +94,8 @@ struct GameGUIWidgetDef
 	// Placement and geometry
 	// These values describe where the widget lives and how large it is.
 	std::string layer = "Main";
+	// Pixel offsets from the selected anchor on the screen or parent widget.
+	GameGUIAnchor anchor = GameGUIAnchor::TopLeft;
 	int x = 0;
 	int y = 0;
 	int defaultWidth = 0;
@@ -108,6 +132,9 @@ struct GameGUIWidgetDef
 	int panelButtonGap = DefaultPanelButtonGap;
 	int panelButtonWidth = 100;
 	int panelButtonHeight = 30;
+	GameGUIAnchor panelButtonArrayAnchor = GameGUIAnchor::Center;
+	int panelButtonArrayX = 0;
+	int panelButtonArrayY = 0;
 	std::string panelButtonTextColor = "0 0 0";
 	std::string panelButtonFontName;
 	int panelButtonFontSize = 10;
@@ -158,7 +185,11 @@ struct GameGUIAsset
 {
 	// Asset identity and creator settings
 	std::string name = "UntitledGameGUI";
+	std::string testLevel;
 	GameGUIMenuNavigationMode navigationMode = GameGUIMenuNavigationMode::Pointer;
+	int designWidth = 1280;
+	int designHeight = 720;
+	std::vector<GameGUIWindowLayout> creatorWindowLayouts;
 
 	// Main frame visuals
 	std::string boxSkin = "WindowFrameSkin";

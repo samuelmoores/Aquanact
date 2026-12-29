@@ -105,6 +105,7 @@ private:
 	void BindProgressBarFromDef(const GameGUIWidgetDef& def, MyGUI::ProgressBar* progress);
 	void UpdateDeathOverlay();
 	void UpdateWorldAnchoredWidgets();
+	void UpdateScreenAnchoredWidgets();
 	void UpdateDataBindings();
 	void RefreshVisibleControllerButtons();
 	void FocusFirstControllerButtonInPanel(const std::string& panelName);
@@ -158,6 +159,9 @@ private:
 
 	// Loaded asset and initialization flag
 	GameGUIAsset m_loadedAsset;
+	int m_lastScreenAnchorWidth = -1;
+	int m_lastScreenAnchorHeight = -1;
+	float m_layoutScale = 1.0f;
 	bool m_initialized = false;
 	bool m_deathOverlayVisible = false;
 };

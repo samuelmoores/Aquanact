@@ -20,6 +20,7 @@
 #include <MYGUI/MyGUI_Colour.h>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <functional>
@@ -86,10 +87,15 @@ namespace {
 		return asset;
 	}
 
-	GameGUIAsset MakeEmptyAsset(const char* name)
+	GameGUIAsset MakeEmptyAsset(const char* name, int windowWidth, int windowHeight)
 	{
 		GameGUIAsset asset;
 		asset.name = name;
+		if (windowWidth > 0 && windowHeight > 0)
+		{
+			asset.designWidth = windowWidth;
+			asset.designHeight = windowHeight;
+		}
 		asset.savedOnDisk = false;
 		return asset;
 	}
@@ -108,12 +114,19 @@ void GameGUICreator::startUp(Window& window)
 
 void GameGUICreator::ReloadAssetsFromDisk()
 {
+	m_appliedCreatorWindowLayouts.clear();
 	m_assets.clear();
 	m_assets.resize(GUIIndex(GUIRole::Count));
+	int windowWidth = 0;
+	int windowHeight = 0;
+	if (m_window)
+		m_window->GetFramebufferSize(windowWidth, windowHeight);
 	for (std::size_t i = 0; i < m_assets.size(); ++i)
 	{
 		const std::filesystem::path assetPath = GameGUICreatorHelpers::AssetDirectory() / (std::string(GUIAssetName(i)) + ".json");
-		m_assets[i] = std::filesystem::exists(assetPath) ? GameGUICreatorHelpers::LoadAssetFile(assetPath) : MakeEmptyAsset(GUIAssetName(i));
+		m_assets[i] = std::filesystem::exists(assetPath)
+			? GameGUICreatorHelpers::LoadAssetFile(assetPath)
+			: MakeEmptyAsset(GUIAssetName(i), windowWidth, windowHeight);
 	}
 	m_selectedWidgetIndex = m_assets[GUIIndex(m_selectedGUI)].widgets.empty() ? -1 : 0;
 	LoadNavigationSettingsFromAsset();
@@ -150,6 +163,38 @@ bool GameGUICreator::IsMainMenuSelected() const
 std::string GameGUICreator::SelectedGUIAssetName() const
 {
 	return GUIAssetName(GUIIndex(m_selectedGUI));
+}
+
+void GameGUICreator::ApplyCreatorWindowLayout(const std::string& key)
+{
+	GameGUIAsset& asset = CurrentGameGUI();
+	const std::string appliedKey = asset.name + "::" + key;
+	if (!m_appliedCreatorWindowLayouts.insert(appliedKey).second)
+		return;
+	const auto layout = std::find_if(asset.creatorWindowLayouts.begin(), asset.creatorWindowLayouts.end(),
+		[&key](const GameGUIWindowLayout& candidate) { return candidate.key == key; });
+	if (layout == asset.creatorWindowLayouts.end() || layout->width <= 0 || layout->height <= 0)
+		return;
+	ImGui::SetNextWindowPos(ImVec2(static_cast<float>(layout->x), static_cast<float>(layout->y)), ImGuiCond_Always);
+	ImGui::SetNextWindowSize(ImVec2(static_cast<float>(layout->width), static_cast<float>(layout->height)), ImGuiCond_Always);
+}
+
+void GameGUICreator::CaptureCreatorWindowLayout(const std::string& key)
+{
+	GameGUIAsset& asset = CurrentGameGUI();
+	const ImVec2 position = ImGui::GetWindowPos();
+	const ImVec2 size = ImGui::GetWindowSize();
+	auto layout = std::find_if(asset.creatorWindowLayouts.begin(), asset.creatorWindowLayouts.end(),
+		[&key](const GameGUIWindowLayout& candidate) { return candidate.key == key; });
+	if (layout == asset.creatorWindowLayouts.end())
+	{
+		asset.creatorWindowLayouts.push_back({ key });
+		layout = std::prev(asset.creatorWindowLayouts.end());
+	}
+	layout->x = static_cast<int>(std::lround(position.x));
+	layout->y = static_cast<int>(std::lround(position.y));
+	layout->width = std::max(1, static_cast<int>(std::lround(size.x)));
+	layout->height = std::max(1, static_cast<int>(std::lround(size.y)));
 }
 
 bool GameGUICreator::SelectGUIAsset(const std::string& assetName)

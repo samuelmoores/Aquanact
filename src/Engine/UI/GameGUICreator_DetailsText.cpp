@@ -184,15 +184,11 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 		SyncRuntimePreview();
 	}
 
-	// Treat the stored position as the image center in the editor.
-	const char* positionLabel = widget.parentName.empty() ? "Screen Position" : "Position in Parent";
-	int imagePosition[2] = {
-		widget.parentName.empty() ? widget.x + widget.width / 2 : widget.x,
-		widget.parentName.empty() ? widget.y + widget.height / 2 : widget.y };
-	if (ImGui::DragInt2(positionLabel, imagePosition, 1.0f))
+	int imagePosition[2] = { widget.x, widget.y };
+	if (ImGui::DragInt2("Position", imagePosition, 1.0f))
 	{
-		widget.x = widget.parentName.empty() ? imagePosition[0] - widget.width / 2 : imagePosition[0];
-		widget.y = widget.parentName.empty() ? imagePosition[1] - widget.height / 2 : imagePosition[1];
+		widget.x = imagePosition[0];
+		widget.y = imagePosition[1];
 		SyncRuntimePreview();
 	}
 

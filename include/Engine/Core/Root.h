@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 class Window;
 class RenderManager;
@@ -64,6 +65,9 @@ public:
 	EngineState& State();
 	bool& GameModeDebugFlag();
 	bool& EditorLaunchedGameSession();
+	void SetEditorSessionStartLocation(std::string activeScene, std::string startupScene);
+	const std::string& EditorSessionStartScene() const;
+	const std::string& EditorSessionStartupScene() const;
 
 private:
 	void InitializeOwnedSystems();
@@ -88,6 +92,8 @@ private:
 	EngineState m_engineState;
 	bool m_gameModeDebug = true;
 	bool m_editorLaunchedGameSession = false;
+	std::string m_editorSessionStartScene;
+	std::string m_editorSessionStartupScene;
 	bool m_previousDebugWindowsToggle = false;
 	bool m_started = false;
 	bool m_firstFrame = true;
