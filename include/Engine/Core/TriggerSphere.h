@@ -26,6 +26,8 @@ public:
 
 	void SetEnabled(bool enabled) { m_enabled = enabled; }
 	bool Enabled() const { return m_enabled; }
+	void SetDebugDrawEnabled(bool enabled) { m_debugDrawEnabled = enabled; }
+	bool DebugDrawEnabled() const { return m_debugDrawEnabled; }
 	bool HasMode(const std::string& mode) const;
 	const std::vector<std::string>& Modes() const { return m_modes; }
 	void AddMode(std::string mode);
@@ -47,6 +49,7 @@ private:
 	float m_radius = 90.0f;
 	glm::vec3 m_positionOffset{0.0f};
 	bool m_enabled = true;
+	bool m_debugDrawEnabled = false;
 	std::vector<std::string> m_modes;
 	bool m_triggered = false;
 	std::string m_actorComponentFilter;

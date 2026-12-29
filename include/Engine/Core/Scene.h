@@ -32,6 +32,7 @@ public:
 	Entity* AddObject(std::unique_ptr<Entity> entity);
 	Entity* EnsureSubmeshComponentEntity(Entity& parent, int submeshIndex);
 	bool RemoveObject(Entity* entity);
+	bool ReorderObject(Entity& entity, Entity& relativeEntity, bool insertAfter);
 	Entity* FindObjectByName(const std::string& name) const;
 	std::string GameManagerEntityName() const;
 	Entity* GameManagerEntity() const;

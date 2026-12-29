@@ -657,15 +657,28 @@ void EngineMenuBar::DrawCodeMenu(bool& addCodeFileRequested, bool& deleteCompone
 
 void EngineMenuBar::DrawUiMenu() const
 {
-	if (!ImGui::BeginMenu("UI"))
-	{
+	FrontEndManager& frontEnd = Root::Current().FrontEnd();
+	if (frontEnd.FrontEndModeValue() == FrontEndMode::GameGUICreator || !ImGui::BeginMenu("UI"))
 		return;
-	}
-	if (ImGui::MenuItem("GameGUI Creator"))
+
+	if (ImGui::BeginMenu("GameGUI Creator"))
 	{
-		Root::Current().FrontEnd().OpenGameGUICreator();
-		Root::Current().Render().SetGameMode();
-		Root::Current().Debugger().LogMessage("GameGUI Creator opened.");
+		static constexpr std::pair<const char*, const char*> gameGUIs[] = {
+			{"Main Menu", "MainMenu"},
+			{"HUD", "HUD"},
+			{"Pause Menu", "PauseMenu"},
+			{"Player UI", "PlayerUI"}
+		};
+		for (const auto& [label, assetName] : gameGUIs)
+		{
+			if (ImGui::MenuItem(label))
+			{
+				frontEnd.OpenGameGUICreator(assetName);
+				Root::Current().Render().SetGameMode();
+				Root::Current().Debugger().LogMessage(std::string("GameGUI Creator opened: ") + label + ".");
+			}
+		}
+		ImGui::EndMenu();
 	}
 	ImGui::EndMenu();
 }

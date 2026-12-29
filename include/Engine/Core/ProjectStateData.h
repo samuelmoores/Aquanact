@@ -69,6 +69,7 @@ namespace ProjectStateData {
 		std::vector<std::string> componentRecord;
 		float triggerRadius = 90.0f;
 		bool triggerEnabled = true;
+		bool triggerDebugDraw = false;
 		std::vector<std::string> triggerModes;
 		glm::vec3 triggerPositionOffset{0.0f};
 		std::string triggerActorComponentFilter;
@@ -232,6 +233,7 @@ namespace ProjectStateData {
 			glm::vec3 rotation{ 0.0f };
 			glm::vec3 scale{ 1.0f };
 			unsigned int id = 0;
+			unsigned int parentEntityId = 0;
 			bool blocksCollision = true;
 			bool ignoreCameraCollision = false;
 			bool blocksCameraView = true;

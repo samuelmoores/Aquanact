@@ -48,7 +48,7 @@ public:
 
 	void SetMode(FrontEndMode mode);
 	FrontEndMode FrontEndModeValue() const;
-	void OpenGameGUICreator();
+	void OpenGameGUICreator(const std::string& assetName = {});
 	void ReturnToEngineGUIEditor();
 	EngineMode AppMode() const;
 

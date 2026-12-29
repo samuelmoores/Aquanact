@@ -55,9 +55,6 @@ void GameGUICreator::DrawCreateWidgetPopup()
 	case NewWidgetType::Image:
 		DrawCreateImagePopup();
 		break;
-	case NewWidgetType::Icon:
-		DrawCreateIconPopup();
-		break;
 	case NewWidgetType::Text:
 		DrawCreateTextPopup();
 		break;
@@ -79,15 +76,10 @@ void GameGUICreator::OpenCreateWidgetPopup(NewWidgetType type)
 	m_newWidgetTargetPanel.clear();
 	m_newWidgetName[0] = '\0';
 	m_newWidgetTexture[0] = '\0';
+	m_newWidgetSkin.clear();
 	m_newWidgetSolidWhiteBox = false;
 	m_newWidgetImageWidth = 128;
 	m_newWidgetImageHeight = 128;
-	m_newWidgetIconIndex = 0;
-	if (type == NewWidgetType::Icon)
-	{
-		m_newWidgetImageWidth = 40;
-		m_newWidgetImageHeight = 40;
-	}
 	if (type == NewWidgetType::Panel)
 	{
 		m_newWidgetParentWidget.clear();
@@ -347,7 +339,17 @@ void GameGUICreator::DrawCreateImagePopup()
 {
 	DrawCreateWidgetPopupHeader("Create an image widget:");
 	DrawCreateParentWidgetField();
-	ImGui::Checkbox("Solid White Box", &m_newWidgetSolidWhiteBox);
+
+	GameGUIWidgetDef spriteSelection;
+	spriteSelection.texture = m_newWidgetTexture;
+	spriteSelection.skin = m_newWidgetSkin;
+	spriteSelection.solidWhiteBox = m_newWidgetSolidWhiteBox;
+	if (GameGUICreatorHelpers::DrawImageSpriteCombo(spriteSelection))
+	{
+		std::snprintf(m_newWidgetTexture, sizeof(m_newWidgetTexture), "%s", spriteSelection.texture.c_str());
+		m_newWidgetSkin = spriteSelection.skin;
+		m_newWidgetSolidWhiteBox = spriteSelection.solidWhiteBox;
+	}
 	if (m_newWidgetSolidWhiteBox)
 	{
 		int size[2] = { m_newWidgetImageWidth, m_newWidgetImageHeight };
@@ -357,19 +359,15 @@ void GameGUICreator::DrawCreateImagePopup()
 			m_newWidgetImageHeight = std::max(1, size[1]);
 		}
 	}
-	else
-	{
-		DrawCreateWidgetTextureField();
-	}
 
 	int imageWidth = 0;
 	int imageHeight = 0;
 	const bool hasValidImage = m_newWidgetSolidWhiteBox
 		? m_newWidgetImageWidth > 0 && m_newWidgetImageHeight > 0
-		: GameGUICreatorHelpers::GetTextureDimensions(
-			GameGUICreatorHelpers::ResolveTexturePath(m_newWidgetTexture), imageWidth, imageHeight);
-	if (!hasValidImage)
-		ImGui::TextDisabled("Select a valid image file or create a solid white box.");
+		: m_newWidgetTexture[0] != '\0'
+			? GameGUICreatorHelpers::GetTextureDimensions(
+				GameGUICreatorHelpers::ResolveTexturePath(m_newWidgetTexture), imageWidth, imageHeight)
+			: !m_newWidgetSkin.empty();
 	ImGui::BeginDisabled(!hasValidImage);
 	if (ImGui::Button("Create") && AddImageWidget())
 	{
@@ -379,28 +377,6 @@ void GameGUICreator::DrawCreateImagePopup()
 	}
 	ImGui::EndDisabled();
 
-	DrawCreateWidgetPopupFooter();
-}
-
-void GameGUICreator::DrawCreateIconPopup()
-{
-	static const char* const iconSkins[] = {
-		"ButtonRightSkin", "ButtonLeftSkin", "ButtonUpSkin", "ButtonDownSkin"
-	};
-	static const char* const iconNames[] = { "Arrow Right", "Arrow Left", "Arrow Up", "Arrow Down" };
-	DrawCreateWidgetPopupHeader("Create a static icon widget:");
-	DrawCreateParentWidgetField();
-	ImGui::Combo("Icon", &m_newWidgetIconIndex, iconNames, IM_ARRAYSIZE(iconNames));
-	int size = std::max(1, m_newWidgetImageWidth);
-	if (ImGui::DragInt("Size", &size, 1.0f, 8, 512))
-		m_newWidgetImageWidth = m_newWidgetImageHeight = size;
-	if (ImGui::Button("Create"))
-	{
-		AddIconWidget();
-		SyncRuntimePreview();
-		Root::Current().Debugger().LogMessage("Create Icon requested");
-		ImGui::CloseCurrentPopup();
-	}
 	DrawCreateWidgetPopupFooter();
 }
 

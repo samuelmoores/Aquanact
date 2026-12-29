@@ -824,25 +824,6 @@ MyGUI::ImageBox* GameGUI::CreateImageWidget(const GameGUIWidgetDef& def, MyGUI::
 	return image;
 }
 
-MyGUI::Widget* GameGUI::CreateIconWidget(const GameGUIWidgetDef& def, MyGUI::Widget* parent)
-{
-	static const char* const iconSkins[] = {
-		"ButtonRightSkin", "ButtonLeftSkin", "ButtonUpSkin", "ButtonDownSkin"
-	};
-	bool validSkin = false;
-	for (const char* iconSkin : iconSkins)
-		validSkin = validSkin || def.skin == iconSkin;
-	const std::string skin = validSkin ? def.skin : iconSkins[0];
-	LogSkinLookup(def.name, skin);
-	MyGUI::Widget* icon = CreateGuiWidget<MyGUI::Widget>(
-		m_gui, parent, skin, def.x, def.y, def.width, def.height, def.layer, def.name);
-	if (!icon)
-		return nullptr;
-	icon->setNeedKeyFocus(false);
-	FinalizeAndLogWidget(icon, def, parent == nullptr, false, false);
-	return icon;
-}
-
 MyGUI::ProgressBar* GameGUI::CreateProgressBarWidget(const GameGUIWidgetDef& def, MyGUI::Widget* parent)
 {
 	const std::string skin = def.skin.empty() ? "ProgressBar" : def.skin;
@@ -1754,6 +1735,16 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 			? &runtimeAnchor->second : nullptr;
 		const std::string& anchorEntityName = activeRuntimeAnchor
 			? activeRuntimeAnchor->entityName : definition.worldAnchorEntity;
+		if (!activeRuntimeAnchor && !anchorEntityName.empty())
+		{
+			const auto configuredOffset = std::find_if(definition.worldAnchorOffsets.begin(),
+				definition.worldAnchorOffsets.end(), [&anchorEntityName](const GameGUIWidgetDef::WorldAnchorOffset& entry)
+				{
+					return entry.entityName == anchorEntityName;
+				});
+			if (configuredOffset != definition.worldAnchorOffsets.end())
+				worldPosition = configuredOffset->offset;
+		}
 		if (activeRuntimeAnchor || !anchorEntityName.empty())
 		{
 			bool anchorFound = false;
@@ -2193,15 +2184,11 @@ MyGUI::Widget* GameGUI::CreateWidgetFromDef(const GameGUIWidgetDef& def, MyGUI::
 	{
 		return CreateButtonWidget(resolvedDefinition, parent);
 	}
-	if (resolvedDefinition.type == "Icon")
-	{
-		return CreateIconWidget(resolvedDefinition, parent);
-	}
 	if (resolvedDefinition.type == "TextBox" || def.type == "Text")
 	{
 		return CreateTextWidget(resolvedDefinition, parent);
 	}
-	if (resolvedDefinition.type == "ImageBox" || def.type == "Image")
+	if (resolvedDefinition.type == "ImageBox" || resolvedDefinition.type == "Image" || resolvedDefinition.type == "Icon")
 	{
 		return CreateImageWidget(resolvedDefinition, parent);
 	}

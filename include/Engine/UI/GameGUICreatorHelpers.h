@@ -38,6 +38,7 @@ namespace GameGUICreatorHelpers {
 	bool RefreshTextureBaseline(GameGUIWidgetDef& widget, const std::string& texturePath, bool useProgressTexture);
 	std::string MakePortableTexturePath(const std::filesystem::path& absolutePath);
 	bool DrawTextureCombo(const char* label, std::string& texturePath, bool allowEmpty, const char* emptyLabel);
+	bool DrawImageSpriteCombo(GameGUIWidgetDef& widget);
 
 	// Progress-bar binding editor
 	bool DrawValueBindingControls(GameGUIWidgetDef& widget, Scene* scene);

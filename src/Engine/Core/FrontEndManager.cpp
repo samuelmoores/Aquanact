@@ -155,7 +155,7 @@ FrontEndMode FrontEndManager::FrontEndModeValue() const
 	return m_mode;
 }
 
-void FrontEndManager::OpenGameGUICreator()
+void FrontEndManager::OpenGameGUICreator(const std::string& assetName)
 {
 	if (m_engineGUI && m_uiCreator)
 	{
@@ -165,7 +165,9 @@ void FrontEndManager::OpenGameGUICreator()
 	}
 	if (m_uiCreator)
 	{
-		m_uiCreator->SelectGUIAsset(m_lastCreatorAssetName);
+		const std::string& selectedAsset = assetName.empty() ? m_lastCreatorAssetName : assetName;
+		if (m_uiCreator->SelectGUIAsset(selectedAsset))
+			m_lastCreatorAssetName = selectedAsset;
 	}
 	m_mode = FrontEndMode::GameGUICreator;
 	if (m_uiCreator)

@@ -64,21 +64,27 @@ bool GameGUICreator::AddImageWidget()
 	widget.parentName = m_newWidgetParentWidget;
 	widget.solidWhiteBox = m_newWidgetSolidWhiteBox;
 	widget.texture = widget.solidWhiteBox ? std::string{} : m_newWidgetTexture;
+	widget.skin = m_newWidgetSkin;
 	widget.layer = "Main";
 	if (widget.solidWhiteBox)
 	{
 		widget.defaultWidth = widget.width = m_newWidgetImageWidth;
 		widget.defaultHeight = widget.height = m_newWidgetImageHeight;
 	}
-	else if (!GameGUICreatorHelpers::RefreshTextureBaseline(widget, widget.texture, false))
+	else if (!widget.texture.empty())
 	{
-		Root::Current().Debugger().LogMessage("Create Image aborted: select a valid image file first.");
-		return false;
+		if (!GameGUICreatorHelpers::RefreshTextureBaseline(widget, widget.texture, false))
+		{
+			Root::Current().Debugger().LogMessage("Create Image aborted: select a valid image file first.");
+			return false;
+		}
+		widget.width = widget.defaultWidth;
+		widget.height = widget.defaultHeight;
 	}
 	else
 	{
-		widget.width = widget.defaultWidth;
-		widget.height = widget.defaultHeight;
+		widget.width = widget.defaultWidth = std::max(1, m_newWidgetImageWidth);
+		widget.height = widget.defaultHeight = std::max(1, m_newWidgetImageHeight);
 	}
 	{
 		CenterWidget(widget);
@@ -86,25 +92,6 @@ bool GameGUICreator::AddImageWidget()
 	asset.widgets.push_back(widget);
 	m_selectedWidgetIndex = static_cast<int>(asset.widgets.size() - 1);
 	return true;
-}
-
-void GameGUICreator::AddIconWidget()
-{
-	static const char* const iconSkins[] = {
-		"ButtonRightSkin", "ButtonLeftSkin", "ButtonUpSkin", "ButtonDownSkin"
-	};
-	GameGUIAsset& asset = CurrentGameGUI();
-	GameGUIWidgetDef widget;
-	widget.type = "Icon";
-	widget.name = MakeUniqueWidgetName(asset, m_newWidgetName[0] != '\0' ? m_newWidgetName : "Icon");
-	widget.parentName = m_newWidgetParentWidget;
-	widget.skin = iconSkins[std::clamp(m_newWidgetIconIndex, 0, 3)];
-	widget.width = widget.defaultWidth = std::max(8, m_newWidgetImageWidth);
-	widget.height = widget.defaultHeight = std::max(8, m_newWidgetImageHeight);
-	widget.layer = "Main";
-	CenterWidget(widget);
-	asset.widgets.push_back(widget);
-	m_selectedWidgetIndex = static_cast<int>(asset.widgets.size() - 1);
 }
 
 void GameGUICreator::AddProgressBarWidget()

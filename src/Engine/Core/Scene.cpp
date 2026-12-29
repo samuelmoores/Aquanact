@@ -193,6 +193,37 @@ bool Scene::RemoveLevelCollider(LevelCollider* collider)
 	return true;
 }
 
+bool Scene::ReorderObject(Entity& entity, Entity& relativeEntity, bool insertAfter)
+{
+	if (&entity == &relativeEntity)
+		return false;
+	auto entityIt = std::find_if(m_entities.begin(), m_entities.end(), [&entity](const auto& candidate)
+	{
+		return candidate.get() == &entity;
+	});
+	if (entityIt == m_entities.end())
+		return false;
+	auto relativeIt = std::find_if(m_entities.begin(), m_entities.end(), [&relativeEntity](const auto& candidate)
+	{
+		return candidate.get() == &relativeEntity;
+	});
+	if (relativeIt == m_entities.end())
+		return false;
+
+	std::unique_ptr<Entity> movedEntity = std::move(*entityIt);
+	m_entities.erase(entityIt);
+	relativeIt = std::find_if(m_entities.begin(), m_entities.end(), [&relativeEntity](const auto& candidate)
+	{
+		return candidate.get() == &relativeEntity;
+	});
+	if (relativeIt == m_entities.end())
+		return false;
+	if (insertAfter)
+		++relativeIt;
+	m_entities.insert(relativeIt, std::move(movedEntity));
+	return true;
+}
+
 bool Scene::RemoveObject(Entity* entity)
 {
 	if (!entity)

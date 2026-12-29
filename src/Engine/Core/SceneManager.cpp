@@ -813,6 +813,7 @@ void SceneManager::ApplyProjectState(
 						{
 							if (pendingComponent.triggerRadius >= 0.0f) trigger->SetRadius(pendingComponent.triggerRadius);
 							trigger->SetEnabled(pendingComponent.triggerEnabled);
+							trigger->SetDebugDrawEnabled(pendingComponent.triggerDebugDraw);
 							trigger->SetPositionOffset(pendingComponent.triggerPositionOffset);
 							trigger->SetModes(pendingComponent.triggerModes);
 							trigger->SetActorComponentFilter(pendingComponent.triggerActorComponentFilter);

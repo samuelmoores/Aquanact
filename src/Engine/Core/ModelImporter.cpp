@@ -19,6 +19,47 @@
 namespace {
 	const int VERTICES_PER_FACE = 3;
 
+	struct ImportedMeshInstance
+	{
+		unsigned int meshIndex = 0;
+		aiMatrix4x4 nodeTransform;
+	};
+
+	void CollectMeshInstances(const aiNode* node, const aiMatrix4x4& parentTransform,
+		std::vector<ImportedMeshInstance>& instances, std::vector<bool>& referencedMeshes)
+	{
+		if (!node)
+			return;
+
+		const aiMatrix4x4 nodeTransform = parentTransform * node->mTransformation;
+		for (unsigned int index = 0; index < node->mNumMeshes; ++index)
+		{
+			const unsigned int meshIndex = node->mMeshes[index];
+			instances.push_back({ meshIndex, nodeTransform });
+			if (meshIndex < referencedMeshes.size())
+				referencedMeshes[meshIndex] = true;
+		}
+		for (unsigned int index = 0; index < node->mNumChildren; ++index)
+			CollectMeshInstances(node->mChildren[index], nodeTransform, instances, referencedMeshes);
+	}
+
+	std::vector<ImportedMeshInstance> GetMeshInstances(const aiScene* scene)
+	{
+		std::vector<ImportedMeshInstance> instances;
+		if (!scene)
+			return instances;
+
+		std::vector<bool> referencedMeshes(scene->mNumMeshes, false);
+		if (scene->mRootNode)
+			CollectMeshInstances(scene->mRootNode, aiMatrix4x4(), instances, referencedMeshes);
+		for (unsigned int index = 0; index < scene->mNumMeshes; ++index)
+		{
+			if (!referencedMeshes[index])
+				instances.push_back({ index, aiMatrix4x4() });
+		}
+		return instances;
+	}
+
 	void AddBoneData(Vertex3D& vertex, int boneID, float weight)
 	{
 		for (int i = 0; i < 4; i++)
@@ -208,20 +249,24 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 		+ " meshes=" + std::to_string(model.scene->mNumMeshes));
 	WriteMultiMeshImportLog(path, model.scene);
 	const std::vector<bool> ignoredControlMeshes = RigControlMeshesToIgnore(model.scene);
+	const std::vector<ImportedMeshInstance> meshInstances = GetMeshInstances(model.scene);
 
 	std::vector<Vertex3D> vertices;
 	std::vector<uint32_t> faces;
 	int vertexOffset = 0;
 
-	for (int i = 0; i < static_cast<int>(model.scene->mNumMeshes); ++i)
+	for (const ImportedMeshInstance& meshInstance : meshInstances)
 	{
-		const aiMesh* mesh = model.scene->mMeshes[i];
+		const unsigned int sourceMeshIndex = meshInstance.meshIndex;
+		if (sourceMeshIndex >= model.scene->mNumMeshes)
+			continue;
+		const aiMesh* mesh = model.scene->mMeshes[sourceMeshIndex];
 		const std::string meshName = mesh->mName.length > 0
 			? mesh->mName.C_Str() : "<unnamed>";
-		if (ignoredControlMeshes[static_cast<std::size_t>(i)])
+		if (ignoredControlMeshes[sourceMeshIndex])
 		{
 			BootLog::WriteProfiler("Model import: skipped control mesh model='" + path
-				+ "' mesh='" + meshName + "' index=" + std::to_string(i));
+				+ "' mesh='" + meshName + "' index=" + std::to_string(sourceMeshIndex));
 			continue;
 		}
 		const int numVertices = static_cast<int>(mesh->mNumVertices);
@@ -229,18 +274,23 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 		if (Root::HasCurrent())
 			Root::Current().Debugger().LogProjectSubmeshLoad(path, meshName, model.subMeshNames.size());
 		BootLog::WriteProfiler("Model import: processing mesh model='" + path
-			+ "' mesh='" + meshName + "' index=" + std::to_string(i)
+			+ "' mesh='" + meshName + "' index=" + std::to_string(sourceMeshIndex)
 			+ " vertices=" + std::to_string(numVertices)
 			+ " faces=" + std::to_string(mesh->mNumFaces)
 			+ " bones=" + std::to_string(numBones));
 		const auto meshImportStart = std::chrono::steady_clock::now();
 		glm::vec3 subMeshMin(FLT_MAX);
 		glm::vec3 subMeshMax(-FLT_MAX);
+		const aiMatrix4x4 geometryTransform = numBones == 0 ? meshInstance.nodeTransform : aiMatrix4x4();
+		aiMatrix3x3 normalTransform(geometryTransform);
+		if (std::abs(normalTransform.Determinant()) > 1.0e-8f)
+			normalTransform.Inverse().Transpose();
 
 		for (int v = 0; v < numVertices; ++v)
 		{
 			if ((v & 2047) == 0) BootLog::PumpDisplay();
-			glm::vec3 position{ mesh->mVertices[v].x, mesh->mVertices[v].y, mesh->mVertices[v].z };
+			const aiVector3D importedPosition = geometryTransform * mesh->mVertices[v];
+			glm::vec3 position{ importedPosition.x, importedPosition.y, importedPosition.z };
 			subMeshMin = glm::min(subMeshMin, position);
 			subMeshMax = glm::max(subMeshMax, position);
 			glm::vec2 texCoord{ 0.0f };
@@ -252,13 +302,19 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 			glm::vec3 normal{ 0.0f };
 			if (mesh->HasNormals())
 			{
-				normal = { mesh->mNormals[v].x, mesh->mNormals[v].y, mesh->mNormals[v].z };
+				aiVector3D transformedNormal = normalTransform * mesh->mNormals[v];
+				if (transformedNormal.SquareLength() > 1.0e-12f)
+					transformedNormal.Normalize();
+				normal = { transformedNormal.x, transformedNormal.y, transformedNormal.z };
 			}
 
 			glm::vec3 tangent{ 0.0f };
 			if (mesh->HasTangentsAndBitangents())
 			{
-				tangent = { mesh->mTangents[v].x, mesh->mTangents[v].y, mesh->mTangents[v].z };
+				aiVector3D transformedTangent = normalTransform * mesh->mTangents[v];
+				if (transformedTangent.SquareLength() > 1.0e-12f)
+					transformedTangent.Normalize();
+				tangent = { transformedTangent.x, transformedTangent.y, transformedTangent.z };
 			}
 
 			vertices.push_back({ position, texCoord, normal, tangent });
@@ -274,7 +330,7 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 
 		model.facesSize.push_back(static_cast<int>(mesh->mNumFaces * VERTICES_PER_FACE));
 		model.subMeshNames.emplace_back(mesh->mName.C_Str());
-		model.sourceMeshIndices.push_back(static_cast<unsigned int>(i));
+		model.sourceMeshIndices.push_back(sourceMeshIndex);
 		model.subMeshMinBounds.push_back(subMeshMin);
 		model.subMeshMaxBounds.push_back(subMeshMax);
 
@@ -346,7 +402,7 @@ ImportedModel ModelImporter::Import(const std::string& path, bool flipUvs, bool 
 		const double meshImportMs = std::chrono::duration<double, std::milli>(
 			std::chrono::steady_clock::now() - meshImportStart).count();
 		BootLog::WriteProfiler("Model import: finished mesh model='" + path
-			+ "' mesh='" + meshName + "' index=" + std::to_string(i)
+			+ "' mesh='" + meshName + "' index=" + std::to_string(sourceMeshIndex)
 			+ " durationMs=" + std::to_string(meshImportMs));
 	}
 

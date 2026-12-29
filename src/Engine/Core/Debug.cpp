@@ -609,7 +609,7 @@ void Debug::draw(const Camera& camera, const EngineGUI& gui)
 	auto view = camera.GetViewMatrix();
 	if (!suppressDebugSpheres)
 		DrawCameraCollisionDebug(camera);
-	if (m_showTriggerSpheres && !suppressDebugSpheres)
+	if (!suppressDebugSpheres)
 	{
 		const Scene* scene = Root::Current().Scenes().ActiveLevel();
 		if (scene)
@@ -618,7 +618,7 @@ void Debug::draw(const Camera& camera, const EngineGUI& gui)
 			{
 				if (!object) continue;
 				const TriggerSphere* trigger = object->GetComponent<TriggerSphere>();
-				if (!trigger || !trigger->Enabled()) continue;
+				if (!trigger || !trigger->Enabled() || !trigger->DebugDrawEnabled()) continue;
 				if (!m_triggerSpheres.contains(object.get()))
 					m_triggerSpheres.emplace(object.get(), new Line(MakeWireSphereVertices(glm::vec3(1.0f, 0.45f, 0.1f))));
 				Line* sphere = m_triggerSpheres[object.get()];
@@ -2076,8 +2076,6 @@ void Debug::SetShowCameraDiagnostics(bool show)
 }
 bool Debug::ShowPathedCameraDiagnostics() const { return m_showPathedCameraDiagnostics; }
 void Debug::SetShowPathedCameraDiagnostics(bool show) { m_showPathedCameraDiagnostics = show; }
-bool Debug::ShowTriggerSpheres() const { return m_showTriggerSpheres; }
-void Debug::SetShowTriggerSpheres(bool show) { m_showTriggerSpheres = show; }
 bool Debug::ShowPointLightDebugSpheres() const { return m_showPointLightDebugSpheres; }
 void Debug::SetShowPointLightDebugSpheres(bool show) { m_showPointLightDebugSpheres = show; }
 bool Debug::ShowEntityStateDiagnosticsWindow() const { return m_showEntityStateDiagnosticsWindow; }

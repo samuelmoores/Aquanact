@@ -376,6 +376,25 @@ namespace {
 				child->SetDefaultPosition(child->Position());
 				child->SetDefaultRotation(child->Rotation());
 			}
+			BootLog::WriteProfiler("Project boot profiler: linking entity hierarchy in scene '" + pendingLevel.name + "'");
+			for (const auto& pendingObject : pendingLevel.objects)
+			{
+				if (pendingObject.parentEntityId == 0 || pendingObject.isSubmeshComponentEntity)
+					continue;
+				Entity* child = nullptr;
+				Entity* parent = nullptr;
+				for (const auto& candidate : Scene->Objects())
+				{
+					if (!candidate)
+						continue;
+					if (candidate->Id() == pendingObject.id)
+						child = candidate.get();
+					if (candidate->Id() == pendingObject.parentEntityId)
+						parent = candidate.get();
+				}
+				if (child && parent && !child->IsSubmeshComponentOwner() && !parent->IsSubmeshComponentOwner())
+					child->AttachTo(*parent, child->Position(), child->Rotation());
+			}
 			BootLog::WriteProfiler("Project boot profiler: creating level colliders in scene '" + pendingLevel.name + "'");
 			for (const auto& pendingCollider : pendingLevel.levelColliders)
 			{

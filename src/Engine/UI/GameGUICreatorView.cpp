@@ -40,10 +40,8 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 {
 	if (!creator.m_showWidgetListWindow)
 		return;
-	GameGUIAsset& asset = creator.CurrentGameGUI();
 	creator.ApplyCreatorWindowLayout("WidgetList");
-	const std::string windowTitle = asset.name + "###GameGUIWidgetList_" + asset.name;
-	const bool windowContentsVisible = ImGui::Begin(windowTitle.c_str(), &creator.m_showWidgetListWindow);
+	const bool windowContentsVisible = ImGui::Begin("Widgets###GameGUIWidgetList", &creator.m_showWidgetListWindow);
 	creator.CaptureCreatorWindowLayout("WidgetList");
 	if (!windowContentsVisible)
 	{
@@ -51,6 +49,38 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 		return;
 	}
 
+	static constexpr std::pair<const char*, const char*> gameGUIs[] = {
+		{"Main Menu", "MainMenu"},
+		{"HUD", "HUD"},
+		{"Pause Menu", "PauseMenu"},
+		{"Player UI", "PlayerUI"}
+	};
+	const std::string selectedGUIName = creator.SelectedGUIAssetName();
+	const char* selectedGUILabel = selectedGUIName.c_str();
+	for (const auto& [label, assetName] : gameGUIs)
+		if (selectedGUIName == assetName)
+			selectedGUILabel = label;
+	bool changedGUI = false;
+	if (ImGui::BeginCombo("##GameGUISelector", selectedGUILabel))
+	{
+		for (const auto& [label, assetName] : gameGUIs)
+		{
+			const bool selected = selectedGUIName == assetName;
+			if (ImGui::Selectable(label, selected) && !selected)
+				changedGUI = creator.SelectGUIAsset(assetName);
+			if (selected)
+				ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndCombo();
+	}
+	if (changedGUI)
+	{
+		creator.PreviewSelectedGUI();
+		ImGui::End();
+		return;
+	}
+
+	GameGUIAsset& asset = creator.CurrentGameGUI();
 	SceneManager& scenes = Root::Current().Scenes();
 	const bool testsMainMenu = asset.name == "MainMenu";
 	if (!testsMainMenu)
@@ -65,7 +95,7 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 		}
 
 		const char* testLevelLabel = asset.testLevel.empty() ? "<Select level>" : asset.testLevel.c_str();
-		if (ImGui::BeginCombo("Test level", testLevelLabel))
+		if (ImGui::BeginCombo("##TestLevelSelector", testLevelLabel))
 		{
 			for (const std::string& levelName : testLevels)
 			{
@@ -78,16 +108,12 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 			ImGui::EndCombo();
 		}
 	}
-	else
-	{
-		ImGui::TextDisabled("Starts at the project's MainMenu level.");
-	}
 
 	const bool testLevelAvailable = testsMainMenu ||
 		(!asset.testLevel.empty() && scenes.FindLevel(asset.testLevel) &&
 			scenes.SceneKindFor(asset.testLevel) == SceneManager::SceneKind::Level);
 	ImGui::BeginDisabled(!testLevelAvailable || Root::Current().State().IsGameMode());
-	if (ImGui::Button("Test GameGUI"))
+	if (ImGui::Button("Play"))
 	{
 		GameGUICreator& currentCreator = creator;
 		currentCreator.SaveSelectedRoleGUI();
@@ -170,13 +196,10 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 					flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
 				}
 
-				std::string annotation;
-				annotation = widget.editorVisible ? " [editor visible]" : " [editor hidden]";
+				std::string label = widget.name;
 				if (widget.type == "Button" && widget.action == GameGUIActionType::SubPanel)
-				{
-					annotation = " -> " + (widget.targetPanel.empty() ? std::string("<missing panel>") : widget.targetPanel);
-				}
-				const std::string label = widget.name + " (" + widget.type + ")" + annotation + "##WidgetTree" + std::to_string(i);
+					label += " -> " + (widget.targetPanel.empty() ? std::string("<missing panel>") : widget.targetPanel);
+				label += "##WidgetTree" + std::to_string(i);
 				const bool open = ImGui::TreeNodeEx(label.c_str(), flags);
 				if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
 				{
@@ -248,13 +271,9 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 	{
 		creator.DrawPanelWidgetDetails(asset, widget);
 	}
-	else if (widget.type == "ImageBox" || widget.type == "Image")
+	else if (widget.type == "ImageBox" || widget.type == "Image" || widget.type == "Icon")
 	{
 		creator.DrawImageWidgetDetails(asset, widget);
-	}
-	else if (widget.type == "Icon")
-	{
-		creator.DrawIconWidgetDetails(asset, widget);
 	}
 	else if (widget.type == "ProgressBar")
 	{
@@ -265,7 +284,8 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 		creator.DrawTextWidgetDetails(asset, widget);
 	}
 
-	if (widget.type != "Panel" && widget.type != "Button")
+	if (widget.type != "Panel" && widget.type != "Button"
+		&& widget.type != "Image" && widget.type != "ImageBox")
 	{
 	static constexpr const char* anchorNames[] = {
 		"Top Left", "Top Center", "Top Right",
@@ -303,9 +323,6 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 	if (ImGui::CollapsingHeader("Bindings"))
 	{
 		ImGui::Indent();
-		if (widget.type == "Image" || widget.type == "ImageBox")
-			creator.DrawImageSpriteField(widget);
-
 		Scene* scene = Root::Current().Scenes().ActiveLevel();
 		if (ImGui::Button("Add Binding"))
 			widget.bindings.emplace_back();
@@ -461,14 +478,19 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 		ImGui::Unindent();
 	}
 
-	if (widget.type != "Image" && widget.type != "ImageBox" && widget.type != "Panel" && widget.type != "Button")
+	if (widget.type != "Image" && widget.type != "ImageBox" && widget.type != "Icon"
+		&& widget.type != "Panel" && widget.type != "Button")
 	{
 		ImGui::Separator();
 		if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
-		{
 			creator.SyncRuntimePreview();
-		}
 		ImGui::Separator();
+	}
+	if (widget.type == "Image" || widget.type == "ImageBox" || widget.type == "Icon")
+	{
+		if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
+			creator.SyncRuntimePreview();
+		ImGui::SameLine();
 	}
 	if (ImGui::Button("Delete Widget"))
 	{
@@ -513,7 +535,6 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 					asset.designHeight = std::clamp(designSize[1], 1, 16384);
 					creator.SyncRuntimePreview();
 				}
-				ImGui::TextDisabled("Widget sizes and offsets scale from this resolution.");
 				ImGui::EndMenu();
 			}
 			if (ImGui::BeginMenu("Navigation Mode"))
@@ -587,10 +608,6 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 				{
 					creator.OpenCreateWidgetPopup(GameGUICreator::NewWidgetType::Image);
 					std::snprintf(creator.m_newWidgetTexture, sizeof(creator.m_newWidgetTexture), "textures/example.png");
-				}
-				if (ImGui::MenuItem("Create Icon"))
-				{
-					creator.OpenCreateWidgetPopup(GameGUICreator::NewWidgetType::Icon);
 				}
 				if (ImGui::MenuItem("Create Progress Bar"))
 				{
@@ -808,7 +825,6 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 			ImGui::Checkbox("Look At Player", &creator.m_cameraPreviewLookAtPlayer);
 			if (!creator.m_cameraPreviewLookAtPlayer)
 			{
-				ImGui::TextDisabled("Hold right mouse and drag to rotate the camera.");
 				ImGui::SetNextItemWidth(160.0f);
 				ImGui::DragFloat("Look Sensitivity", &creator.m_cameraPreviewLookSensitivity,
 					0.001f, 0.001f, 1.0f, "%.3f");

@@ -14,6 +14,7 @@
 #include "Engine/Core/MathUtils.h"
 
 #include <algorithm>
+#include <glm/gtc/matrix_transform.hpp>
 #include <cmath>
 
 namespace
@@ -63,7 +64,8 @@ namespace
 		return movement;
 	}
 
-	void FaceMovementDirection(Entity& owner, const glm::vec3& direction, float turnSpeed, float dt)
+	void FaceMovementDirection(Entity& owner, const glm::vec3& direction,
+		float modelForwardYawOffset, float turnSpeed, float dt)
 	{
 		// Rotation follows live input both on the ground and in the air.
 		if (turnSpeed <= 0.0f)
@@ -71,7 +73,7 @@ namespace
 			return;
 		}
 
-		const float targetYaw = std::atan2(direction.x, direction.z);
+		const float targetYaw = std::atan2(direction.x, direction.z) - modelForwardYawOffset;
 		const float currentYaw = owner.Rotation().y;
 		const float yawDelta = MathUtils::ShortestAngleDelta(currentYaw, targetYaw);
 		const float maxStep = std::max(0.0f, turnSpeed) * dt;
@@ -176,6 +178,15 @@ void PlayerController::startUp(Entity& owner)
 	m_pickupsInRangeEntityIds.clear();
 	m_heldPickupEntityId = 0;
 	m_movementLocked = false;
+	// The mesh's authored facing can be rotated relative to local +Z. Capture
+	// that X/Z correction once so yaw turns align the visible model with travel.
+	const glm::vec3 authoredRotation = owner.Rotation();
+	glm::mat4 authoredFacing(1.0f);
+	authoredFacing = glm::rotate(authoredFacing, authoredRotation.x, glm::vec3(1.0f, 0.0f, 0.0f));
+	authoredFacing = glm::rotate(authoredFacing, authoredRotation.z, glm::vec3(0.0f, 0.0f, 1.0f));
+	const glm::vec3 modelForward = glm::vec3(authoredFacing * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f));
+	if (glm::dot(glm::vec2(modelForward.x, modelForward.z), glm::vec2(modelForward.x, modelForward.z)) > 1e-8f)
+		m_modelForwardYawOffset = std::atan2(modelForward.x, modelForward.z);
 	m_inputActions = &Root::Current().InputActions();
 }
 
@@ -214,7 +225,7 @@ void PlayerController::Move(Entity& owner, const glm::vec2& move2D, float dt)
 
 	if (hasMovement)
 	{
-		FaceMovementDirection(owner, worldMovement, m_turnSpeed, dt);
+		FaceMovementDirection(owner, worldMovement, m_modelForwardYawOffset, m_turnSpeed, dt);
 	}
 
 	// Controller::Move expects a horizontal X/Z vector. Convert the

@@ -451,6 +451,72 @@ namespace GameGUICreatorHelpers {
 		return changed;
 	}
 
+	bool DrawImageSpriteCombo(GameGUIWidgetDef& widget)
+	{
+		static constexpr const char* skinNames[] = {
+			"ButtonRightSkin", "ButtonLeftSkin", "ButtonUpSkin", "ButtonDownSkin"
+		};
+		static constexpr const char* skinLabels[] = {
+			"Arrow Right", "Arrow Left", "Arrow Up", "Arrow Down"
+		};
+
+		std::string currentLabel = widget.solidWhiteBox ? "<White Box>"
+			: !widget.texture.empty() ? widget.texture : "<MyGUI Default>";
+		if (!widget.solidWhiteBox && widget.texture.empty())
+			for (std::size_t i = 0; i < std::size(skinNames); ++i)
+				if (widget.skin == skinNames[i])
+					currentLabel = std::string("MyGUI: ") + skinLabels[i];
+
+		bool changed = false;
+		if (ImGui::BeginCombo("Sprite", currentLabel.c_str()))
+		{
+			if (ImGui::Selectable("<White Box>", widget.solidWhiteBox))
+			{
+				widget.texture.clear();
+				widget.skin = "WhiteSkin";
+				widget.solidWhiteBox = true;
+				changed = true;
+			}
+
+			ImGui::Separator();
+			ImGui::TextUnformatted("MyGUI Skins");
+			for (std::size_t i = 0; i < std::size(skinNames); ++i)
+			{
+				const bool selected = !widget.solidWhiteBox && widget.texture.empty() && widget.skin == skinNames[i];
+				const std::string label = std::string(skinLabels[i]) + "##" + skinNames[i];
+				if (ImGui::Selectable(label.c_str(), selected))
+				{
+					widget.texture.clear();
+					widget.skin = skinNames[i];
+					widget.solidWhiteBox = false;
+					changed = true;
+				}
+				if (selected)
+					ImGui::SetItemDefaultFocus();
+			}
+
+			ImGui::Separator();
+			ImGui::TextUnformatted("Textures");
+			const std::vector<std::filesystem::path> textures = EnumerateTextures();
+			for (const std::filesystem::path& texture : textures)
+			{
+				const std::string portable = MakePortableTexturePath(texture);
+				const bool selected = widget.texture == portable;
+				if (ImGui::Selectable(portable.c_str(), selected))
+				{
+					widget.texture = portable;
+					widget.skin = "ImageBox";
+					widget.solidWhiteBox = false;
+					changed = true;
+				}
+				if (selected)
+					ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+		return changed;
+	}
+
 	bool DrawValueBindingControls(GameGUIWidgetDef& widget, Scene* scene)
 	{
 		bool changed = false;

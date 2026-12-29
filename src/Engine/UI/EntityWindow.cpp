@@ -1100,8 +1100,8 @@ void EntityWindow::DrawComponentControls(Component& component) const
 		}
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("Enter and exit events only fire for overlapping entities with this component. Any component accepts all actors.");
-		bool debugDraw = Root::Current().Debugger().ShowTriggerSpheres();
-		if (ImGui::Checkbox("Debug Draw", &debugDraw)) Root::Current().Debugger().SetShowTriggerSpheres(debugDraw);
+		bool debugDraw = trigger->DebugDrawEnabled();
+		if (ImGui::Checkbox("Debug Draw", &debugDraw)) trigger->SetDebugDrawEnabled(debugDraw);
 	}
 	else if (Hitbox* hitbox = dynamic_cast<Hitbox*>(&component))
 	{

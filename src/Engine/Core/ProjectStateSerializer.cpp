@@ -521,6 +521,7 @@ namespace ProjectStateSerializer {
 						contents += ";" + ProjectStateFormat::EscapeField(mode);
 					contents += ";triggeractorcomponent;"
 						+ ProjectStateFormat::EscapeField(trigger->ActorComponentFilter());
+					contents += ";debugdraw;" + std::to_string(trigger->DebugDrawEnabled() ? 1 : 0);
 					contents += "\n";
 				}
 				else if (const char* componentName = component->Name(); componentName && componentName[0] != '\0')
@@ -1352,6 +1353,8 @@ namespace ProjectStateSerializer {
 					if (fields[marker] == "triggeractorcomponent")
 						component.triggerActorComponentFilter =
 							ProjectStateFormat::UnescapeField(fields[marker + 1]);
+					else if (fields[marker] == "debugdraw")
+						component.triggerDebugDraw = fields[marker + 1] == "1" || fields[marker + 1] == "true";
 				}
 						}
 						else if (component.componentClassName == "Sounds")
@@ -1573,6 +1576,13 @@ namespace ProjectStateSerializer {
 				object.position = glm::vec3(std::stof(fields[2]), std::stof(fields[3]), std::stof(fields[4]));
 				object.rotation = glm::vec3(std::stof(fields[5]), std::stof(fields[6]), std::stof(fields[7]));
 				object.scale = glm::vec3(std::stof(fields[8]), std::stof(fields[9]), std::stof(fields[10]));
+				for (std::size_t marker = 0; marker + 1 < fields.size(); ++marker)
+					if (fields[marker] == "parent")
+					{
+						try { object.parentEntityId = static_cast<unsigned int>(std::stoul(fields[marker + 1])); }
+						catch (...) { object.parentEntityId = 0; }
+						break;
+					}
 				if (fields.size() >= 12)
 				{
 					try

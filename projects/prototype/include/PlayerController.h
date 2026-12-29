@@ -82,6 +82,7 @@ private:
 	bool m_hasCameraDirectionOverride = false;
 
 	// Player-specific tuning.
+	float m_modelForwardYawOffset = 0.0f;
 	float m_turnSpeed = 8.0f;
 	float m_jumpSpeed = 840.0f;
 	float m_maxSlopeAngle = 45.0f;

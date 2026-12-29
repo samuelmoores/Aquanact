@@ -263,6 +263,8 @@ namespace ProjectStateFormat {
 				contents += ";rigidbodypreset;" + std::to_string(static_cast<int>(object->GetRigidBodyPreset()));
 				contents += ";rollingpreset;" + std::to_string(static_cast<int>(object->GetRollingPreset()));
 				contents += ";basecollider;" + std::to_string(object->UseBaseMeshCollider() ? 1 : 0);
+				if (object->Parent() && !object->IsSubmeshComponentOwner())
+					contents += ";parent;" + std::to_string(object->Parent()->Id());
 				contents += ";capsuleradius;" + std::to_string(object->CapsuleRadiusOverride());
 				contents += ";sphereradius;" + std::to_string(object->SphereRadiusOverride());
 				const ColliderDimensions& dimensions = object->DefaultColliderDimensions();

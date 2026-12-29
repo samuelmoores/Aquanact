@@ -144,8 +144,6 @@ public:
 	void SetShowAnimationDiagnosticsWindow(bool show);
 	bool ShowCameraCollisionDebug() const;
 	void SetShowCameraCollisionDebug(bool show);
-	bool ShowTriggerSpheres() const;
-	void SetShowTriggerSpheres(bool show);
 	bool ShowPointLightDebugSpheres() const;
 	void SetShowPointLightDebugSpheres(bool show);
 	void DrawCameraCollisionDebug(const Camera& camera);
@@ -226,7 +224,6 @@ private:
 	bool m_showEntityStateDiagnosticsWindow = false;
 	bool m_showAnimationDiagnosticsWindow = false;
 	bool m_showCameraCollisionDebug = false;
-	bool m_showTriggerSpheres = false;
 	bool m_showPointLightDebugSpheres = false;
 	bool m_showPhysicsDiagnosticsWindow = false;
 	bool m_showMaterialsDiagnosticsWindow = false;
