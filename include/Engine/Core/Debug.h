@@ -82,6 +82,9 @@ public:
 		bool drawPath = true, bool drawMarkers = true);
 	// Game-mode overlay: shows only the runtime input and gameplay diagnostics.
 	void drawGameModeInput(const Input& input);
+	// Draws the persistent runtime text log in the current ImGui frame. This is
+	// separate from editor-only debug geometry so it can remain visible during Play.
+	void DrawRuntimeLogWindow();
 	// Cached controller/object state that powers the gameplay diagnostic panel.
 	void SetGameplayDiagnostics(const std::string& objectName, const glm::vec3& moveInput, float moveSpeed, float dt, const glm::vec3& delta, const glm::vec3& position, float groundSurfaceAngle, bool grounded);
 	// Cached third-person camera resolver state shown by the opt-in gameplay panel.
@@ -178,6 +181,15 @@ public:
 	void SetLevelColliderFaceEditMode(bool enabled) { m_levelColliderFaceEditMode = enabled; }
 
 private:
+	enum class LogCategory { CharacterEditor, Gameplay, Physics, GUI, Other };
+	struct LogEntry
+	{
+		std::string text;
+		LogCategory category = LogCategory::Other;
+	};
+	LogCategory ClassifyLogMessage(const std::string& message) const;
+	bool IsLogCategoryEnabled(LogCategory category) const;
+
 	void DrawRenderStatsWindow();
 	void DrawEntityColliderVolumes(const Camera& camera, bool drawRoundedVolumes = true, const EngineGUI* editor = nullptr);
 	// Rebuilds the axis/grid helpers when the grid configuration changes.
@@ -293,7 +305,12 @@ private:
 	bool m_animationLastResolvedTargetFound = false;
 	std::string m_animationStateListText;
 	unsigned int m_entityStateDiagnosticsSelectedEntityId = 0;
-	std::vector<std::string> m_logMessages;
+	std::vector<LogEntry> m_logMessages;
+	bool m_showCharacterEditorLogs = true;
+	bool m_showGameplayLogs = false;
+	bool m_showPhysicsLogs = false;
+	bool m_showGUILogs = false;
+	bool m_showOtherLogs = false;
 	std::vector<std::string> m_logOnceKeys;
 	std::ofstream m_runtimeLog;
 	std::ofstream m_rigidBodyMotionLog;

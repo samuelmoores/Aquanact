@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <cmath>
 #include <imgui.h>
+#include <iterator>
 #include <limits>
+#include <unordered_map>
 #include <unordered_set>
 
 void GameGUICreator::AddButtonWidget()
@@ -489,6 +491,137 @@ void GameGUICreator::DeleteSelectedWidget()
 	RefreshActiveEditingPanel();
 
 	SyncRuntimePreview();
+}
+
+bool GameGUICreator::MoveSelectedWidgetTo(const std::string& targetAssetName)
+{
+	if (m_selectedWidgetIndex < 0 || m_selectedWidgetIndex >= static_cast<int>(CurrentGameGUI().widgets.size()))
+		return false;
+
+	const std::size_t sourceIndex = GUIIndex(m_selectedGUI);
+	std::size_t targetIndex = m_assets.size();
+	for (std::size_t i = 0; i < m_assets.size(); ++i)
+		if (m_assets[i].name == targetAssetName)
+		{
+			targetIndex = i;
+			break;
+		}
+	if (targetIndex >= m_assets.size() || targetIndex == sourceIndex)
+		return false;
+
+	GameGUIAsset& source = m_assets[sourceIndex];
+	GameGUIAsset& target = m_assets[targetIndex];
+	const GameGUIWidgetDef selected = source.widgets[static_cast<std::size_t>(m_selectedWidgetIndex)];
+	const std::string selectedName = selected.name;
+
+	// Move the selected widget and its descendants as one hierarchy so parent
+	// references remain valid in the destination GameGUI.
+	std::unordered_set<std::string> movingNames{ selectedName };
+	bool foundChild = true;
+	while (foundChild)
+	{
+		foundChild = false;
+		for (const GameGUIWidgetDef& candidate : source.widgets)
+			if (!candidate.parentName.empty() && movingNames.contains(candidate.parentName)
+				&& movingNames.insert(candidate.name).second)
+				foundChild = true;
+	}
+	std::vector<GameGUIWidgetDef> moving;
+	for (const GameGUIWidgetDef& candidate : source.widgets)
+		if (movingNames.contains(candidate.name))
+			moving.push_back(candidate);
+
+	// Detach the moved root from its old parent and preserve its approximate
+	// absolute layout position using the same coordinate rule as widget deletion.
+	auto movedRoot = std::find_if(moving.begin(), moving.end(), [&selectedName](const GameGUIWidgetDef& widget)
+	{
+		return widget.name == selectedName;
+	});
+	if (movedRoot != moving.end() && !movedRoot->parentName.empty() && !movedRoot->worldAnchored)
+	{
+		int absoluteX = movedRoot->x;
+		int absoluteY = movedRoot->y;
+		const GameGUIWidgetDef* current = &*movedRoot;
+		std::unordered_set<std::string> visited;
+		while (current && !current->parentName.empty() && visited.insert(current->name).second)
+		{
+			const GameGUIWidgetDef* parent = GameGUIAssetUtils::FindWidget(source, current->parentName);
+			if (!parent || parent->worldAnchored)
+				break;
+			absoluteX += parent->x + (parent->width - current->width) / 2;
+			absoluteY += parent->y + (parent->height - current->height) / 2;
+			current = parent;
+		}
+		if (current && current->parentName.empty())
+		{
+			movedRoot->x = absoluteX;
+			movedRoot->y = absoluteY;
+		}
+	}
+	if (movedRoot != moving.end())
+		movedRoot->parentName.clear();
+
+	source.widgets.erase(std::remove_if(source.widgets.begin(), source.widgets.end(), [&movingNames](const GameGUIWidgetDef& widget)
+	{
+		return movingNames.contains(widget.name);
+	}), source.widgets.end());
+	for (GameGUIWidgetDef& remaining : source.widgets)
+	{
+		if (movingNames.contains(remaining.parentName))
+			remaining.parentName.clear();
+		if (movingNames.contains(remaining.targetPanel))
+			remaining.targetPanel.clear();
+	}
+	if (m_newWidgetParentWidget.size() && movingNames.contains(m_newWidgetParentWidget))
+		m_newWidgetParentWidget.clear();
+	if (movingNames.contains(m_newWidgetTargetPanel))
+		m_newWidgetTargetPanel.clear();
+
+	// Make destination names unique, then remap links within the moved subtree.
+	std::unordered_set<std::string> reservedNames;
+	for (const GameGUIWidgetDef& widget : target.widgets)
+		reservedNames.insert(widget.name);
+	std::unordered_map<std::string, std::string> renamed;
+	for (GameGUIWidgetDef& widget : moving)
+	{
+		const std::string originalName = widget.name;
+		std::string uniqueName = originalName;
+		for (int suffix = 2; reservedNames.contains(uniqueName); ++suffix)
+			uniqueName = originalName + "_" + std::to_string(suffix);
+		reservedNames.insert(uniqueName);
+		renamed.emplace(originalName, uniqueName);
+		widget.name = std::move(uniqueName);
+	}
+	for (GameGUIWidgetDef& widget : moving)
+	{
+		if (const auto parent = renamed.find(widget.parentName); parent != renamed.end())
+			widget.parentName = parent->second;
+		else
+			widget.parentName.clear();
+		if (const auto panel = renamed.find(widget.targetPanel); panel != renamed.end())
+			widget.targetPanel = panel->second;
+		else if (!widget.targetPanel.empty() && !GameGUIAssetUtils::FindWidget(target, widget.targetPanel))
+			widget.targetPanel.clear();
+	}
+
+	const std::string movedRootName = renamed[selectedName];
+	const std::size_t movedRootIndex = target.widgets.size();
+	target.widgets.insert(target.widgets.end(), std::make_move_iterator(moving.begin()), std::make_move_iterator(moving.end()));
+
+	m_selectedWidgetIndex = source.widgets.empty() ? -1 : std::min(m_selectedWidgetIndex, static_cast<int>(source.widgets.size()) - 1);
+	RefreshActiveEditingPanel();
+	SaveSelectedRoleGUI();
+
+	m_selectedGUI = static_cast<GUIRole>(targetIndex);
+	m_selectedWidgetIndex = static_cast<int>(movedRootIndex);
+	LoadNavigationSettingsFromAsset();
+	m_activeEditingPanel.clear();
+	RefreshActiveEditingPanel();
+	SyncRuntimePreview();
+	SaveSelectedRoleGUI();
+	Root::Current().Debugger().LogMessage("Moved GameGUI widget hierarchy '" + selectedName + "' to " + target.name
+		+ " as '" + movedRootName + "'");
+	return true;
 }
 
 void GameGUICreator::RenameWidget(GameGUIAsset& asset, GameGUIWidgetDef& widget, const std::string& newName)

@@ -345,28 +345,37 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 			if (ImGui::Combo("Entity", &entityIndex, entityLabels.data(), static_cast<int>(entityLabels.size())))
 				binding.entity = entityIndex == 0 ? std::string{} : entities[static_cast<std::size_t>(entityIndex)];
 			ImGui::Indent();
-			if (ImGui::Button("Add Component"))
-				binding.components.emplace_back();
+			std::vector<std::string> availableComponents;
+			if (scene) for (const auto& entity : scene->Objects()) if (entity && (binding.entity.empty() || entity->Name() == binding.entity))
+				for (const Component* component : entity->Components()) if (component && std::find(availableComponents.begin(), availableComponents.end(), component->Name()) == availableComponents.end()) availableComponents.emplace_back(component->Name());
 			for (std::size_t ci = 0; ci < binding.components.size(); ++ci)
 			{
 				auto& requirement = binding.components[ci];
 				ImGui::PushID(static_cast<int>(ci));
-				std::vector<std::string> componentNames;
-				if (scene) for (const auto& entity : scene->Objects()) if (entity && (binding.entity.empty() || entity->Name() == binding.entity))
-					for (const Component* component : entity->Components()) if (component && std::find(componentNames.begin(), componentNames.end(), component->Name()) == componentNames.end()) componentNames.emplace_back(component->Name());
-				if (componentNames.empty()) componentNames.push_back("TriggerSphere");
 				if (ImGui::BeginCombo("Component", requirement.name.empty() ? "Select component" : requirement.name.c_str()))
 				{
-					for (const std::string& name : componentNames)
-					{
-						if (ImGui::Selectable(name.c_str(), requirement.name == name) && requirement.name != name)
+					for (const std::string& name : availableComponents)
+						if (ImGui::Selectable(name.c_str(), requirement.name == name))
 							requirement.name = name;
-					}
 					ImGui::EndCombo();
 				}
 				ImGui::Indent();
-				if (ImGui::Button("Add Value"))
-					requirement.values.emplace_back();
+				const bool triggerValueChoices = visibility && requirement.name == "TriggerSphere";
+				std::vector<std::string> availableValues;
+				if (triggerValueChoices)
+					availableValues = { "Modes", "Triggered" };
+				else if (scene)
+				{
+					for (const auto& entity : scene->Objects())
+					{
+						if (!entity || (!binding.entity.empty() && entity->Name() != binding.entity)) continue;
+						const Component* component = entity->GetComponentByName(requirement.name);
+						if (!component) continue;
+						for (const BindableMember& member : component->GetBindableMembers())
+							if ((!visibility || member.typeName == "bool") && std::find(availableValues.begin(), availableValues.end(), member.name) == availableValues.end()) availableValues.push_back(member.name);
+					}
+				}
+				if (!visibility && requirement.name == "TriggerSphere") availableValues.push_back("Modes");
 				for (std::size_t vi = 0; vi < requirement.values.size(); ++vi)
 				{
 					auto& value = requirement.values[vi];
@@ -469,8 +478,38 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 					ImGui::Checkbox("Use as output", &value.output);
 					ImGui::PopID();
 				}
+				if (ImGui::BeginCombo("Value", "Select value"))
+				{
+					for (const std::string& name : availableValues)
+					{
+						const bool alreadySelected = std::any_of(requirement.values.begin(), requirement.values.end(), [&name](const auto& item) { return item.name == name; });
+						if (!alreadySelected && ImGui::Selectable(name.c_str()))
+						{
+							GameGUIWidgetDef::Binding::Value selected;
+							selected.name = name;
+							if (visibility && name != "Modes") selected.output = false;
+							if (name == "Modes") selected.operation = "Contains";
+							requirement.values.push_back(std::move(selected));
+						}
+					}
+					ImGui::EndCombo();
+				}
 				ImGui::Unindent();
 				ImGui::PopID();
+			}
+			if (ImGui::BeginCombo("Component", "Select component"))
+			{
+				for (const std::string& name : availableComponents)
+				{
+					const bool alreadySelected = std::any_of(binding.components.begin(), binding.components.end(), [&name](const auto& item) { return item.name == name; });
+					if (!alreadySelected && ImGui::Selectable(name.c_str()))
+					{
+						GameGUIWidgetDef::Binding::Component selected;
+						selected.name = name;
+						binding.components.push_back(std::move(selected));
+					}
+				}
+				ImGui::EndCombo();
 			}
 			ImGui::Unindent();
 			ImGui::PopID();
@@ -490,7 +529,27 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 	{
 		if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
 			creator.SyncRuntimePreview();
-		ImGui::SameLine();
+	}
+	bool widgetMoved = false;
+	ImGui::SetNextItemWidth(180.0f);
+	if (ImGui::BeginCombo("Move to", "Select GameGUI"))
+	{
+		for (std::size_t i = 0; i < creator.m_assets.size(); ++i)
+		{
+			if (i == creator.GUIIndex(creator.m_selectedGUI))
+				continue;
+			if (ImGui::Selectable(creator.GUIName(static_cast<GameGUICreator::GUIRole>(i))))
+			{
+				widgetMoved = creator.MoveSelectedWidgetTo(creator.m_assets[i].name);
+				break;
+			}
+		}
+		ImGui::EndCombo();
+	}
+	if (widgetMoved)
+	{
+		ImGui::End();
+		return;
 	}
 	if (ImGui::Button("Delete Widget"))
 	{
@@ -585,7 +644,17 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 			ImGui::MenuItem(widgetWindowMenuLabel.c_str(), nullptr, &creator.m_showWidgetListWindow);
 			ImGui::MenuItem("Widget Details", nullptr, &creator.m_showWidgetDetailsWindow);
 			ImGui::MenuItem("Navigation Mode", nullptr, &creator.m_showNavigationModeWindow);
-			ImGui::MenuItem("Camera View", nullptr, &creator.m_showCameraViewWindow);
+			if (ImGui::MenuItem("Camera View", nullptr, creator.m_showCameraViewWindow))
+			{
+				creator.m_showCameraViewWindow = !creator.m_showCameraViewWindow;
+				if (creator.m_showCameraViewWindow)
+				{
+					creator.m_selectedCameraPoseKey = "path-point:0";
+					creator.m_sceneCameraPathMode = false;
+					creator.m_cameraPreviewLookAtPlayer = true;
+					creator.m_cameraPreviewOrientationKey.clear();
+				}
+			}
 			ImGui::EndMenu();
 		}
 		if (ImGui::BeginMenu("Diagnostics"))
@@ -870,6 +939,8 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 			const std::string orientationKey = creator.m_selectedCameraPoseKey
 				+ (creator.m_sceneCameraPathMode ? "|path" : "|pose")
 				+ (creator.m_cameraPreviewLookAtPlayer ? "|look-at" : "|free");
+			const std::string poseKeyPrefix = creator.m_selectedCameraPoseKey + "|";
+			const bool selectedPoseChanged = creator.m_cameraPreviewOrientationKey.rfind(poseKeyPrefix, 0) != 0;
 			if (creator.m_cameraPreviewOrientationKey != orientationKey)
 			{
 				const bool enteringFreeOrientation = creator.m_cameraPreviewOrientationKey.empty()
@@ -878,6 +949,8 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 				creator.m_cameraPreviewOrientationKey = orientationKey;
 				if (creator.m_cameraPreviewLookAtPlayer)
 					creator.m_cameraPreviewFacing = cameraFacing;
+				else if (selectedPoseChanged)
+					creator.m_cameraPreviewFacing = selectedFacing;
 				else if (enteringFreeOrientation)
 					creator.m_cameraPreviewFacing = previewCamera.GetFacing();
 			}

@@ -68,6 +68,7 @@ private:
 	void CenterWidget(GameGUIWidgetDef& widget);
 	void ApplyPanelButtonLayout(GameGUIWidgetDef& panel);
 	void DeleteSelectedWidget();
+	bool MoveSelectedWidgetTo(const std::string& targetAssetName);
 	void RenameWidget(GameGUIAsset& asset, GameGUIWidgetDef& widget, const std::string& newName);
 	void DrawWidgetParentPanelField(GameGUIAsset& asset, GameGUIWidgetDef& widget);
 	bool IsWidgetNameAvailable(const GameGUIAsset& asset, const std::string& name, const GameGUIWidgetDef* ignoredWidget = nullptr) const;
@@ -138,7 +139,7 @@ private:
 	bool m_cameraPreviewSensitivityInitialized = false;
 	glm::vec3 m_cameraPreviewFacing{ 0.0f, 0.0f, -1.0f };
 	std::string m_cameraPreviewOrientationKey;
-	std::string m_selectedCameraPoseKey = "scene-position";
+	std::string m_selectedCameraPoseKey = "path-point:0";
 	bool m_sceneCameraPathMode = false;
 	GameGUIActionType m_newWidgetAction = GameGUIActionType::None;
 	std::string m_newWidgetLaunchLevel;

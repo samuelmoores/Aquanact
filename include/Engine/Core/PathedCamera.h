@@ -19,6 +19,7 @@ public:
 	glm::mat4 GetViewMatrix() const override;
 	glm::vec3 GetPosition() const override;
 	glm::vec3 GetFacing() const override;
+	const glm::vec3& GetUp() const { return m_up; }
 
 	// Pose and path authoring: directly set the camera pose or replace its path.
 	void SetPose(const glm::vec3& position, const glm::vec3& facing);

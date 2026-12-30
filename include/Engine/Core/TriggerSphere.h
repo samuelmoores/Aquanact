@@ -29,6 +29,10 @@ public:
 	void SetDebugDrawEnabled(bool enabled) { m_debugDrawEnabled = enabled; }
 	bool DebugDrawEnabled() const { return m_debugDrawEnabled; }
 	bool HasMode(const std::string& mode) const;
+	// Tests the trigger's latest overlap snapshot against an entity or any of
+	// its transform descendants. This lets gameplay code share the trigger's
+	// authoritative overlap result instead of issuing a second sphere query.
+	bool IsOverlapping(const Entity& actor) const;
 	const std::vector<std::string>& Modes() const { return m_modes; }
 	void AddMode(std::string mode);
 	void RemoveMode(const std::string& mode);

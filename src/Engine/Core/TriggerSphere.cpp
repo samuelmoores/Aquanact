@@ -137,6 +137,15 @@ bool TriggerSphere::HasMode(const std::string& mode) const
 	return std::find(m_modes.begin(), m_modes.end(), mode) != m_modes.end();
 }
 
+bool TriggerSphere::IsOverlapping(const Entity& actor) const
+{
+	const Entity* actorRoot = actor.TransformRoot();
+	return std::any_of(m_overlapping.begin(), m_overlapping.end(), [actorRoot](const Entity* overlapping)
+	{
+		return overlapping && overlapping->TransformRoot() == actorRoot;
+	});
+}
+
 void TriggerSphere::AddMode(std::string mode)
 {
 	const auto first = mode.find_first_not_of(" \t\r\n");

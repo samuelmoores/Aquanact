@@ -16,6 +16,7 @@
 
 class Window;
 class Entity;
+class Scene;
 class SceneManager;
 class FrontEndManager;
 class FileManager;
@@ -104,6 +105,7 @@ private:
 	float m_cameraPlayerProgress = 0.0f;
 	bool m_hasCameraTargetPosition = false;
 	bool m_engineCameraPathInitialized = false;
+	const Scene* m_gameGUICreatorCameraScene = nullptr;
 	bool m_cameraOverrideActive = false;
 	bool m_cameraToggleAtIsland = false;
 	std::size_t m_cameraIslandPoint = static_cast<std::size_t>(-1);

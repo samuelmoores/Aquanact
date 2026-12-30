@@ -1,5 +1,9 @@
 {
   "name": "PlayerUI",
+  "testLevel": "Level1",
+  "designWidth": 1280,
+  "designHeight": 720,
+  "creatorWindowLayouts": "WidgetList,12,34,295,207;WidgetDetails,862,34,367,351;CameraView,38,395,272,119;",
   "navigationMode": "TextHighlight",
   "boxSkin": "WindowFrameSkin",
   "pointerSkin": "ButtonRightSkin",

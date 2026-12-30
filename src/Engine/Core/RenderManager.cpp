@@ -331,6 +331,9 @@ void RenderManager::ApplyProjectState(const ProjectStateData::RenderStateData& r
 
 void RenderManager::ApplyCameraMode(const EngineState& engineState)
 {
+	const bool gameGUICreatorPreview = engineState.IsEditorMode()
+		&& Root::Current().FrontEnd().FrontEndModeValue() == FrontEndMode::GameGUICreator
+		&& !m_cutscenePreviewCamera;
 	if (engineState.IsGameMode() ||
 		(engineState.IsEditorMode() && (Root::Current().FrontEnd().FrontEndModeValue() == FrontEndMode::GameGUICreator || m_cutscenePreviewCamera)))
 	{
@@ -341,10 +344,43 @@ void RenderManager::ApplyCameraMode(const EngineState& engineState)
 		PathedCamera& gameCamera = GetPathedCamera();
 		if (!CameraPathsEqual(authoredPath, gameCamera.Path()))
 			gameCamera.SetPath(authoredPath);
+		if (gameGUICreatorPreview)
+		{
+			const Scene* activeScene = Root::Current().Scenes().ActiveLevel();
+			if (activeScene != m_gameGUICreatorCameraScene)
+			{
+				if (activeScene)
+				{
+					const CameraPathData& previewPath = gameCamera.Path();
+					if (!previewPath.points.empty())
+					{
+						const CameraPathPoint& firstPoint = previewPath.points.front();
+						glm::vec3 facing = firstPoint.facing;
+						for (const auto& entity : activeScene->Objects())
+						{
+							if (!entity || !entity->GetCapability<IPlayerControlled>())
+								continue;
+							const glm::vec3 towardPlayer = entity->WorldCenterPosition() - firstPoint.position;
+							if (glm::dot(towardPlayer, towardPlayer) > 1e-8f)
+								facing = glm::normalize(towardPlayer);
+							break;
+						}
+						gameCamera.SetPose(firstPoint.position, facing);
+					}
+					else
+				{
+						const PathedCamera& sceneCamera = activeScene->CameraSystem();
+						gameCamera.SetPose(sceneCamera.GetPosition(), sceneCamera.GetFacing());
+					}
+				}
+				m_gameGUICreatorCameraScene = activeScene;
+			}
+		}
 		m_cameraManager.SetGameMode(gameCamera);
 	}
 	else
 	{
+		m_gameGUICreatorCameraScene = nullptr;
 		m_cameraManager.SetEditorMode(*m_engineCamera);
 		if (const Scene* scene = Root::Current().Scenes().ActiveLevel())
 		{
@@ -852,6 +888,9 @@ void RenderManager::DrawRuntimeFrame(FrontEndManager& frontEndManager, Debug& de
 {
 	frontEndManager.BeginFrame();
 	const auto debugStart = std::chrono::high_resolution_clock::now();
+	// Keep the text log available while Play replaces the editor interface. The
+	// optional editor geometry remains governed by GameModeDebugFlag below.
+	debug.DrawRuntimeLogWindow();
 	if (Root::Current().GameModeDebugFlag())
 	{
 		debug.DrawPhysicsBoundingVolumes(ActiveCamera());

@@ -817,25 +817,39 @@ void Debug::draw(const Camera& camera, const EngineGUI& gui)
 
 	DrawEntityColliderVolumes(camera, !suppressDebugSpheres, &gui);
 
-	if (m_showLogWindow)
-	{
-		ImGui::Begin("Debug Log", &m_showLogWindow, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus);
-		if (ImGui::Button("Clear Logs"))
-		{
-			ClearLogs();
-		}
-		ImGui::Separator();
-		for (const std::string& message : m_logMessages)
-		{
-			ImGui::TextUnformatted(message.c_str());
-		}
-		ImGui::End();
-	}
+	DrawRuntimeLogWindow();
 
 	if (m_showStatsWindow)
 	{
 		DrawRenderStatsWindow();
 	}
+}
+
+void Debug::DrawRuntimeLogWindow()
+{
+	if (!m_showLogWindow)
+		return;
+
+	ImGui::Begin("Debug Log", &m_showLogWindow, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus);
+	if (ImGui::Button("Clear Logs"))
+		ClearLogs();
+	ImGui::SameLine();
+	ImGui::TextDisabled("Show:");
+	ImGui::SameLine();
+	ImGui::Checkbox("CharacterEditor", &m_showCharacterEditorLogs);
+	ImGui::SameLine();
+	ImGui::Checkbox("Gameplay", &m_showGameplayLogs);
+	ImGui::SameLine();
+	ImGui::Checkbox("Physics", &m_showPhysicsLogs);
+	ImGui::SameLine();
+	ImGui::Checkbox("GUI", &m_showGUILogs);
+	ImGui::SameLine();
+	ImGui::Checkbox("Other", &m_showOtherLogs);
+	ImGui::Separator();
+	for (const LogEntry& message : m_logMessages)
+		if (IsLogCategoryEnabled(message.category))
+			ImGui::TextUnformatted(message.text.c_str());
+	ImGui::End();
 }
 
 void Debug::DrawRenderStatsWindow()
@@ -1021,7 +1035,8 @@ void Debug::drawGameModeInput(const Input& input)
 	const std::size_t startIndex = logCount > 5 ? logCount - 5 : 0;
 	for (std::size_t i = startIndex; i < logCount; ++i)
 	{
-		ImGui::BulletText("%s", m_logMessages[i].c_str());
+		if (IsLogCategoryEnabled(m_logMessages[i].category))
+			ImGui::BulletText("%s", m_logMessages[i].text.c_str());
 	}
 		ImGui::End();
 		m_showGameInputWindow = open;
@@ -2104,17 +2119,59 @@ std::string Debug::SeverityPrefix(Severity severity) const
 void Debug::LogMessage(Severity severity, const std::string& message)
 {
 	const std::string formatted = SeverityPrefix(severity) + message;
-	// Keep the log buffer bounded so the UI remains responsive even if a subsystem is noisy.
-	m_logMessages.push_back(formatted);
-	if (m_logMessages.size() > 180)
+	const LogCategory category = ClassifyLogMessage(message);
+	m_logMessages.push_back({ formatted, category });
+	// Keep up to 180 entries per category so one noisy subsystem cannot evict
+	// CharacterEditor diagnostics before the user has a chance to inspect them.
+	const auto categoryCount = std::count_if(m_logMessages.begin(), m_logMessages.end(), [category](const LogEntry& entry)
 	{
-		m_logMessages.erase(m_logMessages.begin());
+		return entry.category == category;
+	});
+	if (categoryCount > 180)
+	{
+		const auto oldest = std::find_if(m_logMessages.begin(), m_logMessages.end(), [category](const LogEntry& entry)
+		{
+			return entry.category == category;
+		});
+		if (oldest != m_logMessages.end())
+			m_logMessages.erase(oldest);
 	}
-	if (m_runtimeLog.is_open())
+	if (m_runtimeLog.is_open() && IsLogCategoryEnabled(category))
 	{
 		m_runtimeLog << formatted << '\n';
 		m_runtimeLog.flush();
 	}
+}
+
+Debug::LogCategory Debug::ClassifyLogMessage(const std::string& message) const
+{
+	if (message.find("CharacterEditor:") != std::string::npos)
+		return LogCategory::CharacterEditor;
+	if (message.find("GameplayManager") != std::string::npos || message.find("PlayerController") != std::string::npos
+		|| message.find("gameplay") != std::string::npos)
+		return LogCategory::Gameplay;
+	if (message.find("GameGUI") != std::string::npos || message.find("GUI") != std::string::npos
+		|| message.find("Widget") != std::string::npos || message.find("widget") != std::string::npos)
+		return LogCategory::GUI;
+	if (message.find("Physics") != std::string::npos || message.find("physics") != std::string::npos
+		|| message.find("Collision") != std::string::npos || message.find("collision") != std::string::npos
+		|| message.find("Collider") != std::string::npos || message.find("collider") != std::string::npos
+		|| message.find("RigidBody") != std::string::npos)
+		return LogCategory::Physics;
+	return LogCategory::Other;
+}
+
+bool Debug::IsLogCategoryEnabled(LogCategory category) const
+{
+	switch (category)
+	{
+	case LogCategory::CharacterEditor: return m_showCharacterEditorLogs;
+	case LogCategory::Gameplay: return m_showGameplayLogs;
+	case LogCategory::Physics: return m_showPhysicsLogs;
+	case LogCategory::GUI: return m_showGUILogs;
+	case LogCategory::Other: return m_showOtherLogs;
+	}
+	return false;
 }
 
 void Debug::LogTagged(const std::string& tag, const std::string& message)
