@@ -39,7 +39,8 @@ namespace
 		{
 			const glm::vec3 delta = left.points[i].position - right.points[i].position;
 			if (glm::dot(delta, delta) > 1e-8f) return false;
-			if (left.points[i].lookAtPlayer != right.points[i].lookAtPlayer ||
+			if (left.points[i].name != right.points[i].name ||
+				left.points[i].lookAtPlayer != right.points[i].lookAtPlayer ||
 				left.points[i].island != right.points[i].island ||
 				std::abs(left.points[i].triggerRadius - right.points[i].triggerRadius) > 1e-5f)
 				return false;

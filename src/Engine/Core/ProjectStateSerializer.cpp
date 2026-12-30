@@ -810,7 +810,8 @@ namespace ProjectStateSerializer {
 						camera.followSharpness = std::stof(fields[8]);
 						camera.samplesPerSegment = std::stoi(fields[9]);
 						const std::size_t count = std::min<std::size_t>(std::stoul(fields[10]), 1000);
-						const std::size_t stride = fields.size() >= 11 + count * 14 ? 14 : 12;
+						const std::size_t stride = fields.size() >= 11 + count * 15 ? 15
+							: (fields.size() >= 11 + count * 14 ? 14 : 12);
 						if (fields.size() >= 11 + count * stride)
 						{
 							for (std::size_t i = 0; i < count; ++i)
@@ -829,6 +830,8 @@ namespace ProjectStateSerializer {
 									const int interpolation = std::stoi(fields[offset + 13]);
 									point.interpolation = interpolation == 1 ? CameraPathInterpolation::Linear : interpolation == 2 ? CameraPathInterpolation::Hold : CameraPathInterpolation::Smooth;
 								}
+								point.name = stride >= 15 ? UnescapeField(fields[offset + 14]) : "Point " + std::to_string(i + 1);
+								if (point.name.empty()) point.name = "Point " + std::to_string(i + 1);
 								if (std::isfinite(point.position.x) && std::isfinite(point.position.y) && std::isfinite(point.position.z))
 									camera.path.points.push_back(point);
 							}
@@ -838,13 +841,15 @@ namespace ProjectStateSerializer {
 					else if (fields.size() >= 2 && fields[0] == "camerapath")
 					{
 						const std::size_t count = std::min<std::size_t>(std::stoul(fields[1]), 1000);
-						const std::size_t stride = fields.size() >= 2 + count * 12
+						const std::size_t stride = fields.size() >= 2 + count * 13
+							? 13
+							: (fields.size() >= 2 + count * 12
 							? 12
 							: (fields.size() >= 2 + count * 8
 								? 8
 							: (fields.size() >= 2 + count * 5
 								? 5
-								: (fields.size() >= 2 + count * 4 ? 4 : 3)));
+								: (fields.size() >= 2 + count * 4 ? 4 : 3))));
 						if (fields.size() >= 2 + count * stride)
 						{
 							renderState.cameraPath.points.clear();
@@ -878,7 +883,7 @@ namespace ProjectStateSerializer {
 									if (!std::isfinite(point.triggerPosition.x) || !std::isfinite(point.triggerPosition.y) || !std::isfinite(point.triggerPosition.z))
 										point.triggerPosition = point.position;
 								}
-								else if (stride == 12)
+								else if (stride == 12 || stride == 13)
 								{
 									point.island = fields[offset + 3] == "1" || fields[offset + 3] == "true" || fields[offset + 3] == "True";
 									point.triggerRadius = std::stof(fields[offset + 4]);
@@ -890,6 +895,8 @@ namespace ProjectStateSerializer {
 								{
 									point.triggerPosition = point.position;
 								}
+								point.name = stride >= 13 ? UnescapeField(fields[offset + 12]) : "Point " + std::to_string(i + 1);
+								if (point.name.empty()) point.name = "Point " + std::to_string(i + 1);
 								if (std::isfinite(point.position.x) && std::isfinite(point.position.y) && std::isfinite(point.position.z))
 									renderState.cameraPath.points.push_back(point);
 							}
@@ -1899,6 +1906,7 @@ namespace ProjectStateSerializer {
 			contents += ";" + std::to_string(point.triggerPosition.x) + ";" + std::to_string(point.triggerPosition.y) + ";" + std::to_string(point.triggerPosition.z);
 			contents += ";" + std::to_string(point.lookAtPlayer ? 1 : 0);
 			contents += ";" + std::to_string(point.facing.x) + ";" + std::to_string(point.facing.y) + ";" + std::to_string(point.facing.z);
+			contents += ";" + ProjectStateFormat::EscapeField(point.name);
 		}
 		contents += "\n";
 		contents += "camerapathsettings;" + std::to_string(renderManager.GetPathedCamera().FollowSharpness()) + ";16;" + (frontEndManager.EditorGUI().ShowCameraPath() ? "1" : "0") + "\n";
@@ -1931,6 +1939,7 @@ namespace ProjectStateSerializer {
 					contents += ";" + std::to_string(point.lookAtPlayer ? 1 : 0);
 					contents += ";" + std::to_string(point.facing.x) + ";" + std::to_string(point.facing.y) + ";" + std::to_string(point.facing.z);
 					contents += ";" + std::to_string(point.timeSeconds) + ";" + std::to_string(static_cast<int>(point.interpolation));
+					contents += ";" + ProjectStateFormat::EscapeField(point.name);
 				}
 				contents += "\n";
 			}

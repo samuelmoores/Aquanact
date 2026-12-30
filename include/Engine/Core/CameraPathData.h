@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include <vector>
+#include <string>
 #include <cstddef>
 
 enum class CameraPathInterpolation
@@ -26,6 +27,7 @@ struct CameraPathPoint {
 	bool island = false;
 	float triggerRadius = 90.0f;
 	glm::vec3 triggerPosition{0.0f};
+	std::string name;
 };
 
 // Points are stored in travel order.  The path is open: the final point does

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include <array>
 
 class CameraPathCreator;
 class EngineCamera;
@@ -13,8 +14,9 @@ public:
 	bool UpdateEngineCameraFollow(const CameraPathCreator& cameraPath, const Scene* scene, EngineCamera& camera);
 
 private:
-	glm::vec3 m_curveTranslation{ 0.0f };
 	bool m_engineCameraFollow = false;
 	float m_followPathPosition = 0.0f;
 	int m_followSelectedPoint = -1;
+	int m_nameEditPoint = -1;
+	std::array<char, 128> m_pointNameBuffer{};
 };

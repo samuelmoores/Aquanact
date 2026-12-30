@@ -30,11 +30,16 @@ void CameraPathCreator::AddPoint(
 	}
 
 	CameraPathPoint point;
+	point.name = "Point " + std::to_string(m_data.points.size() + 1);
+	while (std::any_of(m_data.points.begin(), m_data.points.end(), [&point](const CameraPathPoint& existing)
+		{ return existing.name == point.name; }))
+		point.name += " 2";
 	point.position = position;
 	point.triggerPosition = position;
 	point.timeSeconds = m_data.points.empty() ? 0.0f : m_data.points.back().timeSeconds + 1.0f;
 	m_data.points.push_back(point);
 	m_selectedPoint = static_cast<int>(m_data.points.size()) - 1;
+	m_moveEntirePathGizmo = false;
 }
 
 bool CameraPathCreator::RemovePoint(std::size_t index)
@@ -68,6 +73,17 @@ bool CameraPathCreator::RemovePoint(std::size_t index)
 	return true;
 }
 
+bool CameraPathCreator::RenamePoint(std::size_t index, const std::string& name)
+{
+	if (index >= m_data.points.size() || name.find_first_not_of(" \t") == std::string::npos)
+		return false;
+	for (std::size_t candidate = 0; candidate < m_data.points.size(); ++candidate)
+		if (candidate != index && m_data.points[candidate].name == name)
+			return false;
+	m_data.points[index].name = name;
+	return true;
+}
+
 void CameraPathCreator::SelectPoint(int index)
 {
 	if (index < 0 || index >= static_cast<int>(m_data.points.size()))
@@ -78,6 +94,7 @@ void CameraPathCreator::SelectPoint(int index)
 
 	m_selectedPoint = index;
 	m_selectedPart = SelectedPart::Camera;
+	m_moveEntirePathGizmo = false;
 }
 
 void CameraPathCreator::TranslateAll(const glm::vec3& delta)

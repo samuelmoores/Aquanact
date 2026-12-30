@@ -3,6 +3,7 @@
 #include "Engine/Core/CameraPathData.h"
 
 #include <cstddef>
+#include <string>
 
 class CameraPathCreator final {
 public:
@@ -12,6 +13,7 @@ public:
 
 	void AddPoint(const glm::vec3& position);
 	bool RemovePoint(std::size_t index);
+	bool RenamePoint(std::size_t index, const std::string& name);
 
 	CameraPathData& Data() { return m_data; }
 	const CameraPathData& Data() const { return m_data; }

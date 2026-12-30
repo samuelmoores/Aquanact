@@ -66,126 +66,150 @@ void CameraWindow::Draw(CameraPathCreator& cameraPath, bool& open, bool& showCam
 	if (!window) return;
 
 	CameraPathData& path = cameraPath.Data();
-	ImGui::TextUnformatted("Camera Path");
-	ImGui::Checkbox("Show Camera Path", &showCameraPath);
-	if (path.points.empty())
-		m_engineCameraFollow = false;
-	ImGui::BeginDisabled(path.points.empty());
-	if (ImGui::Checkbox("Engine Camera Follow", &m_engineCameraFollow) && m_engineCameraFollow)
-	{
-		m_followSelectedPoint = cameraPath.SelectedPoint();
-		m_followPathPosition = static_cast<float>(std::max(m_followSelectedPoint, 0));
-	}
-	ImGui::EndDisabled();
-	if (m_engineCameraFollow && path.points.size() > 1)
-	{
-		float pointPosition = m_followPathPosition + 1.0f;
-		if (ImGui::SliderFloat("Path Position", &pointPosition, 1.0f, static_cast<float>(path.points.size()), "%.2f"))
-			m_followPathPosition = pointPosition - 1.0f;
-	}
 	PathedCamera& pathedCamera = Root::Current().Render().GetPathedCamera();
-	int followSharpnessPreset = ClosestFollowSharpnessPreset(pathedCamera.FollowSharpness());
-	if (ImGui::BeginCombo("Follow Sharpness", kFollowSharpnessPresets[followSharpnessPreset].label))
+
+	if (ImGui::CollapsingHeader("Transform"))
 	{
-		for (int index = 0; index < static_cast<int>(kFollowSharpnessPresets.size()); ++index)
+		ImGui::Indent();
+		if (ImGui::Button("Add Point"))
+			cameraPath.AddPoint(Root::Current().Render().GetEngineCamera().GetPosition());
+		const bool entirePathSelected = cameraPath.MoveEntirePathGizmo();
+		const int selectedPointBeforeTransform = cameraPath.SelectedPoint();
+		const char* selectionLabel = entirePathSelected ? "Entire Path" : "<Select Point>";
+		if (!entirePathSelected && selectedPointBeforeTransform >= 0 &&
+			selectedPointBeforeTransform < static_cast<int>(path.points.size()))
 		{
-			const bool selected = followSharpnessPreset == index;
-			if (ImGui::Selectable(kFollowSharpnessPresets[index].label, selected))
-			{
-				followSharpnessPreset = index;
-				pathedCamera.SetFollowSharpness(kFollowSharpnessPresets[index].value);
-			}
-			if (selected)
-			{
+			const std::string& name = path.points[static_cast<std::size_t>(selectedPointBeforeTransform)].name;
+			selectionLabel = name.empty() ? "Point" : name.c_str();
+		}
+		ImGui::SetNextItemWidth(220.0f);
+		ImGui::BeginDisabled(path.points.empty());
+		if (ImGui::BeginCombo("Selection", selectionLabel))
+		{
+			const bool selectedEntirePath = cameraPath.MoveEntirePathGizmo();
+			if (ImGui::Selectable("Entire Path", selectedEntirePath))
+				cameraPath.SetMoveEntirePathGizmo(true);
+			if (selectedEntirePath)
 				ImGui::SetItemDefaultFocus();
+			for (std::size_t index = 0; index < path.points.size(); ++index)
+			{
+				const CameraPathPoint& point = path.points[index];
+				const std::string pointLabel = (point.name.empty() ? "Point " + std::to_string(index + 1) : point.name)
+					+ "##CameraPathPoint" + std::to_string(index);
+				const bool selected = !cameraPath.MoveEntirePathGizmo() &&
+					cameraPath.SelectedPoint() == static_cast<int>(index);
+				if (ImGui::Selectable(pointLabel.c_str(), selected))
+				{
+					cameraPath.SelectPoint(static_cast<int>(index));
+					if (m_engineCameraFollow)
+						m_followPathPosition = static_cast<float>(index);
+				}
+				if (selected)
+					ImGui::SetItemDefaultFocus();
 			}
+			ImGui::EndCombo();
 		}
-		ImGui::EndCombo();
-	}
-	if (ImGui::Button("Add Point"))
-	{
-		cameraPath.AddPoint(Root::Current().Render().GetEngineCamera().GetPosition());
-	}
-	ImGui::SameLine();
-	const int selectedPoint = cameraPath.SelectedPoint();
-	if (ImGui::Button("Remove Point") && selectedPoint >= 0)
-	{
-		cameraPath.RemovePoint(static_cast<std::size_t>(selectedPoint));
-		if (m_engineCameraFollow)
+		ImGui::EndDisabled();
+
+		if (!cameraPath.MoveEntirePathGizmo() && cameraPath.SelectedPoint() >= 0 && cameraPath.SelectedPoint() < static_cast<int>(path.points.size()))
 		{
-			m_followPathPosition = static_cast<float>(std::max(cameraPath.SelectedPoint(), 0));
-			if (path.points.empty())
-				m_engineCameraFollow = false;
+			CameraPathPoint& point = path.points[static_cast<std::size_t>(cameraPath.SelectedPoint())];
+			EngineGuiWidgets::Vector3Editor("Position", point.position, 0.1f);
+			if (ImGui::Button("Capture Editor Position"))
+				point.position = Root::Current().Render().GetEngineCamera().GetPosition();
 		}
+		ImGui::Unindent();
 	}
-	ImGui::Separator();
-	EngineGuiWidgets::Vector3Editor("Curve Offset", m_curveTranslation, 0.1f);
-	if (ImGui::Button("Move Entire Curve"))
+	if (ImGui::CollapsingHeader("Preview"))
 	{
-		cameraPath.TranslateAll(m_curveTranslation);
-		m_curveTranslation = glm::vec3(0.0f);
-	}
-	if (!path.points.empty())
-	{
-		const bool movingEntirePath = cameraPath.MoveEntirePathGizmo();
-		if (ImGui::Button(movingEntirePath ? "Stop Moving Entire Path" : "Move Entire Path"))
-			cameraPath.SetMoveEntirePathGizmo(!movingEntirePath);
-		if (cameraPath.MoveEntirePathGizmo())
-			ImGui::TextDisabled("Drag the scene translation gizmo to move every path point.");
+		ImGui::Indent();
+		ImGui::Checkbox("Show Camera Path", &showCameraPath);
+		if (path.points.empty())
+			m_engineCameraFollow = false;
+		ImGui::BeginDisabled(path.points.empty());
+		if (ImGui::Checkbox("Engine Camera Follow", &m_engineCameraFollow) && m_engineCameraFollow)
+		{
+			m_followSelectedPoint = cameraPath.SelectedPoint();
+			m_followPathPosition = static_cast<float>(std::max(m_followSelectedPoint, 0));
+		}
+		ImGui::EndDisabled();
+		if (m_engineCameraFollow && path.points.size() > 1)
+		{
+			float pointPosition = m_followPathPosition + 1.0f;
+			if (ImGui::SliderFloat("Path Position", &pointPosition, 1.0f, static_cast<float>(path.points.size()), "%.2f"))
+				m_followPathPosition = pointPosition - 1.0f;
+		}
+		int followSharpnessPreset = ClosestFollowSharpnessPreset(pathedCamera.FollowSharpness());
+		if (ImGui::BeginCombo("Follow Sharpness", kFollowSharpnessPresets[followSharpnessPreset].label))
+		{
+			for (int index = 0; index < static_cast<int>(kFollowSharpnessPresets.size()); ++index)
+			{
+				const bool selected = followSharpnessPreset == index;
+				if (ImGui::Selectable(kFollowSharpnessPresets[index].label, selected))
+					pathedCamera.SetFollowSharpness(kFollowSharpnessPresets[index].value);
+				if (selected)
+					ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::Unindent();
 	}
 
-	for (std::size_t index = 0; index < path.points.size(); ++index)
+	int selectedPoint = cameraPath.SelectedPoint();
+	if (!cameraPath.MoveEntirePathGizmo() && selectedPoint >= 0 && selectedPoint < static_cast<int>(path.points.size()))
 	{
-		const std::string label = "Point " + std::to_string(index + 1);
-		if (ImGui::Selectable(label.c_str(), cameraPath.SelectedPoint() == static_cast<int>(index)))
+		CameraPathPoint& point = path.points[static_cast<std::size_t>(selectedPoint)];
+		if (ImGui::CollapsingHeader("Point"))
 		{
-			cameraPath.SelectPoint(static_cast<int>(index));
-			if (m_engineCameraFollow)
-				m_followPathPosition = static_cast<float>(index);
+			ImGui::Indent();
+			if (m_nameEditPoint != selectedPoint)
+			{
+				m_nameEditPoint = selectedPoint;
+				std::snprintf(m_pointNameBuffer.data(), m_pointNameBuffer.size(), "%s", point.name.c_str());
+			}
+			if (ImGui::InputText("Name", m_pointNameBuffer.data(), m_pointNameBuffer.size(), ImGuiInputTextFlags_EnterReturnsTrue))
+				cameraPath.RenamePoint(static_cast<std::size_t>(selectedPoint), m_pointNameBuffer.data());
+			if (ImGui::Button("Delete Point"))
+			{
+				cameraPath.RemovePoint(static_cast<std::size_t>(selectedPoint));
+				m_nameEditPoint = -1;
+				if (m_engineCameraFollow)
+				{
+					m_followPathPosition = static_cast<float>(std::max(cameraPath.SelectedPoint(), 0));
+					if (path.points.empty())
+						m_engineCameraFollow = false;
+				}
+				ImGui::Unindent();
+				return;
+			}
+
+			ImGui::Checkbox("Look At Player", &point.lookAtPlayer);
+			if (!point.lookAtPlayer)
+			{
+				EngineGuiWidgets::Vector3Editor("Direction", point.facing, 0.01f);
+				if (ImGui::Button("Capture Editor Rotation"))
+					point.facing = Root::Current().Render().GetEngineCamera().GetFacing();
+			}
+			ImGui::Separator();
+			ImGui::Checkbox("Island Camera Point", &point.island);
+			if (point.island)
+			{
+				bool cameraSelected = !cameraPath.TriggerSelected();
+				bool triggerSelected = cameraPath.TriggerSelected();
+				if (ImGui::Checkbox("Move Camera Point", &cameraSelected) && cameraSelected)
+					cameraPath.SelectCamera();
+				ImGui::SameLine();
+				if (ImGui::Checkbox("Move Trigger", &triggerSelected) && triggerSelected)
+					cameraPath.SelectTrigger();
+				EngineGuiWidgets::Vector3Editor("Trigger Position", point.triggerPosition, 0.1f);
+				float triggerRadius = point.triggerRadius;
+				if (EngineGuiWidgets::LabeledFloat("Trigger Radius", triggerRadius, 0.1f, 0.0f, 10000.0f))
+					point.triggerRadius = triggerRadius;
+			}
+			ImGui::Unindent();
 		}
 	}
 
-	const int editedPoint = cameraPath.SelectedPoint();
-	if (editedPoint >= 0 && editedPoint < static_cast<int>(path.points.size()))
-	{
-		CameraPathPoint& point = path.points[static_cast<std::size_t>(editedPoint)];
-		ImGui::Separator();
-		EngineGuiWidgets::Vector3Editor("Position", point.position, 0.1f);
-		ImGui::Checkbox("Look At Player", &point.lookAtPlayer);
-		if (!point.lookAtPlayer)
-		{
-			EngineGuiWidgets::Vector3Editor("Facing", point.facing, 0.01f);
-			if (ImGui::Button("Capture Editor Camera Rotation"))
-			{
-				point.facing = Root::Current().Render().GetEngineCamera().GetFacing();
-			}
-		}
-		ImGui::Checkbox("Island", &point.island);
-		if (point.island)
-		{
-			bool cameraSelected = !cameraPath.TriggerSelected();
-			bool triggerSelected = cameraPath.TriggerSelected();
-			if (ImGui::Checkbox("Camera", &cameraSelected) && cameraSelected)
-			{
-				cameraPath.SelectCamera();
-			}
-			ImGui::SameLine();
-			if (ImGui::Checkbox("Trigger", &triggerSelected) && triggerSelected)
-			{
-				cameraPath.SelectTrigger();
-			}
-			EngineGuiWidgets::Vector3Editor("Trigger Position", point.triggerPosition, 0.1f);
-			float triggerRadius = point.triggerRadius;
-			if (EngineGuiWidgets::LabeledFloat("Trigger Radius", triggerRadius, 0.1f, 0.0f, 10000.0f))
-			{
-				point.triggerRadius = triggerRadius;
-			}
-		}
-		if (ImGui::Button("Capture Editor Camera Position"))
-		{
-			point.position = Root::Current().Render().GetEngineCamera().GetPosition();
-		}
-	}
 }
 
 bool CameraWindow::UpdateEngineCameraFollow(const CameraPathCreator& cameraPath, const Scene* scene, EngineCamera& camera)
