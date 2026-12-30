@@ -3,12 +3,12 @@
 
 #include "Engine/Core/EntityStateMachine.h"
 #include "Engine/Core/Entity.h"
+#include "Engine/Core/EventManager.h"
 #include "Engine/Core/Pickup.h"
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/SceneManager.h"
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/Root.h"
-#include "Engine/Core/Input.h"
 #include "Engine/Core/InputManager.h"
 #include "Engine/Core/RenderManager.h"
 #include "Engine/Core/MathUtils.h"
@@ -170,6 +170,12 @@ void PlayerController::TryJump(const InputManager& input)
 
 }
 
+bool PlayerController::InteractPressed() const
+{
+	const InputManager& input = m_inputActions ? *m_inputActions : Root::Current().InputActions();
+	return input.WasPressed("Interact");
+}
+
 void PlayerController::startUp(Entity& owner)
 {
 	Controller::startUp(owner);
@@ -237,8 +243,9 @@ void PlayerController::Move(Entity& owner, const glm::vec2& move2D, float dt)
 void PlayerController::Update(Entity& owner, float dt)
 {
 	const InputManager& input = m_inputActions ? *m_inputActions : Root::Current().InputActions();
-	if (input.WasPressed("Interact"))
+	if (InteractPressed())
 	{
+		Root::Current().Events().Dispatch("Player.InteractPressed");
 		if (m_heldPickupEntityId != 0)
 		{
 			const std::vector<Entity*> children = owner.Children();

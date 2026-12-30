@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <vector>
 
-class Input;
 class InputManager;
 class EntityStateMachine;
 
@@ -30,6 +29,7 @@ public:
 	void SetMaxSlopeAngle(float angle) { m_maxSlopeAngle = std::clamp(angle, 0.0f, 89.0f); }
 	bool WantsToMove() const { return m_wantsToMove; }
 	bool IsHolding() const { return m_isHolding; }
+	bool InteractPressed() const;
 	void SetHolding(bool holding) { m_isHolding = holding; }
 	void SetPickupInRange(Entity& pickup, bool inRange);
 	void OnTriggerEnter(Entity& triggerOwner) override;
@@ -52,8 +52,6 @@ public:
 	#undef PLAYER_CONTROLLER_BINDABLES
 
 	// Cached references to the systems this controller reads from every frame.
-	void SetInputDevice(const Input& input) { m_inputDevice = &input; }
-	const Input* InputDevice() const { return m_inputDevice; }
 	void SetInputActions(const InputManager& inputActions) { m_inputActions = &inputActions; }
 	const InputManager* InputActions() const { return m_inputActions; }
 	void PreserveCameraDirection(const glm::vec3& direction) override;
@@ -70,7 +68,6 @@ private:
 	// Trigger
 
 	// External input sources.
-	const Input* m_inputDevice = nullptr;
 	const InputManager* m_inputActions = nullptr;
 	EntityStateMachine* m_entityState = nullptr;
 	bool m_wantsToMove = false;

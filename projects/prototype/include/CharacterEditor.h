@@ -23,9 +23,7 @@ public:
 	// serialized scene data. Keep this string unchanged for existing projects.
 	const char* Name() const override { return "CharacterEditor"; }
 
-	// Checks the active scene for the player and drawer trigger, detects a fresh
-	// interaction press, and opens or closes the editor state.
-	void Update(Entity& owner, float deltaTime) override;
+	void startUp(Entity& owner) override;
 
 	// Current interaction state, also exposed through the IsOpen bindable above.
 	bool IsOpen() const { return m_open; }
@@ -49,14 +47,14 @@ private:
 	// Changes state only when needed, applies the configured player transform on
 	// opening, refreshes its physics registration, and notifies bindable listeners.
 	void SetOpen(bool open);
+	void OnInteractPressed();
 
-	// Runtime/editor interaction state. The previous key state is used to detect
-	// a press edge, so holding the key does not repeatedly toggle the editor.
+	// Runtime/editor interaction state.
 	bool m_open = false;
-	bool m_previousEPressed = false;
-	bool m_loggedCameraOverride = false;
 	bool m_hasReturnCameraPose = false;
 	bool m_cameraRestorePending = false;
+	bool m_triggered = false;
+	Entity* m_player = nullptr;
 
 	// Player transform applied when opening the editor. Entity rotations are
 	// stored internally in radians, so the implementation converts these degrees
