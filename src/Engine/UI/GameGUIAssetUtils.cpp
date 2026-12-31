@@ -1,10 +1,12 @@
 #include "Engine/UI/GameGUIAssetUtils.h"
 
 #include <unordered_set>
+#include <unordered_map>
 #include <sstream>
 #include <iomanip>
 #include <cmath>
 #include <algorithm>
+#include <iterator>
 
 namespace GameGUIAssetUtils
 {
@@ -55,6 +57,149 @@ namespace GameGUIAssetUtils
 		for (GameGUIAnchor anchor : anchors)
 			if (value == AnchorToString(anchor)) return anchor;
 		return fallback;
+	}
+
+	const char* InputDeviceToString(GameGUIInputDevice device)
+	{
+		switch (device)
+		{
+		case GameGUIInputDevice::KeyboardMouse: return "KeyboardMouse";
+		case GameGUIInputDevice::PlayStationController: return "PlayStationController";
+		case GameGUIInputDevice::Any:
+		default: return "Any";
+		}
+	}
+
+	GameGUIInputDevice InputDeviceFromString(const std::string& value)
+	{
+		if (value == "KeyboardMouse") return GameGUIInputDevice::KeyboardMouse;
+		if (value == "PlayStationController") return GameGUIInputDevice::PlayStationController;
+		return GameGUIInputDevice::Any;
+	}
+
+	const GameGUIWidgetDef& WidgetRoot(const GameGUIAsset& asset, const GameGUIWidgetDef& widget)
+	{
+		const GameGUIWidgetDef* root = &widget;
+		for (std::size_t depth = 0; !root->parentName.empty() && depth < asset.widgets.size(); ++depth)
+		{
+			const GameGUIWidgetDef* parent = FindWidget(asset, root->parentName);
+			if (!parent)
+				break;
+			root = parent;
+		}
+		return *root;
+	}
+
+	const std::string& DeviceGroupName(const GameGUIWidgetDef& root)
+	{
+		return root.inputDeviceVariantSource.empty() ? root.id : root.inputDeviceVariantSource;
+	}
+
+	const GameGUIWidgetDef* FindDeviceRoot(const GameGUIAsset& asset, const std::string& group, GameGUIInputDevice device)
+	{
+		const auto root = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&](const GameGUIWidgetDef& widget)
+		{
+			return widget.parentName.empty() && widget.inputDevice == device && DeviceGroupName(widget) == group;
+		});
+		return root == asset.widgets.end() ? nullptr : &*root;
+	}
+
+	bool UsesAnyInputDevice(const GameGUIAsset& asset, const GameGUIWidgetDef& root)
+	{
+		const std::string& group = DeviceGroupName(root);
+		const auto* base = root.inputDevice == GameGUIInputDevice::Any
+			? &root : FindDeviceRoot(asset, group, GameGUIInputDevice::Any);
+		if (!base)
+			return false;
+		if (base->useAnyInputDevice.has_value())
+			return *base->useAnyInputDevice;
+		return !FindDeviceRoot(asset, group, GameGUIInputDevice::KeyboardMouse)
+			&& !FindDeviceRoot(asset, group, GameGUIInputDevice::PlayStationController);
+	}
+
+	void RemoveInactiveDeviceTrees(GameGUIAsset& asset)
+	{
+		std::unordered_set<std::string> inactiveRoots;
+		for (const auto& widget : asset.widgets)
+			if (widget.parentName.empty() && UsesAnyInputDevice(asset, widget) != (widget.inputDevice == GameGUIInputDevice::Any))
+				inactiveRoots.insert(widget.id);
+		if (inactiveRoots.empty())
+			return;
+
+		// Collect names before erasing so parent lookups see the complete hierarchy.
+		std::unordered_set<std::string> removed;
+		for (const auto& widget : asset.widgets)
+			if (inactiveRoots.contains(WidgetRoot(asset, widget).id))
+				removed.insert(widget.id);
+		for (auto& widget : asset.widgets)
+		{
+			if (!removed.contains(widget.targetPanel) || removed.contains(widget.id))
+				continue;
+			const auto* target = FindWidget(asset, widget.targetPanel);
+			if (!target || !target->parentName.empty())
+				continue;
+			const auto replacement = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&](const auto& candidate)
+			{
+				return candidate.type == "Panel" && candidate.parentName.empty() && !removed.contains(candidate.id)
+					&& DeviceGroupName(candidate) == DeviceGroupName(*target);
+			});
+			if (replacement != asset.widgets.end())
+				widget.targetPanel = replacement->id;
+		}
+		std::erase_if(asset.widgets, [&removed](const auto& widget) { return removed.contains(widget.id); });
+	}
+
+	std::string CopyMissingDeviceTree(GameGUIAsset& asset, const std::string& sourceRootName, GameGUIInputDevice device)
+	{
+		const GameGUIWidgetDef* root = FindWidget(asset, sourceRootName);
+		if (!root || !root->parentName.empty())
+			return {};
+		const std::string group = DeviceGroupName(*root);
+		if (const auto* existing = FindDeviceRoot(asset, group, device))
+			return existing->id;
+
+		const bool copyToAny = device == GameGUIInputDevice::Any;
+		const char* suffix = device == GameGUIInputDevice::KeyboardMouse ? "__KeyboardMouse" : "__PlayStation";
+		std::unordered_set<std::string> reserved;
+		for (const auto& widget : asset.widgets)
+			reserved.insert(widget.id);
+
+		std::unordered_map<std::string, std::string> names;
+		std::vector<GameGUIWidgetDef> copies;
+		for (const auto& widget : asset.widgets)
+		{
+			if (&WidgetRoot(asset, widget) != root)
+				continue;
+			const std::string& sourceName = DeviceGroupName(widget);
+			const std::string proposedName = copyToAny ? sourceName : sourceName + suffix;
+			std::string name = proposedName;
+			for (int ordinal = 2; !reserved.insert(name).second; ++ordinal)
+				name = proposedName + "_" + std::to_string(ordinal);
+			names.emplace(widget.id, name);
+			auto& copy = copies.emplace_back(widget);
+			copy.id = name;
+			copy.name = widget.name;
+			copy.inputDevice = &widget == root ? device : GameGUIInputDevice::Any;
+			copy.inputDeviceVariantSource = copyToAny ? std::string{} : sourceName;
+			copy.useAnyInputDevice.reset();
+		}
+		for (auto& copy : copies)
+		{
+			if (const auto parent = names.find(copy.parentName); parent != names.end())
+				copy.parentName = parent->second;
+			if (const auto target = names.find(copy.targetPanel); target != names.end())
+				copy.targetPanel = target->second;
+		}
+		const std::string result = names.at(sourceRootName);
+		if (copyToAny && result != group)
+		{
+			// A legacy variant can have no base or share its group name with an unrelated widget.
+			for (auto& widget : asset.widgets)
+				if (widget.parentName.empty() && widget.inputDevice != GameGUIInputDevice::Any && DeviceGroupName(widget) == group)
+					widget.inputDeviceVariantSource = result;
+		}
+		asset.widgets.insert(asset.widgets.end(), std::make_move_iterator(copies.begin()), std::make_move_iterator(copies.end()));
+		return result;
 	}
 
 	GameGUIAnchor LegacyAnchorForWidget(bool hasParent)
@@ -378,7 +523,7 @@ namespace GameGUIAssetUtils
 
 		for (GameGUIWidgetDef& widget : asset.widgets)
 		{
-			std::unordered_set<std::string> visited{ widget.name };
+			std::unordered_set<std::string> visited{ widget.id };
 			std::string parentName = widget.parentName;
 			while (!parentName.empty())
 			{
@@ -413,7 +558,7 @@ namespace GameGUIAssetUtils
 			const GameGUIWidgetDef* firstButton = nullptr;
 			for (const GameGUIWidgetDef& button : asset.widgets)
 			{
-				if (button.type != "Button" || button.parentName != panel.name)
+				if (button.type != "Button" || button.parentName != panel.id)
 					continue;
 				if (!firstButton)
 				{
@@ -437,12 +582,59 @@ namespace GameGUIAssetUtils
 	{
 		for (const GameGUIWidgetDef& widget : asset.widgets)
 		{
-			if (widget.name == name)
+			if (widget.id == name)
 			{
 				return &widget;
 			}
 		}
 		return nullptr;
+	}
+
+	std::string NewWidgetId(const GameGUIAsset& asset)
+	{
+		for (std::size_t ordinal = 1;; ++ordinal)
+		{
+			const auto id = "widget-" + std::to_string(ordinal);
+			if (!FindWidget(asset, id))
+				return id;
+		}
+	}
+
+	void EnsureWidgetIds(GameGUIAsset& asset)
+	{
+		// Legacy files use their unique names as reference keys. Preserve those keys.
+		for (auto& widget : asset.widgets)
+			if (widget.id.empty())
+				widget.id = widget.name;
+		std::unordered_set<std::string> used;
+		for (auto& widget : asset.widgets)
+		{
+			if (widget.id.empty() || !used.insert(widget.id).second)
+			{
+				widget.id = NewWidgetId(asset);
+				used.insert(widget.id);
+			}
+			if (widget.name.empty())
+				widget.name = widget.id;
+		}
+		// Older device copies used their version suffix as a display name.
+		// Keep the reference ID, but show the same name as the source widget.
+		for (auto& widget : asset.widgets)
+		{
+			if (widget.inputDeviceVariantSource.empty())
+				continue;
+			const auto* source = FindWidget(asset, widget.inputDeviceVariantSource);
+			if (!source || source == &widget)
+				continue;
+			for (const char* suffix : { "__KeyboardMouse", "__PlayStation", "_KeyboardMouse", "_PlayStation", "_controller" })
+			{
+				if (widget.name == source->name + suffix)
+				{
+					widget.name = source->name;
+					break;
+				}
+			}
+		}
 	}
 
 	const GameGUIWidgetDef* FindOwningPanel(const GameGUIAsset& asset, const GameGUIWidgetDef& widget)
@@ -469,7 +661,7 @@ namespace GameGUIAssetUtils
 		return nullptr;
 	}
 
-	GameGUIPanelTransition ResolveSubPanelTransition(const GameGUIAsset& asset, const std::string& buttonName)
+	GameGUIPanelTransition ResolveSubPanelTransition(const GameGUIAsset& asset, const std::string& buttonName, GameGUIInputDevice device)
 	{
 		GameGUIPanelTransition result;
 		result.button = FindWidget(asset, buttonName);
@@ -492,6 +684,11 @@ namespace GameGUIAssetUtils
 		}
 
 		result.targetPanel = FindWidget(asset, result.button->targetPanel);
+		if (result.targetPanel && result.targetPanel->parentName.empty() && device != GameGUIInputDevice::Any)
+		{
+			if (const auto* variant = FindDeviceRoot(asset, DeviceGroupName(*result.targetPanel), device))
+				result.targetPanel = variant;
+		}
 		if (!result.targetPanel || result.targetPanel->type != "Panel")
 		{
 			result.error = "target Panel is missing";

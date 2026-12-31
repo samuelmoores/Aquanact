@@ -25,6 +25,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <string_view>
 #include <thread>
 
@@ -296,6 +297,34 @@ void Root::RunFrame()
 			m_input->DispatchPendingMouseEvents(inputRoute.dispatchMouseToMyGUI);
 			m_inputManager->SetCaptureMask(inputRoute.captureMask);
 			m_inputManager->Update();
+			if (m_input->KeyDown(GLFW_KEY_ESCAPE))
+			{
+				const auto logPath = m_projectManager->CurrentProjectPath().parent_path() /
+					"reports" / "pause_input_debug.txt";
+				std::error_code error;
+				std::filesystem::create_directories(logPath.parent_path(), error);
+				std::ofstream log(logPath, std::ios::app);
+				if (log)
+				{
+					log << "escapeDown=true pauseDown=" << m_inputManager->IsDown("Pause")
+						<< " pausePressed=" << m_inputManager->WasPressed("Pause")
+						<< " gameMode=" << m_engineState.IsGameMode()
+						<< " gameplayState=" << static_cast<int>(m_gameplayManager->State())
+						<< " guiMode=" << static_cast<int>(m_frontEndManager->FrontEndModeValue())
+						<< " captureKeyboard=" << inputRoute.captureMask.keyboard << '\n';
+				}
+			}
+			if (m_engineState.IsGameMode() && m_inputManager->WasPressed("Pause") &&
+				(m_gameplayManager->State() == GameplayManager::GameState::Playing ||
+				 m_gameplayManager->State() == GameplayManager::GameState::Paused))
+			{
+				const auto logPath = m_projectManager->CurrentProjectPath().parent_path() /
+					"reports" / "pause_input_debug.txt";
+				std::ofstream log(logPath, std::ios::app);
+				if (log) log << "dispatch TogglePause\n";
+				m_gameplayManager->ExecuteCommand(GameplayCommand::TogglePause,
+					*m_frontEndManager, *m_debug);
+			}
 
 			// A New Game button can change the gameplay state while MyGUI is
 			// processing this frame's click. Re-apply gameplay cursor capture after

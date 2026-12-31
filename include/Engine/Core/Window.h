@@ -11,6 +11,7 @@ public:
 	void shutDown();
 	GLFWwindow* GLFW() { return m_glfwWindow; }
 	void GetFramebufferSize(int& width, int& height) const;
+	void GetWindowSize(int& width, int& height) const;
 	bool ShouldClose() const;
 	void SwapBuffers();
 	void PollEvents();

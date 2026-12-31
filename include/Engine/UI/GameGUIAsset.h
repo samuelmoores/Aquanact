@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <algorithm>
 #include <vector>
@@ -10,6 +11,7 @@ enum class GameGUIActionType
 {
 	None,
 	NewGame,
+	LoadScene,
 	Pause,
 	Resume,
 	SubPanel,
@@ -18,6 +20,7 @@ enum class GameGUIActionType
 
 enum class GameGUIMenuNavigationMode
 {
+	Button,
 	Pointer,
 	TextHighlight,
 	Boxed,
@@ -34,6 +37,13 @@ enum class GameGUIAnchor
 	BottomLeft,
 	BottomCenter,
 	BottomRight,
+};
+
+enum class GameGUIInputDevice
+{
+	Any,
+	KeyboardMouse,
+	PlayStationController
 };
 
 struct GameGUIWindowLayout
@@ -75,13 +85,21 @@ struct GameGUIWidgetDef
 	// Identity and hierarchy
 	// These fields identify the widget and define how it is nested under other widgets.
 	std::string type;
+	std::string id;
 	std::string name;
 	std::string parentName;
+	GameGUIInputDevice inputDevice = GameGUIInputDevice::Any;
+	std::string inputDeviceVariantSource;
+	// Stored on the base root. Older assets infer the mode from their variants.
+	std::optional<bool> useAnyInputDevice;
 
 	// Base skinning
 	// These fields control the widget's primary skin and whether skin-specific styling is enabled.
 	std::string skin;
 	bool useSkin = true;
+	bool fitToScreen = false;
+	int fitRestoreWidth = 0;
+	int fitRestoreHeight = 0;
 
 	// Text and imagery
 	// Widgets can display text, a texture, or both depending on their type.

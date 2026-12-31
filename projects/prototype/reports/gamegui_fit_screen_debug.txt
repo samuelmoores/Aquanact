@@ -1,0 +1,251 @@
+toggle panel=widget-1 enabled=true authoredSize=478x478
+runtime panel=widget-1 created=2560x1440 container=2560x1440
+toggle panel=widget-1 enabled=false authoredSize=478x478
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+toggle panel=widget-1 enabled=true authoredSize=478x478
+runtime panel=widget-1 fitToScreen=true savedSize=478x478 created=1280x720 resolved=1280x720 container=2560x1440 window=1280x720 framebuffer=2560x1440
+toggle panel=widget-1 enabled=false authoredSize=478x478
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=479x478 created=958x956 resolved=958x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=480x478 created=960x956 resolved=960x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=481x478 created=962x956 resolved=962x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=482x478 created=964x956 resolved=964x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=483x478 created=966x956 resolved=966x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=484x478 created=968x956 resolved=968x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=485x478 created=970x956 resolved=970x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=486x478 created=972x956 resolved=972x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=487x478 created=974x956 resolved=974x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=488x478 created=976x956 resolved=976x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=489x478 created=978x956 resolved=978x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=490x478 created=980x956 resolved=980x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=491x478 created=982x956 resolved=982x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=492x478 created=984x956 resolved=984x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=493x478 created=986x956 resolved=986x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=494x478 created=988x956 resolved=988x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=495x478 created=990x956 resolved=990x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=496x478 created=992x956 resolved=992x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=497x478 created=994x956 resolved=994x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=498x478 created=996x956 resolved=996x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=500x478 created=1000x956 resolved=1000x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=502x478 created=1004x956 resolved=1004x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=503x478 created=1006x956 resolved=1006x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=505x478 created=1010x956 resolved=1010x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=506x478 created=1012x956 resolved=1012x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=507x478 created=1014x956 resolved=1014x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x478 created=1016x956 resolved=1016x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x480 created=1016x960 resolved=1016x960 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x481 created=1016x962 resolved=1016x962 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x483 created=1016x966 resolved=1016x966 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x484 created=1016x968 resolved=1016x968 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x486 created=1016x972 resolved=1016x972 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x488 created=1016x976 resolved=1016x976 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x490 created=1016x980 resolved=1016x980 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x491 created=1016x982 resolved=1016x982 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x493 created=1016x986 resolved=1016x986 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x494 created=1016x988 resolved=1016x988 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x495 created=1016x990 resolved=1016x990 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x496 created=1016x992 resolved=1016x992 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x497 created=1016x994 resolved=1016x994 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x498 created=1016x996 resolved=1016x996 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x499 created=1016x998 resolved=1016x998 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=508x500 created=1016x1000 resolved=1016x1000 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+toggle panel=widget-1 enabled=true authoredSize=1280x720
+runtime panel=widget-1 fitToScreen=true savedSize=1280x720 created=1280x720 resolved=1280x720 container=2560x1440 window=1280x720 framebuffer=2560x1440
+toggle panel=widget-1 enabled=false authoredSize=478x478
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=widget-1 fitToScreen=false savedSize=478x478 created=956x956 resolved=956x956 container=2560x1440 window=1280x720 framebuffer=2560x1440

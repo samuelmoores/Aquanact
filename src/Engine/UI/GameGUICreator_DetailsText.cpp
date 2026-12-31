@@ -13,16 +13,6 @@
 void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef& widget)
 {
 	// Text widgets are the simplest editor case: rename and edit the caption.
-	char nameBuffer[256] = {};
-	std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", widget.name.c_str());
-	if (ImGui::InputText("Name", nameBuffer, sizeof(nameBuffer)))
-	{
-		if (IsWidgetNameAvailable(asset, nameBuffer, &widget))
-		{
-			RenameWidget(asset, widget, nameBuffer);
-			SyncRuntimePreview();
-		}
-	}
 	DrawWidgetParentPanelField(asset, widget);
 	if (ImGui::Checkbox("World Anchored", &widget.worldAnchored))
 	{

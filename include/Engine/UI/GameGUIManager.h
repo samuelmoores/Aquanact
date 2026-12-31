@@ -29,6 +29,7 @@ public:
 	void LoadUIAsset(const GameGUIAsset& asset);
 	void LoadPreviewAsset(const GameGUIAsset& asset);
 	void FocusFirstControllerButton();
+	void ClearControllerFocus();
 	void SetMenuNavigationMode(GameGUIMenuNavigationMode mode);
 	void SetBoxStyle(int padding, int offsetX, int offsetY);
 	void SetBoxSkin(const std::string& skin);

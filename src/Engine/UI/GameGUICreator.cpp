@@ -135,6 +135,7 @@ void GameGUICreator::ReloadAssetsFromDisk()
 
 void GameGUICreator::shutDown()
 {
+	GameGUICreatorHelpers::ReleaseTexturePickerPreview();
 	m_window = nullptr;
 	m_initialized = false;
 	m_assets.clear();
@@ -250,8 +251,8 @@ std::vector<std::string> GameGUICreator::HUDWidgetNames() const
 		return names;
 
 	for (const GameGUIWidgetDef& widget : m_assets[hudIndex].widgets)
-		if (!widget.name.empty())
-			names.push_back(widget.name);
+		if (!widget.id.empty())
+			names.push_back(widget.id);
 	return names;
 }
 
@@ -261,7 +262,7 @@ bool GameGUICreator::HUDWidgetFollowsActiveTrigger(const std::string& widgetName
 	if (widgetName.empty() || hudIndex >= m_assets.size())
 		return false;
 	const auto widget = std::find_if(m_assets[hudIndex].widgets.begin(), m_assets[hudIndex].widgets.end(),
-		[&widgetName](const GameGUIWidgetDef& definition) { return definition.name == widgetName; });
+		[&widgetName](const GameGUIWidgetDef& definition) { return definition.id == widgetName; });
 	return widget != m_assets[hudIndex].widgets.end() && widget->worldAnchorFollowTrigger;
 }
 
@@ -271,7 +272,7 @@ bool GameGUICreator::SetHUDWidgetFollowActiveTrigger(const std::string& widgetNa
 	if (widgetName.empty() || hudIndex >= m_assets.size())
 		return false;
 	auto widget = std::find_if(m_assets[hudIndex].widgets.begin(), m_assets[hudIndex].widgets.end(),
-		[&widgetName](const GameGUIWidgetDef& definition) { return definition.name == widgetName; });
+		[&widgetName](const GameGUIWidgetDef& definition) { return definition.id == widgetName; });
 	if (widget == m_assets[hudIndex].widgets.end())
 		return false;
 	widget->worldAnchorFollowTrigger = follow;

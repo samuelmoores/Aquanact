@@ -44,6 +44,7 @@ public:
 	void startUp(Window& window);
 	void shutDown();
 	void BeginFrame();
+	void UpdateInputDeviceVisibility();
 	void Draw();
 	void DrawCreatorDiagnosticsWindow(bool* open) const;
 	void EndFrame();
@@ -59,6 +60,7 @@ public:
 	void RelinquishControllerFocusToMouse();
 	bool HasControllerFocus() const;
 	void NavigateControllerButtons(int direction);
+	void PressFocusedControllerButton();
 	void ActivateFocusedControllerButton();
 	bool NavigateBackFromSubPanel();
 
@@ -99,6 +101,8 @@ private:
 	void OnWidgetClicked(MyGUI::Widget* sender);
 	void OnButtonMouseFocus(MyGUI::Widget* sender, MyGUI::Widget* oldFocus);
 	void OnButtonMouseLostFocus(MyGUI::Widget* sender, MyGUI::Widget* newFocus);
+	void OnButtonMousePressed(MyGUI::Widget* sender, int left, int top, MyGUI::MouseButton id);
+	void OnButtonMouseReleased(MyGUI::Widget* sender, int left, int top, MyGUI::MouseButton id);
 	void PositionMenuPointer(MyGUI::Widget* button);
 	void ApplyTextHighlight(MyGUI::Button* button, bool highlighted);
 	void BindProgressBarFromDef(const GameGUIWidgetDef& def, MyGUI::ProgressBar* progress);
@@ -106,6 +110,7 @@ private:
 	void UpdateWorldAnchoredWidgets();
 	void UpdateScreenAnchoredWidgets();
 	void UpdateDataBindings();
+	void SetWidgetVisible(MyGUI::Widget* widget, bool visible);
 	void RefreshVisibleControllerButtons();
 	void FocusFirstControllerButtonInPanel(const std::string& panelName);
 
@@ -120,6 +125,13 @@ private:
 	std::unordered_map<std::string, MyGUI::Widget*> m_runtimeWidgetLookup;
 	std::unordered_map<std::string, bool> m_runtimeVisibilityOverrides;
 	std::unordered_map<std::string, bool> m_boundVisibilityOverrides;
+	struct DeviceWidgetVisibility
+	{
+		GameGUIInputDevice device;
+		bool visible;
+	};
+	std::unordered_map<MyGUI::Widget*, DeviceWidgetVisibility> m_deviceWidgetVisibility;
+	GameGUIInputDevice m_activeWidgetDevice = GameGUIInputDevice::Any;
 	std::unordered_map<std::string, std::unordered_set<std::string>> m_runtimeVisibilitySources;
 	struct RuntimeWorldAnchor
 	{
@@ -142,6 +154,8 @@ private:
 	std::vector<std::pair<std::string, std::string>> m_subPanelHistory;
 	int m_focusedControllerButton = -1;
 	MyGUI::Button* m_lastFocusSoundButton = nullptr;
+	MyGUI::Button* m_controllerPressedButton = nullptr;
+	MyGUI::Button* m_mousePressedButton = nullptr;
 
 	// Widget styling and selection state
 	std::unordered_map<MyGUI::Button*, MyGUI::Colour> m_buttonDefaultTextColours;

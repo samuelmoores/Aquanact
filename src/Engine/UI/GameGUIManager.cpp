@@ -148,7 +148,9 @@ namespace {
 				asset.name = contents.substr(firstQuote + 1, secondQuote - firstQuote - 1);
 			}
 		}
-		if (contents.find("\"navigationMode\": \"TextHighlight\"") != std::string::npos)
+		if (contents.find("\"navigationMode\": \"Button\"") != std::string::npos)
+			asset.navigationMode = GameGUIMenuNavigationMode::Button;
+		else if (contents.find("\"navigationMode\": \"TextHighlight\"") != std::string::npos)
 		{
 			asset.navigationMode = GameGUIMenuNavigationMode::TextHighlight;
 		}
@@ -206,13 +208,22 @@ namespace {
 
 			widget.type = readField("\"type\":", widgetPos);
 			widget.name = readField("\"name\":", widgetPos);
+			widget.id = readField("\"id\":", widgetPos);
 			widget.parentName = readField("\"parent\":", widgetPos);
+			widget.inputDevice = GameGUIAssetUtils::InputDeviceFromString(readField("\"inputDevice\":", widgetPos));
+			widget.inputDeviceVariantSource = readField("\"inputDeviceVariantSource\":", widgetPos);
+			const std::string useAnyInputDevice = readField("\"useAnyInputDevice\":", widgetPos);
+			if (useAnyInputDevice == "true" || useAnyInputDevice == "false")
+				widget.useAnyInputDevice = useAnyInputDevice == "true";
 			const std::string anchorField = readField("\"anchor\":", widgetPos);
 			widget.anchor = anchorField.empty()
 				? GameGUIAssetUtils::LegacyAnchorForWidget(!widget.parentName.empty())
 				: GameGUIAssetUtils::AnchorFromString(anchorField);
 			widget.skin = readField("\"skin\":", widgetPos);
 			widget.useSkin = readField("\"useSkin\":", widgetPos).find("false") == std::string::npos;
+			widget.fitToScreen = readField("\"fitToScreen\":", widgetPos).find("true") != std::string::npos;
+			widget.fitRestoreWidth = ReadIntField(readField("\"fitRestoreWidth\":", widgetPos), 0);
+			widget.fitRestoreHeight = ReadIntField(readField("\"fitRestoreHeight\":", widgetPos), 0);
 			widget.uniformButtonSpacing = readField("\"uniformButtonSpacing\":", widgetPos).find("true") != std::string::npos;
 			widget.panelButtonUseSkin = readField("\"panelButtonUseSkin\":", widgetPos).find("false") == std::string::npos;
 			widget.panelButtonSkin = readField("\"panelButtonSkin\":", widgetPos);
@@ -290,14 +301,8 @@ namespace {
 			asset.widgets.push_back(widget);
 			widgetPos = nextWidget;
 		}
+		GameGUIAssetUtils::EnsureWidgetIds(asset);
 		GameGUIAssetUtils::RestoreLegacyPanelButtonGaps(asset);
-		for (GameGUIWidgetDef& widget : asset.widgets)
-		{
-			if (widget.type != "Button" || widget.text.empty() || widget.name == widget.text) continue;
-			const std::string previousName = widget.name;
-			widget.name = widget.text;
-			for (GameGUIWidgetDef& other : asset.widgets) if (other.parentName == previousName) other.parentName = widget.name;
-		}
 		GameGUIAssetUtils::NormalizeBindings(asset);
 		GameGUIAssetUtils::NormalizeParentHierarchy(asset);
 
@@ -361,7 +366,8 @@ void GameGUIManager::ApplySceneDestinations(GameGUIAsset& asset) const
 		if (!EqualsIgnoreCase(asset.name, action.assetName))
 			continue;
 		for (auto& widget : asset.widgets)
-			if (widget.name == action.widgetName && widget.action == GameGUIActionType::NewGame)
+			if ((widget.id == action.widgetName || (widget.id == widget.name && widget.text == action.widgetName)) &&
+				(widget.action == GameGUIActionType::NewGame || widget.action == GameGUIActionType::LoadScene))
 			{
 				widget.launchLevel = action.launchLevel;
 				break;
@@ -374,8 +380,8 @@ void GameGUIManager::RememberSceneDestinations(const GameGUIAsset& asset)
 	std::erase_if(m_sceneDestinations, [&asset](const auto& action)
 		{ return EqualsIgnoreCase(action.assetName, asset.name); });
 	for (const auto& widget : asset.widgets)
-		if (widget.action == GameGUIActionType::NewGame)
-			m_sceneDestinations.push_back({asset.name, widget.name, widget.launchLevel});
+		if (widget.action == GameGUIActionType::NewGame || widget.action == GameGUIActionType::LoadScene)
+			m_sceneDestinations.push_back({asset.name, widget.id, widget.launchLevel});
 	for (GameGUIAsset& loaded : m_assets)
 		if (EqualsIgnoreCase(loaded.name, asset.name))
 			ApplySceneDestinations(loaded);
@@ -389,7 +395,7 @@ void GameGUIManager::ReplaceSceneDestination(const std::string& previous, const 
 	{
 		bool changed = false;
 		for (auto& widget : asset.widgets)
-			if (widget.action == GameGUIActionType::NewGame && widget.launchLevel == previous)
+			if ((widget.action == GameGUIActionType::NewGame || widget.action == GameGUIActionType::LoadScene) && widget.launchLevel == previous)
 			{
 				widget.launchLevel = replacement;
 				changed = true;
@@ -427,16 +433,19 @@ void GameGUIManager::BeginFrame()
 
 void GameGUIManager::Draw()
 {
-	UpdateControllerNavigation();
 	if (m_runtime)
 	{
+		m_runtime->UpdateInputDeviceVisibility();
+		UpdateControllerNavigation();
 		m_runtime->Draw();
 	}
 }
 
 void GameGUIManager::UpdateControllerNavigation()
 {
-	if (!m_runtime || !Root::Current().State().IsGameMode())
+	const bool creatorPreview = Root::Current().State().IsEditorMode()
+		&& Root::Current().FrontEnd().FrontEndModeValue() == FrontEndMode::GameGUICreator;
+	if (!m_runtime || (!Root::Current().State().IsGameMode() && !creatorPreview))
 	{
 		return;
 	}
@@ -451,6 +460,7 @@ void GameGUIManager::UpdateControllerNavigation()
 	const bool dpadUpPressed = dpadUp && !m_previousDpadUp;
 	const bool dpadDownPressed = dpadDown && !m_previousDpadDown;
 	const bool acceptPressed = accept && !m_previousControllerAccept;
+	const bool acceptReleased = !accept && m_previousControllerAccept;
 	const bool backPressed = back && !m_previousControllerBack;
 	const bool deviceChanged = frame.deviceChangedThisFrame;
 	if (deviceChanged && frame.activeDevice == Input::ActiveInputDevice::MouseKeyboard)
@@ -481,7 +491,7 @@ void GameGUIManager::UpdateControllerNavigation()
 	// The input event that switches ownership to the gamepad should not also
 	// activate the first menu item. Navigation begins on the following frame.
 	if (!deviceChanged && frame.activeDevice == Input::ActiveInputDevice::Gamepad &&
-		connected && (dpadUpPressed || dpadDownPressed || acceptPressed))
+		connected && (dpadUpPressed || dpadDownPressed || acceptPressed || acceptReleased))
 	{
 		if (!m_runtime->HasControllerFocus())
 		{
@@ -496,6 +506,10 @@ void GameGUIManager::UpdateControllerNavigation()
 			m_runtime->NavigateControllerButtons(1);
 		}
 		if (acceptPressed)
+		{
+			m_runtime->PressFocusedControllerButton();
+		}
+		if (acceptReleased)
 		{
 			m_runtime->ActivateFocusedControllerButton();
 		}
@@ -558,6 +572,12 @@ void GameGUIManager::FocusFirstControllerButton()
 	{
 		m_runtime->FocusFirstControllerButton();
 	}
+}
+
+void GameGUIManager::ClearControllerFocus()
+{
+	if (m_runtime)
+		m_runtime->ClearControllerFocus();
 }
 
 void GameGUIManager::SetMenuNavigationMode(GameGUIMenuNavigationMode mode)
@@ -821,7 +841,7 @@ void GameGUIManager::DrawDiagnosticsWindow()
 			ImGui::BulletText(
 				"%s / %s -> %s",
 				asset.name.c_str(),
-				widget.name.c_str(),
+				widget.id.c_str(),
 				GameGUICreatorHelpers::ActionLabel(widget.action));
 		}
 	}
@@ -902,8 +922,8 @@ void GameGUIManager::ReturnToEditor()
 			root.Scenes().SetStartupLevelName(gameplayLevels.front());
 		}
 	}
-	// Play mode autosaves before starting. Restore the loaded scene to avoid
-	// reimporting all assets and rebuilding the project on return.
+	// Keep the editor's loaded scene instance alive when leaving play mode. A
+	// second SceneManager startup restarts gameplay and causes a black transition.
 	root.Gameplay().shutDown();
 	root.Scenes().startUp();
 	root.InputRef().ReleaseCursorForUI();
@@ -1103,12 +1123,12 @@ void GameGUIManager::AppendProjectState(std::string& contents) const
 		previewAssetWritten = previewAssetWritten || usePreview;
 		for (const GameGUIWidgetDef& widget : savedAsset.widgets)
 		{
-			if (widget.action != GameGUIActionType::NewGame)
+			if (widget.action != GameGUIActionType::NewGame && widget.action != GameGUIActionType::LoadScene)
 			{
 				continue;
 			}
 			contents += "gameguinewgame;" + ProjectStateFormat::EscapeField(savedAsset.name) + ";" +
-				ProjectStateFormat::EscapeField(widget.name) + ";" +
+				ProjectStateFormat::EscapeField(widget.id) + ";" +
 				ProjectStateFormat::EscapeField(widget.launchLevel) + "\n";
 		}
 	}
@@ -1116,17 +1136,17 @@ void GameGUIManager::AppendProjectState(std::string& contents) const
 	{
 		for (const GameGUIWidgetDef& widget : m_previewAsset.widgets)
 		{
-			if (widget.action != GameGUIActionType::NewGame)
+			if (widget.action != GameGUIActionType::NewGame && widget.action != GameGUIActionType::LoadScene)
 			{
 				continue;
 			}
 			contents += "gameguinewgame;" + ProjectStateFormat::EscapeField(m_previewAsset.name) + ";" +
-				ProjectStateFormat::EscapeField(widget.name) + ";" +
+				ProjectStateFormat::EscapeField(widget.id) + ";" +
 				ProjectStateFormat::EscapeField(widget.launchLevel) + "\n";
 		}
 	}
 	contents += "gameguinavigationmode;";
-	contents += m_menuNavigationMode == GameGUIMenuNavigationMode::TextHighlight ? "TextHighlight" : m_menuNavigationMode == GameGUIMenuNavigationMode::Boxed ? "Boxed" : "Pointer";
+	contents += m_menuNavigationMode == GameGUIMenuNavigationMode::Button ? "Button" : m_menuNavigationMode == GameGUIMenuNavigationMode::TextHighlight ? "TextHighlight" : m_menuNavigationMode == GameGUIMenuNavigationMode::Boxed ? "Boxed" : "Pointer";
 	contents += "\n";
 
 	const std::string activeGameGUIAsset = ActiveAssetName();
@@ -1151,7 +1171,7 @@ void GameGUIManager::ApplyProjectState(
 	SetSceneAssets(sceneAssets);
 	if (!navigationMode.empty())
 	{
-		SetMenuNavigationMode(navigationMode == "TextHighlight"
+		SetMenuNavigationMode(navigationMode == "Button" ? GameGUIMenuNavigationMode::Button : navigationMode == "TextHighlight"
 			? GameGUIMenuNavigationMode::TextHighlight
 			: navigationMode == "Boxed" ? GameGUIMenuNavigationMode::Boxed
 			: GameGUIMenuNavigationMode::Pointer);

@@ -6,14 +6,19 @@
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/Component.h"
 #include "Engine/Core/StbImage.h"
+#include "Engine/Core/GLHeaders.h"
 #include "Engine/Core/ProjectManager.h"
 
 #include <imgui.h>
 #include <MYGUI/MyGUI_Colour.h>
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cfloat>
+#include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -99,6 +104,8 @@ namespace GameGUICreatorHelpers {
 		{
 		case GameGUIActionType::NewGame:
 			return "New Game";
+		case GameGUIActionType::LoadScene:
+			return "Load Scene";
 		case GameGUIActionType::Pause:
 			return "Pause";
 		case GameGUIActionType::Resume:
@@ -118,6 +125,8 @@ namespace GameGUICreatorHelpers {
 		{
 		case GameGUIActionType::NewGame:
 			return "NewGame";
+		case GameGUIActionType::LoadScene:
+			return "LoadScene";
 		case GameGUIActionType::Pause:
 			return "Pause";
 		case GameGUIActionType::Resume:
@@ -160,6 +169,7 @@ namespace GameGUICreatorHelpers {
 		{
 			return GameGUIActionType::NewGame;
 		}
+		if (value == "LoadScene") return GameGUIActionType::LoadScene;
 		if (value == "Pause")
 		{
 			return GameGUIActionType::Pause;
@@ -205,7 +215,7 @@ namespace GameGUICreatorHelpers {
 
 			const auto it = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&currentParent](const GameGUIWidgetDef& widget)
 			{
-				return widget.name == currentParent;
+				return widget.id == currentParent;
 			});
 			if (it == asset.widgets.end())
 			{
@@ -361,34 +371,298 @@ namespace GameGUICreatorHelpers {
 
 	namespace
 	{
-		std::vector<std::filesystem::path> EnumerateTextures()
+		std::string Lowercase(std::string value)
 		{
-			std::vector<std::filesystem::path> textures;
-			std::error_code ec;
-			const std::filesystem::path root = TextureDirectory();
-
-			// If the texture root is missing, return an empty list instead of failing.
-			if (!std::filesystem::exists(root, ec) || ec)
+			std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c)
 			{
-				return textures;
+				return static_cast<char>(std::tolower(c));
+			});
+			return value;
+		}
+
+		struct TexturePickerPreview
+		{
+			std::filesystem::path path;
+			GLuint texture = 0;
+			int width = 0;
+			int height = 0;
+			bool fileChanged = false;
+
+			void Clear()
+			{
+				if (texture != 0)
+					glDeleteTextures(1, &texture);
+				*this = {};
 			}
 
-			// The combo stays flat by only listing the top-level texture directory.
-			for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(root, ec))
+			void Load(std::filesystem::path file)
 			{
-				if (ec)
+				Clear();
+				path = std::move(file);
+				std::error_code error;
+				if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, error)))
+					return;
+				StbImage image;
+				try
 				{
-					break;
+					image.loadFromFile(path.string());
+				}
+				catch (const std::exception&)
+				{
+					return;
 				}
 
-				if (entry.is_regular_file() && IsSupportedTextureFile(entry.path()))
+				GLint maxSize = 0;
+				glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);
+				if (image.getWidth() > maxSize || image.getHeight() > maxSize)
+					return;
+				width = image.getWidth();
+				height = image.getHeight();
+				GLint previousTexture = 0;
+				GLint previousAlignment = 0;
+				glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+				glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
+				glGenTextures(1, &texture);
+				if (!texture)
+					return;
+				glBindTexture(GL_TEXTURE_2D, texture);
+				glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+				glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.getData());
+				glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
+				glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
+			}
+		};
+
+		TexturePickerPreview texturePreview;
+
+		void DrawTexturePreview(float footerHeight)
+		{
+			if (ImGui::BeginChild("TexturePreview", ImVec2(0, -footerHeight), ImGuiChildFlags_Border))
+			{
+				if (texturePreview.path.empty())
+					ImGui::TextDisabled("Select an image to preview it.");
+				else
 				{
-					textures.push_back(entry.path());
+					ImGui::TextWrapped("%s", texturePreview.path.filename().string().c_str());
+					if (texturePreview.fileChanged)
+						ImGui::TextDisabled("Image changed or is unavailable. Refresh to try again.");
+					else if (texturePreview.texture)
+					{
+						ImGui::TextDisabled("%d x %d", texturePreview.width, texturePreview.height);
+						const ImVec2 space = ImGui::GetContentRegionAvail();
+						const float scale = std::min(space.x / texturePreview.width, space.y / texturePreview.height);
+						if (scale > 0.0f)
+						{
+							const ImVec2 size(texturePreview.width * scale, texturePreview.height * scale);
+							ImGui::Image(reinterpret_cast<ImTextureID>(static_cast<std::intptr_t>(texturePreview.texture)), size);
+						}
+					}
+					else
+						ImGui::TextDisabled("Image preview unavailable.");
+				}
+			}
+			ImGui::EndChild();
+		}
+
+		bool ApplyTexturePreview(const char* label, std::string& texturePath)
+		{
+			ImGui::BeginDisabled(texturePreview.texture == 0 || texturePreview.fileChanged);
+			const bool apply = ImGui::Button(label);
+			ImGui::EndDisabled();
+			if (!apply)
+				return false;
+
+			std::error_code error;
+			int width = 0;
+			int height = 0;
+			if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(texturePreview.path, error))
+				|| !GetTextureDimensions(texturePreview.path, width, height)
+				|| width != texturePreview.width || height != texturePreview.height)
+			{
+				texturePreview.fileChanged = true;
+				return false;
+			}
+			texturePath = MakePortableTexturePath(texturePreview.path);
+			return true;
+		}
+
+		bool BeginTexturePicker(const char* label, const std::string& value, const char* title)
+		{
+			const std::string id = std::to_string(ImGui::GetID(label));
+			const std::string popup = std::string(title) + "###GameGUITexturePicker" + id;
+			const std::string button = value + "###TexturePickerButton" + id;
+			if (ImGui::Button(button.c_str(), ImVec2(ImGui::CalcItemWidth(), 0)))
+				ImGui::OpenPopup(popup.c_str());
+			ImGui::SetItemTooltip("%s", value.c_str());
+			if (std::string_view(label).find("##") != 0)
+			{
+				ImGui::SameLine();
+				ImGui::TextUnformatted(label);
+			}
+
+			if (!ImGui::IsPopupOpen(popup.c_str()))
+				return false;
+			ImGui::SetNextWindowSize(ImVec2(730, 460), ImGuiCond_FirstUseEver);
+			ImGui::SetNextWindowSizeConstraints(ImVec2(450, 280), ImVec2(FLT_MAX, FLT_MAX));
+			return ImGui::BeginPopupModal(popup.c_str());
+		}
+
+		void DrawTextureBrowser(ImGuiID pickerId, const std::string& texturePath, float footerHeight)
+		{
+			struct Entry
+			{
+				std::string name;
+				std::filesystem::path path;
+				bool folder;
+			};
+			struct BrowserState
+			{
+				ImGuiID pickerId = 0;
+				std::filesystem::path root;
+				std::filesystem::path directory;
+				std::array<char, 128> filter{};
+				std::vector<Entry> entries;
+				bool needsRefresh = true;
+				bool readFailed = false;
+				bool resetScroll = false;
+			};
+			static BrowserState browser;
+			std::error_code error;
+			const auto root = std::filesystem::weakly_canonical(TextureDirectory(), error);
+			if (error || !std::filesystem::is_directory(root, error))
+			{
+				texturePreview.Clear();
+				if (ImGui::BeginChild("TextureFiles", ImVec2(0, -footerHeight), ImGuiChildFlags_Border))
+					ImGui::TextDisabled("Texture folder unavailable.");
+				ImGui::EndChild();
+				return;
+			}
+
+			if (ImGui::IsWindowAppearing() || browser.pickerId != pickerId || browser.root != root)
+			{
+				browser = {pickerId, root, root};
+				texturePreview.Clear();
+				if (!texturePath.empty())
+				{
+					const auto selectedDirectory = std::filesystem::weakly_canonical(
+						ResolveTexturePath(texturePath).parent_path(), error);
+					const auto relative = selectedDirectory.lexically_relative(root);
+					if (!error && !relative.empty() && *relative.begin() != ".."
+						&& std::filesystem::is_directory(selectedDirectory, error))
+					{
+						browser.directory = selectedDirectory;
+						texturePreview.Load(selectedDirectory / std::filesystem::path(texturePath).filename());
+					}
 				}
 			}
 
-			std::sort(textures.begin(), textures.end());
-			return textures;
+			auto openDirectory = [&](const std::filesystem::path& directory)
+			{
+				browser.directory = directory;
+				texturePreview.Clear();
+				browser.filter.fill(0);
+				browser.needsRefresh = true;
+				browser.resetScroll = true;
+			};
+
+			ImGui::BeginDisabled(browser.directory == root);
+			if (ImGui::Button("Up"))
+				openDirectory(browser.directory.parent_path());
+			ImGui::SameLine();
+			if (ImGui::Button("Textures"))
+				openDirectory(root);
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			if (ImGui::Button("Refresh"))
+			{
+				browser.needsRefresh = true;
+				if (!texturePreview.path.empty())
+					texturePreview.Load(texturePreview.path);
+			}
+
+			const auto relative = browser.directory.lexically_relative(root);
+			const std::string folderLabel = relative == "." ? "textures" : "textures/" + relative.generic_string();
+			ImGui::TextWrapped("%s", folderLabel.c_str());
+			ImGui::SetNextItemWidth(-1.0f);
+			if (ImGui::InputTextWithHint("##TextureFilter", "Filter images", browser.filter.data(), browser.filter.size()))
+				browser.resetScroll = true;
+
+			if (browser.needsRefresh)
+			{
+				browser.entries.clear();
+				error.clear();
+				for (std::filesystem::directory_iterator it(browser.directory, error), end;
+					!error && it != end; it.increment(error))
+				{
+					const auto& entry = *it;
+					const auto name = entry.path().filename().string();
+					if (name.empty() || name.front() == '.')
+						continue;
+					std::error_code entryError;
+					const auto status = entry.symlink_status(entryError);
+					if (std::filesystem::is_directory(status))
+						browser.entries.push_back({name, entry.path(), true});
+					else if (std::filesystem::is_regular_file(status) && IsSupportedTextureFile(entry.path()))
+					{
+						// Decode with the same loader the widget uses. Cache the list until navigation or refresh.
+						int width = 0;
+						int height = 0;
+						if (GetTextureDimensions(entry.path(), width, height))
+							browser.entries.push_back({name, entry.path(), false});
+					}
+				}
+				std::sort(browser.entries.begin(), browser.entries.end(), [](const Entry& left, const Entry& right)
+				{
+					if (left.folder != right.folder)
+						return left.folder;
+					return left.name < right.name;
+				});
+				browser.readFailed = static_cast<bool>(error);
+				browser.needsRefresh = false;
+			}
+
+			const float fileListWidth = ImGui::GetContentRegionAvail().x * 0.54f;
+			if (ImGui::BeginChild("TextureFiles", ImVec2(fileListWidth, -footerHeight), ImGuiChildFlags_Border))
+			{
+				if (browser.resetScroll)
+				{
+					ImGui::SetScrollY(0);
+					browser.resetScroll = false;
+				}
+				if (browser.readFailed)
+					ImGui::TextDisabled("Could not read this folder.");
+				const std::string filter = Lowercase(browser.filter.data());
+				bool hasVisibleEntries = false;
+				for (const auto& entry : browser.entries)
+				{
+					if (!entry.folder && Lowercase(entry.name).find(filter) == std::string::npos)
+						continue;
+					hasVisibleEntries = true;
+					if (entry.folder)
+					{
+						const std::string label = entry.name + "/";
+						if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_DontClosePopups))
+						{
+							openDirectory(entry.path);
+							break;
+						}
+					}
+					else if (ImGui::Selectable(entry.name.c_str(), texturePreview.path == entry.path, ImGuiSelectableFlags_DontClosePopups))
+					{
+						texturePreview.Load(entry.path);
+						break;
+					}
+				}
+				if (!hasVisibleEntries && !browser.readFailed)
+					ImGui::TextDisabled(filter.empty() ? "No usable images or folders." : "No matching images.");
+			}
+			ImGui::EndChild();
+			ImGui::SameLine();
+			DrawTexturePreview(footerHeight);
 		}
 
 		std::string ReadJsonStringField(const std::string& contents, const std::string& key, std::size_t start, std::size_t end)
@@ -417,96 +691,82 @@ namespace GameGUICreatorHelpers {
 
 	}
 
-	bool DrawTextureCombo(const char* label, std::string& texturePath, bool allowEmpty, const char* emptyLabel)
+	void ReleaseTexturePickerPreview()
 	{
-		bool changed = false;
-		const char* currentLabel = texturePath.empty() ? (allowEmpty ? emptyLabel : "<MyGUI Default>") : texturePath.c_str();
+		texturePreview.Clear();
+	}
 
-		if (ImGui::BeginCombo(label, currentLabel))
+	bool DrawTexturePicker(const char* label, std::string& texturePath, bool allowEmpty, const char* emptyLabel)
+	{
+		const std::string currentLabel = texturePath.empty() ? emptyLabel : texturePath;
+		const ImGuiID pickerId = ImGui::GetID(label);
+		if (!BeginTexturePicker(label, currentLabel, "Choose Texture"))
+			return false;
+
+		DrawTextureBrowser(pickerId, texturePath, ImGui::GetFrameHeightWithSpacing());
+		bool changed = ApplyTexturePreview("Use Texture", texturePath);
+		ImGui::SameLine();
+		if (allowEmpty)
 		{
-			// Give the user an explicit "no texture" choice when the caller allows it.
-			if (allowEmpty && ImGui::Selectable(emptyLabel, texturePath.empty()))
+			if (ImGui::Button(emptyLabel))
 			{
 				texturePath.clear();
 				changed = true;
 			}
-
-			// Build the texture list once per open combo.
-			const std::vector<std::filesystem::path> textures = EnumerateTextures();
-			for (const std::filesystem::path& tex : textures)
-			{
-				const std::string portable = MakePortableTexturePath(tex);
-				const bool selected = texturePath == portable;
-
-				if (ImGui::Selectable(portable.c_str(), selected))
-				{
-					texturePath = portable;
-					changed = true;
-				}
-			}
-
-			ImGui::EndCombo();
+			ImGui::SameLine();
 		}
+		if (ImGui::Button("Cancel") || changed)
+			ImGui::CloseCurrentPopup();
 
+		ImGui::EndPopup();
 		return changed;
 	}
 
-	bool DrawImageSpriteCombo(GameGUIWidgetDef& widget)
+	bool DrawImageSpritePicker(GameGUIWidgetDef& widget)
 	{
 		static constexpr const char* skinNames[] = {
-			"ButtonRightSkin", "ButtonLeftSkin", "ButtonUpSkin", "ButtonDownSkin"
+			"WhiteSkin", "ButtonRightSkin", "ButtonLeftSkin", "ButtonUpSkin", "ButtonDownSkin"
 		};
 		static constexpr const char* skinLabels[] = {
-			"Arrow Right", "Arrow Left", "Arrow Up", "Arrow Down"
+			"White Box", "Arrow Right", "Arrow Left", "Arrow Up", "Arrow Down"
 		};
 
-		std::string currentLabel = widget.solidWhiteBox ? "<White Box>"
-			: !widget.texture.empty() ? widget.texture : "<MyGUI Default>";
+		int selectedSkin = widget.solidWhiteBox ? 0 : -1;
 		if (!widget.solidWhiteBox && widget.texture.empty())
-			for (std::size_t i = 0; i < std::size(skinNames); ++i)
+			for (std::size_t i = 1; i < std::size(skinNames); ++i)
 				if (widget.skin == skinNames[i])
-					currentLabel = std::string("MyGUI: ") + skinLabels[i];
+					selectedSkin = static_cast<int>(i);
 
-		bool changed = false;
-		if (ImGui::BeginCombo("Sprite", currentLabel.c_str()))
+		std::string currentLabel = widget.texture.empty() ? "<MyGUI Default>" : widget.texture;
+		if (selectedSkin >= 0)
+			currentLabel = std::string("MyGUI: ") + skinLabels[selectedSkin];
+
+		const ImGuiID pickerId = ImGui::GetID("Sprite");
+		if (!BeginTexturePicker("Sprite", currentLabel, "Choose Sprite"))
+			return false;
+
+		const float footerHeight = ImGui::GetFrameHeightWithSpacing() * 2.0f;
+		DrawTextureBrowser(pickerId, widget.texture, footerHeight);
+		bool changed = ApplyTexturePreview("Use Sprite", widget.texture);
+		if (changed)
 		{
-			if (ImGui::Selectable("<White Box>", widget.solidWhiteBox))
-			{
-				widget.texture.clear();
-				widget.skin = "WhiteSkin";
-				widget.solidWhiteBox = true;
-				changed = true;
-			}
+			widget.skin = "ImageBox";
+			widget.solidWhiteBox = false;
+		}
+		ImGui::SameLine();
+		const bool cancel = ImGui::Button("Cancel");
 
-			ImGui::Separator();
-			ImGui::TextUnformatted("MyGUI Skins");
+		const char* skinLabel = selectedSkin >= 0 ? skinLabels[selectedSkin] : "<Select a skin>";
+		if (ImGui::BeginCombo("MyGUI Skins", skinLabel))
+		{
 			for (std::size_t i = 0; i < std::size(skinNames); ++i)
 			{
-				const bool selected = !widget.solidWhiteBox && widget.texture.empty() && widget.skin == skinNames[i];
-				const std::string label = std::string(skinLabels[i]) + "##" + skinNames[i];
-				if (ImGui::Selectable(label.c_str(), selected))
+				const bool selected = static_cast<int>(i) == selectedSkin;
+				if (ImGui::Selectable(skinLabels[i], selected))
 				{
 					widget.texture.clear();
 					widget.skin = skinNames[i];
-					widget.solidWhiteBox = false;
-					changed = true;
-				}
-				if (selected)
-					ImGui::SetItemDefaultFocus();
-			}
-
-			ImGui::Separator();
-			ImGui::TextUnformatted("Textures");
-			const std::vector<std::filesystem::path> textures = EnumerateTextures();
-			for (const std::filesystem::path& texture : textures)
-			{
-				const std::string portable = MakePortableTexturePath(texture);
-				const bool selected = widget.texture == portable;
-				if (ImGui::Selectable(portable.c_str(), selected))
-				{
-					widget.texture = portable;
-					widget.skin = "ImageBox";
-					widget.solidWhiteBox = false;
+					widget.solidWhiteBox = i == 0;
 					changed = true;
 				}
 				if (selected)
@@ -514,6 +774,10 @@ namespace GameGUICreatorHelpers {
 			}
 			ImGui::EndCombo();
 		}
+		if (cancel || changed)
+			ImGui::CloseCurrentPopup();
+
+		ImGui::EndPopup();
 		return changed;
 	}
 
@@ -698,7 +962,9 @@ namespace GameGUICreatorHelpers {
 		}
 
 		// Navigation mode is stored as a text label in the asset file.
-		if (contents.find("\"navigationMode\": \"TextHighlight\"") != std::string::npos)
+		if (contents.find("\"navigationMode\": \"Button\"") != std::string::npos)
+			asset.navigationMode = GameGUIMenuNavigationMode::Button;
+		else if (contents.find("\"navigationMode\": \"TextHighlight\"") != std::string::npos)
 		{
 			asset.navigationMode = GameGUIMenuNavigationMode::TextHighlight;
 		}
@@ -754,13 +1020,22 @@ namespace GameGUICreatorHelpers {
 			GameGUIWidgetDef widget;
 			widget.type = readField("\"type\":", widgetPos);
 			widget.name = readField("\"name\":", widgetPos);
+			widget.id = readField("\"id\":", widgetPos);
 			widget.parentName = readField("\"parent\":", widgetPos);
+			widget.inputDevice = GameGUIAssetUtils::InputDeviceFromString(readField("\"inputDevice\":", widgetPos));
+			widget.inputDeviceVariantSource = readField("\"inputDeviceVariantSource\":", widgetPos);
+			const std::string useAnyInputDevice = readField("\"useAnyInputDevice\":", widgetPos);
+			if (useAnyInputDevice == "true" || useAnyInputDevice == "false")
+				widget.useAnyInputDevice = useAnyInputDevice == "true";
 			const std::string anchorField = readField("\"anchor\":", widgetPos);
 			widget.anchor = anchorField.empty()
 				? GameGUIAssetUtils::LegacyAnchorForWidget(!widget.parentName.empty())
 				: GameGUIAssetUtils::AnchorFromString(anchorField);
 			widget.skin = readField("\"skin\":", widgetPos);
 			widget.useSkin = readField("\"useSkin\":", widgetPos).find("false") == std::string::npos;
+			widget.fitToScreen = readField("\"fitToScreen\":", widgetPos).find("true") != std::string::npos;
+			widget.fitRestoreWidth = ReadIntField(readField("\"fitRestoreWidth\":", widgetPos), 0);
+			widget.fitRestoreHeight = ReadIntField(readField("\"fitRestoreHeight\":", widgetPos), 0);
 			widget.uniformButtonSpacing = readField("\"uniformButtonSpacing\":", widgetPos).find("true") != std::string::npos;
 			widget.panelButtonUseSkin = readField("\"panelButtonUseSkin\":", widgetPos).find("false") == std::string::npos;
 			widget.panelButtonSkin = readField("\"panelButtonSkin\":", widgetPos);
@@ -851,26 +1126,8 @@ namespace GameGUICreatorHelpers {
 			asset.widgets.push_back(widget);
 			widgetPos = fieldLimit;
 		}
+		GameGUIAssetUtils::EnsureWidgetIds(asset);
 		GameGUIAssetUtils::RestoreLegacyPanelButtonGaps(asset);
-
-		// Older assets sometimes stored a button caption in `name`, so normalize that.
-		for (GameGUIWidgetDef& widget : asset.widgets)
-		{
-			if (widget.type != "Button" || widget.text.empty() || widget.name == widget.text)
-			{
-				continue;
-			}
-
-			const std::string previousName = widget.name;
-			widget.name = widget.text;
-			for (GameGUIWidgetDef& other : asset.widgets)
-			{
-				if (other.parentName == previousName)
-				{
-					other.parentName = widget.name;
-				}
-			}
-		}
 		GameGUIAssetUtils::NormalizeParentHierarchy(asset);
 		GameGUIAssetUtils::NormalizeBindings(asset);
 

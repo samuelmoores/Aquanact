@@ -160,16 +160,25 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 		}
 	}
 	ImGui::EndDisabled();
+
 	ImGui::Separator();
 
 	creator.RefreshActiveEditingPanel();
-	if (!creator.CurrentGameGUI().widgets.empty())
+	const bool hasPreviewWidgets = std::any_of(asset.widgets.begin(), asset.widgets.end(), [&creator, &asset](const GameGUIWidgetDef& widget)
 	{
-		const auto hasChildren = [&asset](const GameGUIWidgetDef& widget)
+		return creator.IsWidgetInPreview(asset, widget);
+	});
+	if (hasPreviewWidgets)
+	{
+		std::string draggedWidget;
+		std::string dropTarget;
+		bool insertAfter = false;
+		const auto hasChildren = [&asset, &creator](const GameGUIWidgetDef& widget)
 		{
-			return std::any_of(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& child)
+			return std::any_of(asset.widgets.begin(), asset.widgets.end(), [&widget, &creator, &asset](const GameGUIWidgetDef& child)
 			{
-				return child.parentName == widget.name;
+				return child.parentName == widget.id &&
+					creator.IsWidgetInPreview(asset, child);
 			});
 		};
 
@@ -179,7 +188,8 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 			for (std::size_t i = 0; i < asset.widgets.size(); ++i)
 			{
 				GameGUIWidgetDef& widget = asset.widgets[i];
-				if (widget.parentName != parentName)
+				if (widget.parentName != parentName ||
+					!creator.IsWidgetInPreview(asset, widget))
 				{
 					continue;
 				}
@@ -198,9 +208,14 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 
 				std::string label = widget.name;
 				if (widget.type == "Button" && widget.action == GameGUIActionType::SubPanel)
-					label += " -> " + (widget.targetPanel.empty() ? std::string("<missing panel>") : widget.targetPanel);
-				label += "##WidgetTree" + std::to_string(i);
-				const bool open = ImGui::TreeNodeEx(label.c_str(), flags);
+					{
+					const auto* panel = GameGUIAssetUtils::FindWidget(asset, widget.targetPanel);
+					label += " -> " + (panel ? panel->name : "<missing panel>");
+				}
+				ImGui::PushID(widget.id.c_str());
+				const bool open = ImGui::TreeNodeEx("WidgetRow", flags, "%s", label.c_str());
+				const ImVec2 rowMin = ImGui::GetItemRectMin();
+				const ImVec2 rowMax = ImGui::GetItemRectMax();
 				if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
 				{
 					creator.m_selectedWidgetIndex = static_cast<int>(i);
@@ -212,19 +227,52 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 					}
 				}
 
+				if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers))
+				{
+					ImGui::SetDragDropPayload("AQUANACT_GUI_WIDGET", widget.id.c_str(), widget.id.size() + 1);
+					ImGui::TextUnformatted(widget.name.c_str());
+					ImGui::EndDragDropSource();
+				}
+				if (const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+					payload && payload->IsDataType("AQUANACT_GUI_WIDGET"))
+				{
+					const auto* source = GameGUIAssetUtils::FindWidget(asset, static_cast<const char*>(payload->Data));
+					if (source && source != &widget && source->parentName == widget.parentName && ImGui::BeginDragDropTarget())
+					{
+						const auto flags = ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
+						if (const ImGuiPayload* drop = ImGui::AcceptDragDropPayload("AQUANACT_GUI_WIDGET", flags))
+						{
+							const bool after = ImGui::GetMousePos().y >= (rowMin.y + rowMax.y) * 0.5f;
+							const float y = after ? rowMax.y : rowMin.y;
+							ImGui::GetWindowDrawList()->AddLine(ImVec2(rowMin.x, y), ImVec2(rowMax.x, y),
+								ImGui::GetColorU32(ImGuiCol_DragDropTarget), 2.0f);
+							if (drop->IsDelivery())
+							{
+								draggedWidget = source->id;
+								dropTarget = widget.id;
+								insertAfter = after;
+							}
+						}
+						ImGui::EndDragDropTarget();
+					}
+				}
+
 				if (widgetHasChildren && open)
 				{
-					drawChildren(widget.name);
+					drawChildren(widget.id);
 					ImGui::TreePop();
 				}
+				ImGui::PopID();
 			}
 		};
 
 		drawChildren("");
+		if (!draggedWidget.empty())
+			creator.ReorderWidget(draggedWidget, dropTarget, insertAfter);
 	}
 	else
 	{
-		ImGui::TextUnformatted("No widgets.");
+		ImGui::TextUnformatted("No widgets in this preview variant.");
 	}
 	ImGui::End();
 }
@@ -262,6 +310,40 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 	}
 
 	GameGUIWidgetDef& widget = asset.widgets[static_cast<std::size_t>(creator.m_selectedWidgetIndex)];
+	char nameBuffer[256] = {};
+	std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", widget.name.c_str());
+	if (ImGui::InputText("Name", nameBuffer, sizeof(nameBuffer)) && nameBuffer[0] != '\0')
+	{
+		widget.name = nameBuffer;
+		asset.savedOnDisk = false;
+	}
+	if (widget.parentName.empty())
+	{
+		bool anyDevice = GameGUIAssetUtils::UsesAnyInputDevice(asset, widget);
+		if (ImGui::Checkbox("Any device", &anyDevice))
+		{
+			creator.ShowWidgetDeviceVersion(widget.id,
+				anyDevice ? GameGUIInputDevice::Any : GameGUIInputDevice::KeyboardMouse, true);
+			ImGui::End();
+			return;
+		}
+		if (!anyDevice)
+		{
+			ImGui::Indent();
+			const bool keyboard = ImGui::RadioButton("Keyboard / Mouse", widget.inputDevice == GameGUIInputDevice::KeyboardMouse);
+			const bool playStation = ImGui::RadioButton("PlayStation", widget.inputDevice == GameGUIInputDevice::PlayStationController);
+			ImGui::Unindent();
+			if (keyboard || playStation)
+			{
+				if ((keyboard && widget.inputDevice != GameGUIInputDevice::KeyboardMouse)
+					|| (playStation && widget.inputDevice != GameGUIInputDevice::PlayStationController))
+					creator.ShowWidgetDeviceVersion(widget.id, keyboard
+						? GameGUIInputDevice::KeyboardMouse : GameGUIInputDevice::PlayStationController, false);
+				ImGui::End();
+				return;
+			}
+		}
+	}
 
 	if (widget.type == "Button")
 	{
@@ -306,7 +388,7 @@ void GameGUICreatorView::DrawWidgetDetails(GameGUICreator& creator)
 		{
 			const auto parent = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& candidate)
 			{
-				return candidate.name == widget.parentName;
+				return candidate.id == widget.parentName;
 			});
 			if (parent != asset.widgets.end())
 			{
@@ -601,6 +683,9 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 				const bool pointerSelected = creator.m_menuNavigationMode == GameGUICreator::MenuNavigationMode::Pointer;
 				const bool textSelected = creator.m_menuNavigationMode == GameGUICreator::MenuNavigationMode::TextHighlight;
 				const bool boxedSelected = creator.m_menuNavigationMode == GameGUICreator::MenuNavigationMode::Boxed;
+				const bool buttonSelected = creator.m_menuNavigationMode == GameGUICreator::MenuNavigationMode::Button;
+				if (ImGui::MenuItem("Default", nullptr, buttonSelected))
+					creator.SetMenuNavigationMode(GameGUICreator::MenuNavigationMode::Button);
 				if (ImGui::MenuItem("Pointer", nullptr, pointerSelected))
 				{
 					creator.SetMenuNavigationMode(GameGUICreator::MenuNavigationMode::Pointer);
@@ -708,6 +793,9 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 			ImGui::Separator();
 
 		int mode = static_cast<int>(creator.m_menuNavigationMode);
+		if (ImGui::RadioButton("Default", mode == static_cast<int>(GameGUICreator::MenuNavigationMode::Button)))
+			mode = static_cast<int>(GameGUICreator::MenuNavigationMode::Button);
+		ImGui::SameLine();
 		if (ImGui::RadioButton("Pointer", mode == static_cast<int>(GameGUICreator::MenuNavigationMode::Pointer)))
 		{
 			mode = static_cast<int>(GameGUICreator::MenuNavigationMode::Pointer);
@@ -731,6 +819,11 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 		if (creator.m_menuNavigationMode == GameGUICreator::MenuNavigationMode::Boxed)
 		{
 			GameGUIAsset& asset = creator.CurrentGameGUI();
+			if (ImGui::Checkbox("Preview navigation indicator", &creator.m_previewNavigationIndicator))
+			{
+				if (creator.m_previewNavigationIndicator) Root::Current().FrontEnd().RuntimeGUI().FocusFirstControllerButton();
+				else Root::Current().FrontEnd().RuntimeGUI().ClearControllerFocus();
+			}
 			ImGui::PushItemWidth(120.0f);
 			const bool paddingChanged = ImGui::SliderInt("Box padding", &creator.m_boxPadding, 0, 40);
 			const bool offsetXChanged = ImGui::SliderInt("Box offset X", &creator.m_boxOffsetX, -40, 40);
@@ -757,6 +850,11 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 		else if (creator.m_menuNavigationMode == GameGUICreator::MenuNavigationMode::Pointer)
 		{
 			GameGUIAsset& asset = creator.CurrentGameGUI();
+			if (ImGui::Checkbox("Preview navigation indicator", &creator.m_previewNavigationIndicator))
+			{
+				if (creator.m_previewNavigationIndicator) Root::Current().FrontEnd().RuntimeGUI().FocusFirstControllerButton();
+				else Root::Current().FrontEnd().RuntimeGUI().ClearControllerFocus();
+			}
 			const bool sizeChanged = ImGui::SliderInt("Pointer size", &creator.m_pointerWidth, 8, 100);
 			const bool offsetChanged = ImGui::SliderInt("Pointer offset", &creator.m_pointerGap, 0, 80);
 			if (sizeChanged || offsetChanged)
@@ -774,7 +872,7 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 				creator.SyncRuntimePreview();
 			}
 		}
-		else
+		else if (creator.m_menuNavigationMode == GameGUICreator::MenuNavigationMode::TextHighlight)
 		{
 			GameGUIAsset& asset = creator.CurrentGameGUI();
 			float highlightColour[3] = { creator.m_highlightR, creator.m_highlightG, creator.m_highlightB };
@@ -795,6 +893,10 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 		}
 		ImGui::End();
 	}
+	if (creator.m_previewNavigationIndicator &&
+		(creator.m_menuNavigationMode == GameGUICreator::MenuNavigationMode::Pointer ||
+		 creator.m_menuNavigationMode == GameGUICreator::MenuNavigationMode::Boxed))
+		Root::Current().FrontEnd().RuntimeGUI().FocusFirstControllerButton();
 
 	Scene* activeScene = Root::Current().Scenes().ActiveLevel();
 	const CameraPathData& cameraPath = activeScene

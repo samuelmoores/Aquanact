@@ -10,7 +10,7 @@
 class StbImage
 {
     int m_width, m_height, m_bpp, m_channels;
-    std::unique_ptr<unsigned char[]> m_data = nullptr;
+    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> m_data{nullptr, stbi_image_free};
 
 public:
     StbImage();

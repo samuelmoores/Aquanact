@@ -16,7 +16,7 @@ void StbImage::loadFromFile(const std::string& filepath) {
     if (data == nullptr)
         throw std::runtime_error("Could not load file " + filepath);
 
-    m_data = std::unique_ptr<unsigned char[]>(data);
+    m_data.reset(data);
 }
 
 void StbImage::loadFromMemory(const aiTexture* embeddedTexture)
@@ -30,7 +30,7 @@ void StbImage::loadFromMemory(const aiTexture* embeddedTexture)
     if (data == nullptr)
         throw std::runtime_error("Could not load file from memory");
 
-    m_data = std::unique_ptr<unsigned char[]>(data);
+    m_data.reset(data);
 }
 
 int StbImage::getWidth() const { return m_width; }

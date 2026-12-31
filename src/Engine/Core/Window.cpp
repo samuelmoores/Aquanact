@@ -113,6 +113,14 @@ void Window::GetFramebufferSize(int& width, int& height) const
     glfwGetFramebufferSize(m_glfwWindow, &width, &height);
 }
 
+void Window::GetWindowSize(int& width, int& height) const
+{
+    width = 0;
+    height = 0;
+    if (m_glfwWindow)
+        glfwGetWindowSize(m_glfwWindow, &width, &height);
+}
+
 bool Window::ShouldClose() const
 {
     return glfwWindowShouldClose(m_glfwWindow);

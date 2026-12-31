@@ -28,9 +28,10 @@ extern "C" int glfwGetGamepadState(int, GLFWgamepadstate* state)
 #include <MYGUI/MyGUI_InputManager.h>
 #include <MYGUI/MyGUI_MouseButton.h>
 
-// -----------------------------------------------------------------------------
-// Cursor and active-device implementation helpers
-// -----------------------------------------------------------------------------
+namespace
+{
+	constexpr float StickDeadzone = 0.15f;
+}
 
 // -----------------------------------------------------------------------------
 // Lifecycle and frame processing
@@ -51,7 +52,6 @@ void Input::startUp(Window& window)
 	m_lookActive = false;
 	m_lookBecameActive = false;
 	m_gameplayFocusActive = false;
-	m_revealCursorThisFrame = false;
 	m_runtimeOverlayOpen = false;
 	m_mouseCapturedByUI = false;
 	m_windowFocused = false;
@@ -63,8 +63,6 @@ void Input::startUp(Window& window)
 	m_lastInjectedMousePresses = 0;
 	m_lastInjectedMouseReleases = 0;
 	m_pendingMouseEvents.clear();
-	m_previousMouseButtonCallback = nullptr;
-	m_previousCursorPosCallback = nullptr;
 
 	// Establish the initial cursor baseline before callbacks can report motion.
 	// Without this baseline, the first cursor event could look like a large
@@ -74,28 +72,13 @@ void Input::startUp(Window& window)
 	glfwGetCursorPos(m_window->GLFW(), &x, &y);
 	m_lastCursorPos = glm::vec2(static_cast<float>(x), static_cast<float>(y));
 	m_lastReportedCursorPos = m_lastCursorPos;
-	m_mouseMoveSerial = 0;
-	m_lastMouseMoveSerial = 0;
-	m_mouseButtonActivityThisFrame = false;
+	m_mouseKeyboardActivityThisFrame = false;
 
-	// Start each session with deterministic device/cursor state. The frame
-	// router may change ownership on the first processed frame after startup.
-	m_previousGamepadState = {};
-	m_previousGamepadStateValid = false;
-	if (ControllerConnected())
-	{
-		GLFWgamepadstate gamepadState{};
-		if (glfwGetGamepadState(GLFW_JOYSTICK_1, &gamepadState) == GLFW_TRUE)
-		{
-			m_previousGamepadState = gamepadState;
-			m_previousGamepadStateValid = true;
-		}
-	}
-	// A connected gamepad owns the initial menu cursor. Mouse activity can
-	// transfer ownership back to mouse/keyboard in UpdateCursorMode().
+	// Keep the primary controller's initial menu ownership when connected.
 	m_activeDevice = ControllerConnected()
 		? ActiveInputDevice::Gamepad
 		: ActiveInputDevice::MouseKeyboard;
+	m_gamepads = {};
 	m_deviceChangedThisFrame = false;
 	// Startup begins in the editor context, so the native cursor must remain
 	// available. If a controller is already being used, the first menu-context
@@ -108,6 +91,7 @@ void Input::startUp(Window& window)
 	glfwSetWindowUserPointer(m_window->GLFW(), this);
 	m_previousMouseButtonCallback = glfwSetMouseButtonCallback(m_window->GLFW(), &Input::MouseButtonCallback);
 	m_previousCursorPosCallback = glfwSetCursorPosCallback(m_window->GLFW(), &Input::CursorPosCallback);
+	m_previousKeyCallback = glfwSetKeyCallback(m_window->GLFW(), &Input::KeyCallback);
 }
 
 void Input::shutDown()
@@ -119,19 +103,20 @@ void Input::shutDown()
 	{
 		glfwSetMouseButtonCallback(m_window->GLFW(), m_previousMouseButtonCallback);
 		glfwSetCursorPosCallback(m_window->GLFW(), m_previousCursorPosCallback);
+		glfwSetKeyCallback(m_window->GLFW(), m_previousKeyCallback);
 	}
 	m_window = nullptr;
 	m_previousMouseButtonCallback = nullptr;
 	m_previousCursorPosCallback = nullptr;
+	m_previousKeyCallback = nullptr;
 	m_lookActive = false;
 	m_ignoreMouseDeltaOnce = false;
 	m_lookBecameActive = false;
-	m_previousGamepadState = {};
-	m_previousGamepadStateValid = false;
 	m_activeDevice = ActiveInputDevice::MouseKeyboard;
+	m_gamepads = {};
 	m_deviceChangedThisFrame = false;
 	m_mouseDelta = glm::vec2(0.0f);
-	m_mouseButtonActivityThisFrame = false;
+	m_mouseKeyboardActivityThisFrame = false;
 	m_pendingMouseEvents.clear();
 }
 
@@ -168,10 +153,9 @@ void Input::Update()
 	m_lookBecameActive = false;
 	m_deviceChangedThisFrame = false;
 
-	// Resolve cursor visibility once from the current game and focus state.
+	UpdateActiveDevice();
 	UpdateCursorMode(gameMode);
-	m_lastMouseMoveSerial = m_mouseMoveSerial;
-	m_mouseButtonActivityThisFrame = false;
+	m_mouseKeyboardActivityThisFrame = false;
 
 	// Do not process gameplay or camera input while the window is unfocused.
 	if (!m_windowFocused)
@@ -297,8 +281,6 @@ void Input::ReleaseCursorForUI()
 
 void Input::RevealCursorForFrame()
 {
-	m_revealCursorThisFrame = true;
-	SetActiveDevice(ActiveInputDevice::MouseKeyboard);
 	UnhideMouseCursor();
 }
 
@@ -386,36 +368,27 @@ bool Input::MouseButtonDown(int button) const
 
 bool Input::ControllerButtonDown(int button, int joystick) const
 {
-	if (!m_windowFocused || !glfwJoystickIsGamepad(joystick))
-	{
-		return false;
-	}
-
-	GLFWgamepadstate state{};
-	return glfwGetGamepadState(joystick, &state) == GLFW_TRUE
-		&& button >= 0
-		&& button <= GLFW_GAMEPAD_BUTTON_LAST
-		&& state.buttons[button] == GLFW_PRESS;
+	const GLFWgamepadstate* state = GamepadState(joystick);
+	return state && button >= 0 && button <= GLFW_GAMEPAD_BUTTON_LAST
+		&& state->buttons[button] == GLFW_PRESS;
 }
 
 float Input::ControllerAxisValue(int axis, int joystick) const
 {
-	if (!m_windowFocused || !glfwJoystickIsGamepad(joystick))
-	{
+	const GLFWgamepadstate* state = GamepadState(joystick);
+	if (!state || axis < 0 || axis > GLFW_GAMEPAD_AXIS_LAST)
 		return 0.0f;
-	}
 
-	GLFWgamepadstate state{};
-	if (glfwGetGamepadState(joystick, &state) != GLFW_TRUE
-		|| axis < 0
-		|| axis > GLFW_GAMEPAD_AXIS_LAST)
-	{
-		return 0.0f;
-	}
+	const float value = state->axes[axis];
+	return std::abs(value) >= StickDeadzone ? value : 0.0f;
+}
 
-	const float value = state.axes[axis];
-	const float deadzone = 0.15f;
-	return std::abs(value) >= deadzone ? value : 0.0f;
+const GLFWgamepadstate* Input::GamepadState(int joystick) const
+{
+	if (!m_windowFocused || joystick < GLFW_JOYSTICK_1 || joystick > GLFW_JOYSTICK_LAST)
+		return nullptr;
+	const GamepadSample& sample = m_gamepads[joystick];
+	return sample.connected ? &sample.state : nullptr;
 }
 
 // -----------------------------------------------------------------------------
@@ -484,12 +457,24 @@ void Input::CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
 	}
 }
 
+void Input::KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mods)
+{
+	if (auto* input = static_cast<Input*>(glfwGetWindowUserPointer(window)))
+	{
+		if (action == GLFW_PRESS)
+			input->m_mouseKeyboardActivityThisFrame = true;
+		if (input->m_previousKeyCallback)
+			input->m_previousKeyCallback(window, key, scancode, action, mods);
+	}
+}
+
 // -----------------------------------------------------------------------------
 // Callback event collection and frame publication
 // -----------------------------------------------------------------------------
 void Input::HandleMouseButton(int button, int action)
 {
-	m_mouseButtonActivityThisFrame = true;
+	if (action == GLFW_PRESS)
+		m_mouseKeyboardActivityThisFrame = true;
 	if (!m_window || button != GLFW_MOUSE_BUTTON_LEFT)
 	{
 		return;
@@ -531,7 +516,7 @@ void Input::HandleCursorPos(double xpos, double ypos)
 	const glm::vec2 movement = cursorPos - m_lastReportedCursorPos;
 	if (std::abs(movement.x) > 0.01f || std::abs(movement.y) > 0.01f)
 	{
-		++m_mouseMoveSerial;
+		m_mouseKeyboardActivityThisFrame = true;
 		m_lastReportedCursorPos = cursorPos;
 	}
 	if (!m_window)
@@ -632,98 +617,63 @@ void Input::ReleaseCursorFocus()
 	}
 }
 
-void Input::UpdateCursorMode(bool gameMode)
+void Input::UpdateActiveDevice()
 {
-	// Outside a focused game window, the Windows cursor must remain available.
-	if (!gameMode || !m_windowFocused)
+	if (!m_windowFocused)
 	{
-		m_previousGamepadStateValid = false;
+		m_gamepads = {};
 		SetActiveDevice(ActiveInputDevice::MouseKeyboard);
-		UnhideMouseCursor();
 		return;
 	}
-	if (m_runtimeOverlayOpen)
-	{
-		m_lookActive = false;
-		m_ignoreMouseDeltaOnce = true;
-		SetActiveDevice(ActiveInputDevice::MouseKeyboard);
-		UnhideMouseCursor();
-		return;
-	}
-	if (m_revealCursorThisFrame)
-	{
-		m_revealCursorThisFrame = false;
-	}
 
-	const bool mainMenuActive = m_context == InputContext::MainMenu;
-	const bool paused = m_context == InputContext::Paused;
-
-	// Physical mouse activity and controller activity both participate in device
-	// ownership. This applies during gameplay as well as menus, so a controller
-	// press cannot leave the cursor visible after a previous mouse interaction.
-	const bool mouseInUse = m_mouseMoveSerial != m_lastMouseMoveSerial;
-	const bool mouseActivity = m_mouseButtonActivityThisFrame;
-
-	const bool controllerConnected = ControllerConnected();
-	bool controllerActivityDetected = false;
-	if (controllerConnected)
+	// GameGUI and Input Actions both use these samples for the rest of the frame.
+	bool controllerConnected = false;
+	bool controllerActivity = false;
+	for (int joystick = GLFW_JOYSTICK_1; joystick <= GLFW_JOYSTICK_LAST; ++joystick)
 	{
-		GLFWgamepadstate gamepadState{};
-		if (glfwGetGamepadState(GLFW_JOYSTICK_1, &gamepadState) == GLFW_TRUE)
+		GamepadSample& previous = m_gamepads[joystick];
+		GamepadSample current;
+		current.connected = glfwGetGamepadState(joystick, &current.state) == GLFW_TRUE;
+		if (current.connected)
 		{
+			controllerConnected = true;
 			for (int button = 0; button <= GLFW_GAMEPAD_BUTTON_LAST; ++button)
 			{
-				const bool pressed = gamepadState.buttons[button] == GLFW_PRESS;
-				const bool wasPressed = m_previousGamepadStateValid &&
-					m_previousGamepadState.buttons[button] == GLFW_PRESS;
-				controllerActivityDetected |= pressed && !wasPressed;
+				const bool wasPressed = previous.connected && previous.state.buttons[button] == GLFW_PRESS;
+				controllerActivity |= current.state.buttons[button] == GLFW_PRESS && !wasPressed;
 			}
 			for (int axis = 0; axis <= GLFW_GAMEPAD_AXIS_LAST; ++axis)
 			{
-				const float value = gamepadState.axes[axis];
-				const float previousValue = m_previousGamepadStateValid
-					? m_previousGamepadState.axes[axis]
-					: (axis >= GLFW_GAMEPAD_AXIS_LEFT_TRIGGER ? -1.0f : 0.0f);
 				const bool trigger = axis >= GLFW_GAMEPAD_AXIS_LEFT_TRIGGER;
-				const bool outsideDeadzone = trigger ? value > -0.75f : std::abs(value) > 0.25f;
-				controllerActivityDetected |= outsideDeadzone && std::abs(value - previousValue) > 0.05f;
+				const float value = current.state.axes[axis];
+				const float before = previous.connected ? previous.state.axes[axis] : (trigger ? -1.0f : 0.0f);
+				const bool active = trigger ? value > -0.75f : std::abs(value) >= StickDeadzone;
+				const bool wasActive = trigger ? before > -0.75f : std::abs(before) >= StickDeadzone;
+				// Detect crossing the deadzone even if the stick moves slowly.
+				controllerActivity |= active && (!wasActive || std::abs(value - before) > 0.05f);
 			}
-			m_previousGamepadState = gamepadState;
-			m_previousGamepadStateValid = true;
 		}
-		else
-		{
-			m_previousGamepadStateValid = false;
-		}
-	}
-	else
-	{
-		m_previousGamepadStateValid = false;
-		if (m_activeDevice == ActiveInputDevice::Gamepad)
-		{
-			SetActiveDevice(ActiveInputDevice::MouseKeyboard);
-		}
+		previous = current;
 	}
 
-	if (controllerActivityDetected)
-	{
+	// A new controller event takes precedence if both devices report input in the same frame.
+	if (controllerActivity)
 		SetActiveDevice(ActiveInputDevice::Gamepad);
-		// The first real controller event immediately transfers cursor ownership
-		// to the gamepad. Mouse movement below can reclaim it on the same frame.
-		HideMouseCursor();
-	}
-	if (mouseInUse || mouseActivity)
-	{
+	else if (m_mouseKeyboardActivityThisFrame || !controllerConnected)
 		SetActiveDevice(ActiveInputDevice::MouseKeyboard);
+}
+
+void Input::UpdateCursorMode(bool gameMode)
+{
+	// The debug overlay needs a visible cursor regardless of the device used by the HUD.
+	if (!m_windowFocused || !gameMode || m_runtimeOverlayOpen)
+	{
+		UnhideMouseCursor();
+		return;
 	}
 
-	const bool controllerInUse = controllerConnected &&
-		m_activeDevice == ActiveInputDevice::Gamepad;
-
-	// Menus always expose the mouse unless a connected controller currently
-	// owns input. Any physical mouse movement or click above transfers ownership
-	// back to mouse/keyboard and restores the cursor in this same update.
-	if (mainMenuActive || paused)
+	const bool controllerInUse = m_activeDevice == ActiveInputDevice::Gamepad;
+	if (m_context == InputContext::MainMenu || m_context == InputContext::Paused)
 	{
 		if (controllerInUse)
 		{
@@ -735,7 +685,6 @@ void Input::UpdateCursorMode(bool gameMode)
 		}
 		return;
 	}
-
 	if (controllerInUse)
 	{
 		HideMouseCursor();
@@ -756,11 +705,8 @@ void Input::UpdateCursorMode(bool gameMode)
 
 void Input::SetActiveDevice(ActiveInputDevice device)
 {
-	if (m_activeDevice != device)
-	{
-		m_activeDevice = device;
-		m_deviceChangedThisFrame = true;
-	}
+	m_deviceChangedThisFrame = m_activeDevice != device;
+	m_activeDevice = device;
 }
 
 // -----------------------------------------------------------------------------
@@ -768,6 +714,14 @@ void Input::SetActiveDevice(ActiveInputDevice device)
 // -----------------------------------------------------------------------------
 bool Input::UpdateGameLook(bool gameMode)
 {
+	if (m_runtimeOverlayOpen)
+	{
+		m_lookActive = false;
+		m_ignoreMouseDeltaOnce = true;
+		m_mouseDelta = glm::vec2(0.0f);
+		return true;
+	}
+
 	// Game look starts on a mouse click unless the UI currently owns the mouse.
 	const bool escapePressed = glfwGetKey(m_window->GLFW(), GLFW_KEY_ESCAPE) == GLFW_PRESS;
 	if (!gameMode) return true;

@@ -1,0 +1,116 @@
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=1
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=1 guiMode=0 captureKeyboard=0
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=0 captureKeyboard=1
+escapeDown=true pauseDown=1 pausePressed=1 gameMode=1 gameplayState=1 guiMode=1 captureKeyboard=0
+dispatch TogglePause
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=1 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=1 captureKeyboard=0
+escapeDown=true pauseDown=1 pausePressed=0 gameMode=1 gameplayState=2 guiMode=1 captureKeyboard=0
+dispatch TogglePause
+dispatch TogglePause
+dispatch TogglePause
+dispatch TogglePause

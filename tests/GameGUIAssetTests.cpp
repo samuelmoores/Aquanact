@@ -8,7 +8,7 @@ namespace
 	{
 		GameGUIWidgetDef panel;
 		panel.type = "Panel";
-		panel.name = name;
+		panel.id = panel.name = name;
 		return panel;
 	}
 
@@ -16,7 +16,7 @@ namespace
 	{
 		GameGUIWidgetDef button;
 		button.type = "Button";
-		button.name = name;
+		button.id = button.name = name;
 		button.parentName = parent;
 		button.action = GameGUIActionType::SubPanel;
 		button.targetPanel = target;
@@ -86,13 +86,13 @@ int main()
 
 	const GameGUIPanelTransition forward = GameGUIAssetUtils::ResolveSubPanelTransition(asset, "Open Options");
 	assert(forward);
-	assert(forward.sourcePanel->name == "Main");
-	assert(forward.targetPanel->name == "Options");
+	assert(forward.sourcePanel->id == "Main");
+	assert(forward.targetPanel->id == "Options");
 
 	const GameGUIPanelTransition back = GameGUIAssetUtils::ResolveSubPanelTransition(asset, "Back");
 	assert(back);
-	assert(back.sourcePanel->name == "Options");
-	assert(back.targetPanel->name == "Main");
+	assert(back.sourcePanel->id == "Options");
+	assert(back.targetPanel->id == "Main");
 
 	asset.widgets.push_back(SubPanelButton("Missing", "Main", "Credits"));
 	assert(!GameGUIAssetUtils::ResolveSubPanelTransition(asset, "Missing"));
@@ -102,5 +102,58 @@ int main()
 
 	asset.widgets.push_back(SubPanelButton("Standalone", "", "Options"));
 	assert(!GameGUIAssetUtils::ResolveSubPanelTransition(asset, "Standalone"));
+
+	// Switching one root to Any must hide its variants and preserve their edits,
+	// even while another root in the asset keeps using device-specific widgets.
+	using namespace GameGUIAssetUtils;
+	using Device = GameGUIInputDevice;
+	GameGUIAsset hud;
+	hud.widgets = {Panel("Interact"), SubPanelButton("Prompt", "Interact", "CharacterEditor"), Panel("CharacterEditor")};
+	const auto keyboard = CopyMissingDeviceTree(hud, "Interact", Device::KeyboardMouse);
+	const auto playStation = CopyMissingDeviceTree(hud, "Interact", Device::PlayStationController);
+	assert(keyboard == "Interact__KeyboardMouse" && playStation == "Interact__PlayStation");
+	assert(FindWidget(hud, keyboard)->name == "Interact" && FindWidget(hud, playStation)->name == "Interact");
+	assert(FindWidget(hud, "Prompt__PlayStation")->name == "Prompt");
+	hud.widgets.back().text = "[x]";
+	const auto characterVariant = CopyMissingDeviceTree(hud, "CharacterEditor", Device::KeyboardMouse);
+	hud.widgets[2].useAnyInputDevice = true;
+	assert(CopyMissingDeviceTree(hud, "Interact", Device::PlayStationController) == playStation);
+	GameGUIAsset runtimeHud = hud;
+	RemoveInactiveDeviceTrees(runtimeHud);
+	assert(!FindWidget(runtimeHud, "Interact") && !FindWidget(runtimeHud, "Prompt"));
+	assert(FindWidget(runtimeHud, keyboard) && FindWidget(runtimeHud, playStation));
+	const auto* controllerPrompt = FindWidget(runtimeHud, "Prompt__PlayStation");
+	assert(controllerPrompt && controllerPrompt->parentName == playStation && controllerPrompt->text == "[x]");
+	assert(FindWidget(runtimeHud, "CharacterEditor") && !FindWidget(runtimeHud, characterVariant));
+
+	hud.widgets[0].useAnyInputDevice = true;
+	runtimeHud = hud;
+	RemoveInactiveDeviceTrees(runtimeHud);
+	assert(FindWidget(runtimeHud, "Interact") && FindWidget(runtimeHud, "Prompt"));
+	assert(!FindWidget(runtimeHud, playStation) && !FindWidget(runtimeHud, "Prompt__PlayStation"));
+	assert(FindWidget(hud, "Prompt__PlayStation")->text == "[x]");
+
+	GameGUIAsset duplicateLabels;
+	duplicateLabels.widgets = {Panel("Legacy Panel"), Panel("Options"),
+		SubPanelButton("Open Options", "Legacy Panel", "Options")};
+	for (auto& widget : duplicateLabels.widgets)
+		widget.id.clear();
+	EnsureWidgetIds(duplicateLabels);
+	duplicateLabels.widgets[0].name = "Shared label";
+	duplicateLabels.widgets[1].name = "Shared label";
+	const auto duplicateTransition = ResolveSubPanelTransition(duplicateLabels, "Open Options");
+	assert(duplicateTransition && duplicateTransition.sourcePanel->id == "Legacy Panel"
+		&& duplicateTransition.targetPanel->id == "Options");
+	assert(duplicateTransition.sourcePanel->name == duplicateTransition.targetPanel->name);
+
+	GameGUIAsset legacyNames;
+	legacyNames.widgets = { Panel("Interact"), Panel("Interact__PlayStation"), Panel("Interact_controller") };
+	legacyNames.widgets[1].inputDevice = Device::PlayStationController;
+	legacyNames.widgets[1].inputDeviceVariantSource = "Interact";
+	legacyNames.widgets[2].inputDevice = Device::KeyboardMouse;
+	legacyNames.widgets[2].inputDeviceVariantSource = "Interact";
+	EnsureWidgetIds(legacyNames);
+	assert(legacyNames.widgets[1].id == "Interact__PlayStation" && legacyNames.widgets[1].name == "Interact");
+	assert(legacyNames.widgets[2].id == "Interact_controller" && legacyNames.widgets[2].name == "Interact");
 	return 0;
 }

@@ -3,6 +3,7 @@
 #include "glm/glm.hpp"
 #define GLFW_INCLUDE_NONE
 #include "GLFW/glfw3.h"
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -106,6 +107,7 @@ private:
 	// -------------------------------------------------------------------------
 	static void MouseButtonCallback(GLFWwindow* window, int button, int action, int mods);
 	static void CursorPosCallback(GLFWwindow* window, double xpos, double ypos);
+	static void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mods);
 
 	// -------------------------------------------------------------------------
 	// Callback event collection and frame publication
@@ -122,8 +124,10 @@ private:
 	void CaptureMouseCursor();
 	void UnhideMouseCursor();
 	void ReleaseCursorFocus();
+	void UpdateActiveDevice();
 	void UpdateCursorMode(bool gameMode);
 	void SetActiveDevice(ActiveInputDevice device);
+	const GLFWgamepadstate* GamepadState(int joystick) const;
 
 	// -------------------------------------------------------------------------
 	// Gameplay/editor input stages
@@ -138,6 +142,7 @@ private:
 	Window* m_window = nullptr;
 	GLFWmousebuttonfun m_previousMouseButtonCallback = nullptr;
 	GLFWcursorposfun m_previousCursorPosCallback = nullptr;
+	GLFWkeyfun m_previousKeyCallback = nullptr;
 	bool m_windowFocused = false;
 	bool m_audioResumeRequested = false;
 
@@ -158,23 +163,24 @@ private:
 	bool m_ignoreMouseDeltaOnce = false;
 	glm::vec2 m_lastCursorPos = glm::vec2(0.0f);
 	bool m_gameplayFocusActive = false;
-	bool m_revealCursorThisFrame = false;
 	bool m_runtimeOverlayOpen = false;
 
 	// -------------------------------------------------------------------------
 	// Mouse activity and callback tracking
 	// -------------------------------------------------------------------------
-	std::uint64_t m_mouseMoveSerial = 0;
-	std::uint64_t m_lastMouseMoveSerial = 0;
-	bool m_mouseButtonActivityThisFrame = false;
+	bool m_mouseKeyboardActivityThisFrame = false;
 	glm::vec2 m_lastReportedCursorPos = glm::vec2(0.0f);
 
 	// -------------------------------------------------------------------------
 	// Controller/device ownership state
 	// -------------------------------------------------------------------------
-	GLFWgamepadstate m_previousGamepadState{};
-	bool m_previousGamepadStateValid = false;
 	ActiveInputDevice m_activeDevice = ActiveInputDevice::MouseKeyboard;
+	struct GamepadSample
+	{
+		GLFWgamepadstate state{};
+		bool connected = false;
+	};
+	std::array<GamepadSample, GLFW_JOYSTICK_LAST + 1> m_gamepads{};
 	bool m_deviceChangedThisFrame = false;
 
 	// -------------------------------------------------------------------------

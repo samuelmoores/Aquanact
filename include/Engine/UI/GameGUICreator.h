@@ -57,6 +57,8 @@ private:
 	void SaveSelectedRoleGUI();
 	void LoadSelectedRoleGUI();
 	void SyncRuntimePreview();
+	bool IsWidgetInPreview(const GameGUIAsset& asset, const GameGUIWidgetDef& widget) const;
+	void ShowWidgetDeviceVersion(const std::string& rootName, GameGUIInputDevice device, bool changeMode);
 	void ApplyCreatorWindowLayout(const std::string& key);
 	void CaptureCreatorWindowLayout(const std::string& key);
 	// Widget creation and mutation helpers.
@@ -67,12 +69,10 @@ private:
 	void AddTextWidget();
 	void CenterWidget(GameGUIWidgetDef& widget);
 	void ApplyPanelButtonLayout(GameGUIWidgetDef& panel);
+	void ReorderWidget(const std::string& name, const std::string& targetName, bool insertAfter);
 	void DeleteSelectedWidget();
 	bool MoveSelectedWidgetTo(const std::string& targetAssetName);
-	void RenameWidget(GameGUIAsset& asset, GameGUIWidgetDef& widget, const std::string& newName);
 	void DrawWidgetParentPanelField(GameGUIAsset& asset, GameGUIWidgetDef& widget);
-	bool IsWidgetNameAvailable(const GameGUIAsset& asset, const std::string& name, const GameGUIWidgetDef* ignoredWidget = nullptr) const;
-	std::string MakeUniqueWidgetName(const GameGUIAsset& asset, const std::string& preferredName) const;
 	std::string OwningPanelName(const GameGUIAsset& asset, const GameGUIWidgetDef& widget) const;
 	void RefreshActiveEditingPanel();
 	// Popup and detail rendering helpers.
@@ -111,6 +111,7 @@ private:
 	std::unordered_set<std::string> m_appliedCreatorWindowLayouts;
 	GUIRole m_selectedGUI = GUIRole::MainMenu;
 	int m_selectedWidgetIndex = -1;
+	std::unordered_map<std::string, GameGUIInputDevice> m_widgetDevicePreviews;
 
 	// Editor capture and restoration state.
 	bool m_previousShowAxis = true;
@@ -124,6 +125,7 @@ private:
 	bool m_showWidgetListWindow = true;
 	bool m_showWidgetDetailsWindow = true;
 	bool m_showNavigationModeWindow = false;
+	bool m_previewNavigationIndicator = false;
 	bool m_showCameraViewWindow = false;
 
 	// Widget creation defaults and edit buffers.

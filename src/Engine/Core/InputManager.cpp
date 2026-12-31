@@ -51,6 +51,10 @@ void InputManager::ResetToDefaults()
 	SetBindings("Interact", {
 		{ InputBindingType::Key, GLFW_KEY_E, GLFW_JOYSTICK_1, 1.0f, glm::vec2(1.0f, 0.0f) },
 	});
+	SetBindings("Pause", {
+		{ InputBindingType::Key, GLFW_KEY_ESCAPE, GLFW_JOYSTICK_1, 1.0f, glm::vec2(1.0f, 0.0f) },
+		{ InputBindingType::ControllerDigital, GLFW_GAMEPAD_BUTTON_START, GLFW_JOYSTICK_1, 1.0f, glm::vec2(1.0f, 0.0f) },
+	});
 }
 
 void InputManager::Bind(const std::string& action, InputBinding binding)

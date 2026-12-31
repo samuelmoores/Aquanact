@@ -13,14 +13,6 @@
 
 void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef& widget)
 {
-	char nameBuffer[256] = {};
-	std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", widget.name.c_str());
-	if (ImGui::InputText("Name", nameBuffer, sizeof(nameBuffer))
-		&& IsWidgetNameAvailable(asset, nameBuffer, &widget))
-	{
-		RenameWidget(asset, widget, nameBuffer);
-		SyncRuntimePreview();
-	}
 	DrawImageSpriteField(widget);
 	DrawWidgetParentPanelField(asset, widget);
 
@@ -43,7 +35,7 @@ void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 				{
 					const auto parent = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& candidate)
 					{
-						return candidate.name == widget.parentName;
+						return candidate.id == widget.parentName;
 					});
 					if (parent != asset.widgets.end())
 					{
@@ -269,7 +261,7 @@ void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 
 void GameGUICreator::DrawImageSpriteField(GameGUIWidgetDef& widget)
 {
-	if (!GameGUICreatorHelpers::DrawImageSpriteCombo(widget))
+	if (!GameGUICreatorHelpers::DrawImageSpritePicker(widget))
 		return;
 
 	if (widget.solidWhiteBox)

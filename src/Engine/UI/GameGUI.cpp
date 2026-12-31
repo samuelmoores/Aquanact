@@ -38,6 +38,7 @@
 #include <MYGUI/MyGUI_FontManager.h>
 #include <MYGUI/MyGUI_IFont.h>
 #include <MYGUI/MyGUI_ITexture.h>
+#include <MYGUI/MyGUI_RenderManager.h>
 #if defined(AQUANACT_WEB)
 #include <MYGUI/MyGUI_OpenGLESTexture.h>
 #include <MYGUI/MyGUI_OpenGLESDataManager.h>
@@ -59,6 +60,7 @@ using GameGUIDataManager = MyGUI::OpenGLDataManager;
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
+#include <stdexcept>
 #include <iostream>
 #include <sstream>
 #include <functional>
@@ -106,7 +108,7 @@ namespace {
 	{
 		for (const auto& widget : asset.widgets)
 		{
-			if (widget.name == name)
+			if (widget.id == name)
 			{
 				return &widget;
 			}
@@ -364,7 +366,7 @@ namespace {
 	void LogWidgetCreated(const GameGUIWidgetDef& def)
 	{
 		Root::Current().Debugger().LogMessage(
-			std::string("GameGUI widget created: name='") + def.name +
+			std::string("GameGUI widget created: name='") + def.id +
 			"', type='" + def.type +
 			"', skin='" + def.skin +
 			"', layer='" + def.layer + "'");
@@ -432,9 +434,11 @@ void GameGUI::SetButtonFocusState(MyGUI::Button* button, const GameGUIWidgetDef&
 	// Only visible buttons participate in controller focus navigation.
 	button->eventMouseSetFocus += MyGUI::newDelegate(this, &GameGUI::OnButtonMouseFocus);
 	button->eventMouseLostFocus += MyGUI::newDelegate(this, &GameGUI::OnButtonMouseLostFocus);
+	button->eventMouseButtonPressed += MyGUI::newDelegate(this, &GameGUI::OnButtonMousePressed);
+	button->eventMouseButtonReleased += MyGUI::newDelegate(this, &GameGUI::OnButtonMouseReleased);
 	// The retry button is hidden until the death overlay is active, but it still
 	// needs to be registered so controller navigation can discover it when shown.
-	if (def.visible || def.name == "tryAgainButton" || def.name == "Try Again")
+	if (def.visible || def.id == "tryAgainButton" || def.id == "Try Again")
 	{
 		m_allControllerButtons.push_back(button);
 	}
@@ -444,13 +448,21 @@ void GameGUI::HookButtonClick(MyGUI::Button* button, const GameGUIWidgetDef& def
 {
 	// Clicks route back into GameGUI so widget data stays declarative.
 	button->eventMouseButtonClick += MyGUI::newDelegate(this, &GameGUI::OnWidgetClicked);
-	Root::Current().Debugger().LogMessage(std::string("GameGUI click handler bound for widget: ") + def.name);
+	Root::Current().Debugger().LogMessage(std::string("GameGUI click handler bound for widget: ") + def.id);
 }
 
 void GameGUI::FinalizeAndLogWidget(MyGUI::Widget* widget, const GameGUIWidgetDef& def, bool promoteToTopLayer, bool allowMouseFocus, bool inheritPick)
 {
+	if (widget && !def.parentName.empty())
+	{
+		const GameGUIWidgetDef* parentDef = FindWidgetDef(m_loadedAsset, def.parentName);
+		if (parentDef && parentDef->type == "Panel" && parentDef->useSkin && parentDef->skin == "__SolidColorBox")
+			widget->setInheritsAlpha(false);
+	}
 	// Most widgets share the same final visibility and layering step.
 	FinalizeWidget(widget, def.visible, def.alpha, promoteToTopLayer, allowMouseFocus, inheritPick);
+	if (widget && def.parentName.empty() && def.inputDevice != GameGUIInputDevice::Any)
+		m_deviceWidgetVisibility.emplace(widget, DeviceWidgetVisibility{def.inputDevice, def.visible});
 	LogWidgetCreated(def);
 }
 
@@ -494,7 +506,7 @@ void GameGUI::BindValueWidgetRefresh(const GameGUIWidgetDef& def, MyGUI::Widget*
 
 		applyValue(currentValue);
 	});
-	Root::Current().Debugger().LogMessage("GameGUI bound value widget '" + def.name + "' to " + valueChannel);
+	Root::Current().Debugger().LogMessage("GameGUI bound value widget '" + def.id + "' to " + valueChannel);
 }
 
 void GameGUI::BindTextWidgetValue(const GameGUIWidgetDef& def, MyGUI::TextBox* textWidget)
@@ -541,7 +553,7 @@ void GameGUI::BindTextWidgetEvent(const GameGUIWidgetDef& def, MyGUI::TextBox* t
 
 		textWidget->setCaption(currentComponent->GetBindableEventText(binding.bindEvent));
 	});
-	Root::Current().Debugger().LogMessage("GameGUI bound widget '" + def.name + "' to " + channel);
+	Root::Current().Debugger().LogMessage("GameGUI bound widget '" + def.id + "' to " + channel);
 }
 
 void GameGUI::BindTextWidgetFromDef(const GameGUIWidgetDef& def, MyGUI::TextBox* textWidget)
@@ -567,7 +579,7 @@ void GameGUI::BindTextWidgetFromDef(const GameGUIWidgetDef& def, MyGUI::TextBox*
 
 	if (!hasValueBinding)
 	{
-		Root::Current().Debugger().LogMessage("GameGUI binding ignored for unsupported widget: " + def.name);
+		Root::Current().Debugger().LogMessage("GameGUI binding ignored for unsupported widget: " + def.id);
 	}
 }
 
@@ -627,7 +639,7 @@ void GameGUI::BindProgressBarFromDef(const GameGUIWidgetDef& def, MyGUI::Progres
 
 		applyNormalizedValue(healthValue);
 	});
-	Root::Current().Debugger().LogMessage("GameGUI bound normalized progress bar '" + def.name + "' to " + normalizedChannel);
+	Root::Current().Debugger().LogMessage("GameGUI bound normalized progress bar '" + def.id + "' to " + normalizedChannel);
 }
 
 void GameGUI::UpdateDeathOverlay()
@@ -663,15 +675,15 @@ void GameGUI::UpdateDeathOverlay()
 
 	if (deathText)
 	{
-		deathText->setVisible(playerDied);
+		SetWidgetVisible(deathText, playerDied);
 	}
 	if (winText)
 	{
-		winText->setVisible(levelWon);
+		SetWidgetVisible(winText, levelWon);
 	}
 	if (tryAgainButton)
 	{
-		tryAgainButton->setVisible(playerDied);
+		SetWidgetVisible(tryAgainButton, playerDied);
 	}
 
 	// Death is a UI interaction state. Release the captured level cursor once the
@@ -691,9 +703,17 @@ void GameGUI::UpdateDeathOverlay()
 MyGUI::Widget* GameGUI::CreatePanelWidget(const GameGUIWidgetDef& def, MyGUI::Widget* parent)
 {
 	// Panels are containers, so they are mostly about layout and pick behavior.
-	const std::string skin = def.useSkin ? (def.skin.empty() ? "PanelSkin" : def.skin) : "PanelEmpty";
-	LogSkinLookup(def.name, skin);
-	MyGUI::Widget* panel = CreateGuiWidget<MyGUI::Widget>(m_gui, parent, skin, def.x, def.y, def.width, def.height, def.layer, def.name);
+	const bool solidColorBox = def.useSkin && def.skin == "__SolidColorBox";
+	const std::string skin = solidColorBox ? "WhiteSkin"
+		: def.useSkin ? (def.skin.empty() ? "PanelSkin" : def.skin) : "PanelEmpty";
+	LogSkinLookup(def.id, skin);
+	MyGUI::Widget* panel = CreateGuiWidget<MyGUI::Widget>(m_gui, parent, skin, def.x, def.y, def.width, def.height, def.layer, def.id);
+	if (panel && solidColorBox)
+	{
+		panel->setInheritsAlpha(false);
+		panel->setColour(ParseColour(def.textColor, MyGUI::Colour::White));
+		panel->setAlpha(std::clamp(def.alpha, 0.0f, 1.0f));
+	}
 	FinalizeAndLogWidget(panel, def, parent == nullptr, false, true);
 	return panel;
 }
@@ -719,10 +739,10 @@ MyGUI::Button* GameGUI::CreateButtonWidget(const GameGUIWidgetDef& def, MyGUI::W
 {
 	// The caption uses the SimpleText layer supplied by the selected button skin.
 	const std::string skin = ResolveButtonSkin(def);
-	LogSkinLookup(def.name, skin);
+	LogSkinLookup(def.id, skin);
 	const int buttonWidth = std::max(1, def.width);
 	const int buttonHeight = std::max(1, def.height);
-	MyGUI::Button* button = CreateGuiWidget<MyGUI::Button>(m_gui, parent, skin, def.x, def.y, buttonWidth, buttonHeight, def.layer, def.name);
+	MyGUI::Button* button = CreateGuiWidget<MyGUI::Button>(m_gui, parent, skin, def.x, def.y, buttonWidth, buttonHeight, def.layer, def.id);
 
 	if (!button)
 	{
@@ -741,7 +761,7 @@ MyGUI::Button* GameGUI::CreateButtonWidget(const GameGUIWidgetDef& def, MyGUI::W
 	}
 	if (!focusSound.empty() && Root::Current().State().IsGameMode())
 	{
-		const std::string soundName = "ui_focus_" + def.name;
+		const std::string soundName = "ui_focus_" + def.id;
 		Audio::LoadSound(soundName, "assets/" + focusSound);
 		m_buttonFocusSounds[button] = soundName;
 	}
@@ -755,8 +775,8 @@ MyGUI::Button* GameGUI::CreateButtonWidget(const GameGUIWidgetDef& def, MyGUI::W
 MyGUI::TextBox* GameGUI::CreateTextWidget(const GameGUIWidgetDef& def, MyGUI::Widget* parent)
 {
 	const std::string skin = def.skin.empty() || def.skin == "TextBox" ? "TextBoxSkin" : def.skin;
-	LogSkinLookup(def.name, skin);
-	MyGUI::TextBox* text = CreateGuiWidget<MyGUI::TextBox>(m_gui, parent, skin, def.x, def.y, def.width, def.height, def.layer, def.name);
+	LogSkinLookup(def.id, skin);
+	MyGUI::TextBox* text = CreateGuiWidget<MyGUI::TextBox>(m_gui, parent, skin, def.x, def.y, def.width, def.height, def.layer, def.id);
 
 	if (!text)
 	{
@@ -789,8 +809,8 @@ MyGUI::ImageBox* GameGUI::CreateImageWidget(const GameGUIWidgetDef& def, MyGUI::
 {
 	const std::string skin = def.solidWhiteBox ? "WhiteSkin"
 		: def.skin.empty() ? "ImageBox" : def.skin;
-	LogSkinLookup(def.name, skin);
-	MyGUI::ImageBox* image = CreateGuiWidget<MyGUI::ImageBox>(m_gui, parent, skin, def.x, def.y, def.width, def.height, def.layer, def.name);
+	LogSkinLookup(def.id, skin);
+	MyGUI::ImageBox* image = CreateGuiWidget<MyGUI::ImageBox>(m_gui, parent, skin, def.x, def.y, def.width, def.height, def.layer, def.id);
 
 	if (!image)
 	{
@@ -799,25 +819,42 @@ MyGUI::ImageBox* GameGUI::CreateImageWidget(const GameGUIWidgetDef& def, MyGUI::
 
 	if (!def.solidWhiteBox && !def.texture.empty())
 	{
-		int imageWidth = 0;
-		int imageHeight = 0;
-		const std::filesystem::path imagePath = ResolveGameGUIImagePath(def.texture);
-		if (GameGUICreatorHelpers::GetTextureDimensions(imagePath, imageWidth, imageHeight))
+		std::error_code error;
+		const auto imagePath = std::filesystem::absolute(ResolveGameGUIImagePath(def.texture), error);
+		if (!error && std::filesystem::is_regular_file(imagePath, error))
 		{
+			const std::string textureName = imagePath.lexically_normal().generic_string();
+			auto& renderer = MyGUI::RenderManager::getInstance();
+			MyGUI::ITexture* createdTexture = nullptr;
 			try
 			{
-				image->setImageTexture(def.texture);
+				// Register the resolved file before ImageBox asks MyGUI to look it up.
+				// MyGUI's resource lookup matches filenames, so nested project paths
+				// never reach our image loader through setImageTexture alone.
+				MyGUI::ITexture* texture = renderer.getTexture(textureName);
+				if (!texture)
+				{
+					createdTexture = renderer.createTexture(textureName);
+					texture = createdTexture;
+					if (texture)
+						texture->loadFromFile(textureName);
+				}
+				if (!texture || texture->getWidth() <= 0 || texture->getHeight() <= 0)
+					throw std::runtime_error("Could not load " + textureName);
+				image->setImageTexture(textureName);
 			}
 			catch (const std::exception& ex)
 			{
+				if (createdTexture)
+					renderer.destroyTexture(createdTexture);
 				Root::Current().Debugger().LogMessage(
-					"GameGUI image widget '" + def.name + "' texture assignment failed: " + ex.what());
+					"GameGUI image widget '" + def.id + "' texture assignment failed: " + ex.what());
 			}
 		}
 		else
 		{
 			Root::Current().Debugger().LogMessage(
-				"GameGUI image widget '" + def.name + "' has an empty or unreadable image file: " + def.texture);
+				"GameGUI image widget '" + def.id + "' has an empty or unreadable image file: " + def.texture);
 		}
 	}
 	FinalizeAndLogWidget(image, def, parent == nullptr, false, true);
@@ -827,8 +864,8 @@ MyGUI::ImageBox* GameGUI::CreateImageWidget(const GameGUIWidgetDef& def, MyGUI::
 MyGUI::ProgressBar* GameGUI::CreateProgressBarWidget(const GameGUIWidgetDef& def, MyGUI::Widget* parent)
 {
 	const std::string skin = def.skin.empty() ? "ProgressBar" : def.skin;
-	LogSkinLookup(def.name, skin);
-	MyGUI::ProgressBar* progress = CreateGuiWidget<MyGUI::ProgressBar>(m_gui, parent, skin, def.x, def.y, std::max(1, def.width), std::max(1, def.height), def.layer, def.name);
+	LogSkinLookup(def.id, skin);
+	MyGUI::ProgressBar* progress = CreateGuiWidget<MyGUI::ProgressBar>(m_gui, parent, skin, def.x, def.y, std::max(1, def.width), std::max(1, def.height), def.layer, def.id);
 
 	if (!progress)
 	{
@@ -1064,6 +1101,39 @@ void GameGUI::Draw()
 	m_platform->getRenderManagerPtr()->drawOneFrame();
 }
 
+void GameGUI::UpdateInputDeviceVisibility()
+{
+	if (m_deviceWidgetVisibility.empty())
+		return;
+
+	const bool creatorPreview = Root::Current().State().IsEditorMode()
+		&& Root::Current().FrontEnd().FrontEndModeValue() == FrontEndMode::GameGUICreator;
+	GameGUIInputDevice device = GameGUIInputDevice::Any;
+	if (!creatorPreview)
+	{
+		device = Root::Current().InputRef().ActiveDevice() == Input::ActiveInputDevice::Gamepad
+			? GameGUIInputDevice::PlayStationController : GameGUIInputDevice::KeyboardMouse;
+	}
+
+	if (device == m_activeWidgetDevice)
+		return;
+	m_activeWidgetDevice = device;
+	for (const auto& [widget, visibility] : m_deviceWidgetVisibility)
+		widget->setVisible(visibility.visible && (device == GameGUIInputDevice::Any || visibility.device == device));
+}
+
+void GameGUI::SetWidgetVisible(MyGUI::Widget* widget, bool visible)
+{
+	const auto entry = m_deviceWidgetVisibility.find(widget);
+	if (entry != m_deviceWidgetVisibility.end())
+	{
+		entry->second.visible = visible;
+		visible = visible && (m_activeWidgetDevice == GameGUIInputDevice::Any
+			|| entry->second.device == m_activeWidgetDevice);
+	}
+	widget->setVisible(visible);
+}
+
 void GameGUI::UpdateDataBindings()
 {
 	if (Root::Current().State().IsEditorMode()
@@ -1124,7 +1194,7 @@ void GameGUI::UpdateDataBindings()
 	for (const GameGUIWidgetDef& def : m_loadedAsset.widgets)
 	{
 		if (def.bindings.empty()) continue;
-		MyGUI::Widget* widget = RuntimeWidget(def.name);
+		MyGUI::Widget* widget = RuntimeWidget(def.id);
 		if (!widget) continue;
 		bool visibilityBound = false;
 		bool visible = true;
@@ -1179,13 +1249,13 @@ void GameGUI::UpdateDataBindings()
 		}
 		if (visibilityBound)
 		{
-			m_boundVisibilityOverrides[def.name] = visible;
-			widget->setVisible(visible);
+			m_boundVisibilityOverrides[def.id] = visible;
+			SetWidgetVisible(widget, visible);
 
 			if (def.worldAnchored && def.worldAnchorFollowTrigger)
 			{
 				static const std::string source = "GameGUI.VisibilityBinding";
-				const auto sources = m_runtimeWorldAnchorSources.find(def.name);
+				const auto sources = m_runtimeWorldAnchorSources.find(def.id);
 				const RuntimeWorldAnchor* previousAnchor = nullptr;
 				if (sources != m_runtimeWorldAnchorSources.end())
 				{
@@ -1197,10 +1267,10 @@ void GameGUI::UpdateDataBindings()
 				{
 					if (!previousAnchor || previousAnchor->entityId != anchorEntity->Id()
 						|| previousAnchor->entityName != anchorEntity->Name())
-						SetRuntimeWidgetWorldAnchor(def.name, *anchorEntity, source);
+						SetRuntimeWidgetWorldAnchor(def.id, *anchorEntity, source);
 				}
 				else if (previousAnchor)
-					ClearRuntimeWidgetWorldAnchor(def.name, source);
+					ClearRuntimeWidgetWorldAnchor(def.id, source);
 			}
 		}
 	}
@@ -1296,7 +1366,7 @@ void GameGUI::DrawCreatorDiagnosticsWindow(bool* open) const
 				std::to_string(m_runtimeWidgetLookup.size()));
 			for (const GameGUIWidgetDef& definition : m_loadedAsset.widgets)
 			{
-				const auto runtimeIt = m_runtimeWidgetLookup.find(definition.name);
+				const auto runtimeIt = m_runtimeWidgetLookup.find(definition.id);
 				const bool hasWidget = runtimeIt != m_runtimeWidgetLookup.end() && runtimeIt->second;
 				std::ostringstream details;
 				details << "type=" << definition.type
@@ -1362,7 +1432,7 @@ void GameGUI::DrawCreatorDiagnosticsWindow(bool* open) const
 							<< ", inheritedVisible=" << (text->getInheritedVisible() ? "yes" : "no");
 					}
 				}
-				logValue("Widget " + definition.name, details.str());
+				logValue("Widget " + definition.id, details.str());
 			}
 			logValue("Snapshot", "end");
 		}
@@ -1396,14 +1466,14 @@ void GameGUI::DrawCreatorDiagnosticsWindow(bool* open) const
 				{
 					if (definition.type != "Text" && definition.type != "TextBox")
 						continue;
-					const auto runtimeIt = m_runtimeWidgetLookup.find(definition.name);
+					const auto runtimeIt = m_runtimeWidgetLookup.find(definition.id);
 					auto* text = runtimeIt == m_runtimeWidgetLookup.end()
 						? nullptr : dynamic_cast<MyGUI::TextBox*>(runtimeIt->second);
 					const std::string skin = definition.skin.empty() || definition.skin == "TextBox"
 						? "TextBoxSkin" : definition.skin;
 					const std::string requestedFont = definition.fontName.empty() ? defaultFont : definition.fontName;
 					std::ostringstream details;
-					details << "widget='" << definition.name << "', parent='"
+					details << "widget='" << definition.id << "', parent='"
 						<< (definition.parentName.empty() ? "<none>" : definition.parentName)
 						<< "', savedCaption='" << definition.text << "', savedRect="
 						<< definition.x << ',' << definition.y << ' ' << definition.width << 'x' << definition.height
@@ -1489,12 +1559,12 @@ void GameGUI::DrawCreatorDiagnosticsWindow(bool* open) const
 				if (definition.type != "Text" && definition.type != "TextBox")
 					continue;
 				foundText = true;
-				ImGui::PushID((definition.name + "##TextDiagnostic").c_str());
-				const auto runtimeIt = m_runtimeWidgetLookup.find(definition.name);
+				ImGui::PushID((definition.id + "##TextDiagnostic").c_str());
+				const auto runtimeIt = m_runtimeWidgetLookup.find(definition.id);
 				auto* text = runtimeIt == m_runtimeWidgetLookup.end()
 					? nullptr : dynamic_cast<MyGUI::TextBox*>(runtimeIt->second);
-				if (ImGui::TreeNode(definition.name.c_str(), "%s (parent: %s)%s",
-					definition.name.c_str(), definition.parentName.empty() ? "<none>" : definition.parentName.c_str(),
+				if (ImGui::TreeNode(definition.id.c_str(), "%s (parent: %s)%s",
+					definition.id.c_str(), definition.parentName.empty() ? "<none>" : definition.parentName.c_str(),
 					text ? "" : " [TextBox missing]"))
 				{
 					const std::string skin = definition.skin.empty() || definition.skin == "TextBox"
@@ -1573,11 +1643,11 @@ void GameGUI::DrawCreatorDiagnosticsWindow(bool* open) const
 
 		for (const GameGUIWidgetDef& definition : m_loadedAsset.widgets)
 		{
-			ImGui::PushID(definition.name.c_str());
-			const auto runtimeIt = m_runtimeWidgetLookup.find(definition.name);
+			ImGui::PushID(definition.id.c_str());
+			const auto runtimeIt = m_runtimeWidgetLookup.find(definition.id);
 			const bool hasRuntimeWidget = runtimeIt != m_runtimeWidgetLookup.end() && runtimeIt->second;
-			const bool expanded = ImGui::TreeNode(definition.name.c_str(), "%s (%s)%s",
-				definition.name.c_str(), definition.type.c_str(), hasRuntimeWidget ? "" : " [not created]");
+			const bool expanded = ImGui::TreeNode(definition.id.c_str(), "%s (%s)%s",
+				definition.id.c_str(), definition.type.c_str(), hasRuntimeWidget ? "" : " [not created]");
 			if (expanded)
 			{
 				ImGui::Text("Authored visible: %s | editor visible: %s | alpha: %.2f",
@@ -1656,7 +1726,7 @@ void GameGUI::UpdateScreenAnchoredWidgets()
 
 	for (const GameGUIWidgetDef& definition : m_loadedAsset.widgets)
 	{
-		const auto widgetIt = m_runtimeWidgetLookup.find(definition.name);
+		const auto widgetIt = m_runtimeWidgetLookup.find(definition.id);
 		if (widgetIt == m_runtimeWidgetLookup.end() || !widgetIt->second)
 			continue;
 
@@ -1674,9 +1744,9 @@ void GameGUI::UpdateScreenAnchoredWidgets()
 	for (const GameGUIWidgetDef& definition : m_loadedAsset.widgets)
 	{
 		if (definition.worldAnchored
-			|| m_runtimeWorldAnchorOverrides.find(definition.name) != m_runtimeWorldAnchorOverrides.end())
+			|| m_runtimeWorldAnchorOverrides.find(definition.id) != m_runtimeWorldAnchorOverrides.end())
 			continue;
-		const auto widgetIt = m_runtimeWidgetLookup.find(definition.name);
+		const auto widgetIt = m_runtimeWidgetLookup.find(definition.id);
 		if (widgetIt == m_runtimeWidgetLookup.end() || !widgetIt->second)
 			continue;
 
@@ -1717,12 +1787,12 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 	const glm::mat4 viewProjection = camera.GetProjectionMatrix() * camera.GetViewMatrix();
 	for (const GameGUIWidgetDef& definition : m_loadedAsset.widgets)
 	{
-		const auto widgetIt = m_runtimeWidgetLookup.find(definition.name);
+		const auto widgetIt = m_runtimeWidgetLookup.find(definition.id);
 		if (widgetIt == m_runtimeWidgetLookup.end())
 			continue;
 		MyGUI::Widget* anchoredWidget = widgetIt->second;
 		auto* image = dynamic_cast<MyGUI::ImageBox*>(anchoredWidget);
-		const auto runtimeAnchor = m_runtimeWorldAnchorOverrides.find(definition.name);
+		const auto runtimeAnchor = m_runtimeWorldAnchorOverrides.find(definition.id);
 		const bool useRuntimeAnchor = !creatorPreview
 			&& runtimeAnchor != m_runtimeWorldAnchorOverrides.end();
 		if (!definition.worldAnchored && !useRuntimeAnchor)
@@ -1781,12 +1851,12 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 						{
 							auto [lastAnchor, inserted] =
 								m_lastLoggedRuntimeAnchorEntityIds.try_emplace(
-									definition.name, activeRuntimeAnchor->entityId);
+									definition.id, activeRuntimeAnchor->entityId);
 							if (inserted || lastAnchor->second != activeRuntimeAnchor->entityId)
 							{
 								lastAnchor->second = activeRuntimeAnchor->entityId;
 								Root::Current().Debugger().LogTagged("GameGUI Anchor",
-									"widget=" + definition.name + " trigger=" + object->Name()
+									"widget=" + definition.id + " trigger=" + object->Name()
 									+ " triggerId=" + std::to_string(object->Id())
 									+ " worldPosition=(" + std::to_string(worldPosition.x)
 									+ ", " + std::to_string(worldPosition.y)
@@ -1800,11 +1870,11 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 			if (!anchorFound)
 			{
 				Root::Current().Debugger().LogOnce(
-					"GameGUI-world-anchor-missing-" + definition.name,
-					"GameGUI world-anchored widget '" + definition.name +
+					"GameGUI-world-anchor-missing-" + definition.id,
+					"GameGUI world-anchored widget '" + definition.id +
 					"' is hidden because anchor '" + anchorEntityName +
 					"' or submesh " + std::to_string(definition.worldAnchorSubmeshIndex) + " was not found.");
-				anchoredWidget->setVisible(false);
+				SetWidgetVisible(anchoredWidget, false);
 				continue;
 			}
 		}
@@ -1814,9 +1884,9 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 		if (!std::isfinite(clipPosition.w) || clipPosition.w <= 0.0f)
 		{
 			Root::Current().Debugger().LogOnce(
-				"GameGUI-world-anchor-behind-camera-" + definition.name,
-				"GameGUI world-anchored widget '" + definition.name + "' is behind the active camera.");
-			anchoredWidget->setVisible(false);
+				"GameGUI-world-anchor-behind-camera-" + definition.id,
+				"GameGUI world-anchored widget '" + definition.id + "' is behind the active camera.");
+			SetWidgetVisible(anchoredWidget, false);
 			continue;
 		}
 
@@ -1833,13 +1903,13 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 		if (!inView)
 		{
 			Root::Current().Debugger().LogOnce(
-				"GameGUI-world-anchor-out-of-view-" + definition.name,
-				"GameGUI world-anchored widget '" + definition.name + "' is outside the visible edge range (NDC " +
+				"GameGUI-world-anchor-out-of-view-" + definition.id,
+				"GameGUI world-anchored widget '" + definition.id + "' is outside the visible edge range (NDC " +
 				std::to_string(ndc.x) + ", " + std::to_string(ndc.y) + ", " + std::to_string(ndc.z) + ").");
 		}
-		const auto visibilityOverride = m_runtimeVisibilityOverrides.find(definition.name);
-		const auto boundVisibilityOverride = m_boundVisibilityOverrides.find(definition.name);
-		const auto visibilitySources = m_runtimeVisibilitySources.find(definition.name);
+		const auto visibilityOverride = m_runtimeVisibilityOverrides.find(definition.id);
+		const auto boundVisibilityOverride = m_boundVisibilityOverrides.find(definition.id);
+		const auto visibilitySources = m_runtimeVisibilitySources.find(definition.id);
 		const bool hasPreviewVisibilitySource = visibilitySources != m_runtimeVisibilitySources.end()
 			&& !visibilitySources->second.empty();
 		const bool visible = creatorPreview
@@ -1849,12 +1919,12 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 				: visibilityOverride == m_runtimeVisibilityOverrides.end()
 					? definition.visible
 					: visibilityOverride->second;
-		anchoredWidget->setVisible(visible && inView);
+		SetWidgetVisible(anchoredWidget, visible && inView);
 		if (visible && inView)
 		{
 			Root::Current().Debugger().LogOnce(
-				"GameGUI-world-anchor-visible-" + definition.name,
-				"GameGUI world-anchored widget '" + definition.name + "' projects onscreen at NDC " +
+				"GameGUI-world-anchor-visible-" + definition.id,
+				"GameGUI world-anchored widget '" + definition.id + "' projects onscreen at NDC " +
 				std::to_string(ndc.x) + ", " + std::to_string(ndc.y) + ", " + std::to_string(ndc.z) + ".");
 		}
 		if (!inView)
@@ -1884,9 +1954,9 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 				image->setSize(scaledWidth, scaledHeight);
 			for (const GameGUIWidgetDef& childDefinition : m_loadedAsset.widgets)
 			{
-				if (childDefinition.parentName != definition.name || childDefinition.worldAnchored)
+				if (childDefinition.parentName != definition.id || childDefinition.worldAnchored)
 					continue;
-				const auto childIt = m_runtimeWidgetLookup.find(childDefinition.name);
+				const auto childIt = m_runtimeWidgetLookup.find(childDefinition.id);
 				if (childIt == m_runtimeWidgetLookup.end() || !childIt->second)
 					continue;
 				const int childWidth = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(childDefinition.width, layoutScale));
@@ -1910,8 +1980,8 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 		if (inView && (screenNdcX != ndc.x || screenNdcY != ndc.y))
 		{
 			Root::Current().Debugger().LogOnce(
-				"GameGUI-world-anchor-clamped-" + definition.name,
-				"GameGUI world-anchored widget '" + definition.name + "' was clamped to the viewport edge.");
+				"GameGUI-world-anchor-clamped-" + definition.id,
+				"GameGUI world-anchored widget '" + definition.id + "' was clamped to the viewport edge.");
 		}
 		const int screenX = static_cast<int>((screenNdcX * 0.5f + 0.5f) * viewportWidth);
 		const int screenY = static_cast<int>((0.5f - screenNdcY * 0.5f) * viewportHeight);
@@ -1945,6 +2015,7 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 
 	ClearUI();
 	m_loadedAsset = asset;
+	GameGUIAssetUtils::RemoveInactiveDeviceTrees(m_loadedAsset);
 	int screenWidth = 0;
 	int screenHeight = 0;
 	if (m_window)
@@ -1979,9 +2050,9 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 		MyGUI::Widget* createdWidget = CreateWidgetFromDef(widget, nullptr);
 		if (createdWidget)
 		{
-			createdWidgets[widget.name] = createdWidget;
+			createdWidgets[widget.id] = createdWidget;
 			m_runtimeWidgets.push_back(createdWidget);
-			m_runtimeWidgetLookup[widget.name] = createdWidget;
+			m_runtimeWidgetLookup[widget.id] = createdWidget;
 		}
 	}
 
@@ -1991,7 +2062,7 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 		madeProgress = false;
 		for (const GameGUIWidgetDef& widget : m_loadedAsset.widgets)
 		{
-			if (widget.parentName.empty() || createdWidgets.find(widget.name) != createdWidgets.end())
+			if (widget.parentName.empty() || createdWidgets.find(widget.id) != createdWidgets.end())
 			{
 				continue;
 			}
@@ -2006,8 +2077,8 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 			MyGUI::Widget* createdWidget = CreateWidgetFromDef(runtimeDefinition, parentIt->second);
 			if (createdWidget)
 			{
-				createdWidgets[widget.name] = createdWidget;
-				m_runtimeWidgetLookup[widget.name] = createdWidget;
+				createdWidgets[widget.id] = createdWidget;
+				m_runtimeWidgetLookup[widget.id] = createdWidget;
 				madeProgress = true;
 			}
 		}
@@ -2015,9 +2086,9 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 
 	for (const GameGUIWidgetDef& widget : m_loadedAsset.widgets)
 	{
-		if (!widget.parentName.empty() && createdWidgets.find(widget.name) == createdWidgets.end())
+		if (!widget.parentName.empty() && createdWidgets.find(widget.id) == createdWidgets.end())
 		{
-			Root::Current().Debugger().LogMessage("GameGUI skipped child widget with missing/cyclic parent: " + widget.name);
+			Root::Current().Debugger().LogMessage("GameGUI skipped child widget with missing/cyclic parent: " + widget.id);
 		}
 	}
 
@@ -2025,7 +2096,7 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 	{
 		if (!widget.bindMember.empty() || !widget.bindEvent.empty() || !widget.bindings.empty())
 		{
-			auto it = m_runtimeWidgetLookup.find(widget.name);
+			auto it = m_runtimeWidgetLookup.find(widget.id);
 			if (it != m_runtimeWidgetLookup.end())
 			{
 				BindWidgetFromDef(widget, it->second);
@@ -2052,6 +2123,7 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 		}
 		return left->getName() < right->getName();
 	});
+	UpdateInputDeviceVisibility();
 	RefreshVisibleControllerButtons();
 
 	// Keep the navigation pointer separate from the asset so it does not affect
@@ -2079,6 +2151,8 @@ void GameGUI::LoadUIAsset(const GameGUIAsset& asset)
 
 void GameGUI::ClearUI()
 {
+	m_deviceWidgetVisibility.clear();
+	m_activeWidgetDevice = GameGUIInputDevice::Any;
 	m_deathOverlayVisible = false;
 	m_lastScreenAnchorWidth = -1;
 	m_lastScreenAnchorHeight = -1;
@@ -2160,6 +2234,26 @@ MyGUI::Widget* GameGUI::CreateWidgetFromDef(const GameGUIWidgetDef& def, MyGUI::
 	resolvedDefinition.y = GameGUIAssetUtils::ScaleLayoutValue(def.y, layoutScale);
 	resolvedDefinition.width = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(def.width, layoutScale));
 	resolvedDefinition.height = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(def.height, layoutScale));
+	if (def.type == "Panel" && def.fitToScreen)
+	{
+		resolvedDefinition.anchor = GameGUIAnchor::TopLeft;
+		resolvedDefinition.x = 0;
+		resolvedDefinition.y = 0;
+		if (parent)
+		{
+			resolvedDefinition.width = std::max(1, parent->getWidth());
+			resolvedDefinition.height = std::max(1, parent->getHeight());
+		}
+		else
+		{
+			int windowWidth = 0;
+			int windowHeight = 0;
+			if (m_window)
+				m_window->GetWindowSize(windowWidth, windowHeight);
+			resolvedDefinition.width = std::max(1, windowWidth);
+			resolvedDefinition.height = std::max(1, windowHeight);
+		}
+	}
 	if (def.fontSize > 0)
 		resolvedDefinition.fontSize = std::max(1, GameGUIAssetUtils::ScaleLayoutValue(def.fontSize, layoutScale));
 
@@ -2178,7 +2272,33 @@ MyGUI::Widget* GameGUI::CreateWidgetFromDef(const GameGUIWidgetDef& def, MyGUI::
 
 	if (resolvedDefinition.type == "Panel")
 	{
-		return CreatePanelWidget(resolvedDefinition, parent);
+		MyGUI::Widget* panel = CreatePanelWidget(resolvedDefinition, parent);
+		if (panel)
+		{
+			if (def.fitToScreen)
+			{
+				panel->setCoord(0, 0, resolvedDefinition.width, resolvedDefinition.height);
+				panel->setInheritsAlpha(false);
+			}
+			const auto path = Root::Current().Projects().CurrentProjectPath().parent_path() / "reports" / "gamegui_fit_screen_debug.txt";
+			std::error_code error;
+			std::filesystem::create_directories(path.parent_path(), error);
+			std::ofstream log(path, std::ios::app);
+			int windowWidth = 0, windowHeight = 0, framebufferWidth = 0, framebufferHeight = 0;
+			if (m_window)
+			{
+				m_window->GetWindowSize(windowWidth, windowHeight);
+				m_window->GetFramebufferSize(framebufferWidth, framebufferHeight);
+			}
+			if (log) log << "runtime panel=" << def.id << " fitToScreen=" << (def.fitToScreen ? "true" : "false")
+				<< " savedSize=" << def.width << 'x' << def.height
+				<< " created=" << panel->getWidth() << 'x' << panel->getHeight()
+				<< " resolved=" << resolvedDefinition.width << 'x' << resolvedDefinition.height
+				<< " container=" << containerWidth << 'x' << containerHeight
+				<< " window=" << windowWidth << 'x' << windowHeight
+				<< " framebuffer=" << framebufferWidth << 'x' << framebufferHeight << '\n';
+		}
+		return panel;
 	}
 	if (resolvedDefinition.type == "Button")
 	{
@@ -2239,7 +2359,7 @@ void GameGUI::FocusFirstControllerButtonInPanel(const std::string& panelName)
 	{
 		const GameGUIWidgetDef* buttonDef = FindWidgetDef(m_loadedAsset, m_controllerButtons[i]->getName());
 		const GameGUIWidgetDef* panelDef = buttonDef ? GameGUIAssetUtils::FindOwningPanel(m_loadedAsset, *buttonDef) : nullptr;
-		if (panelDef && panelDef->name == panelName)
+		if (panelDef && panelDef->id == panelName)
 		{
 			m_focusedControllerButton = static_cast<int>(i);
 			PositionMenuPointer(m_controllerButtons[i]);
@@ -2264,8 +2384,14 @@ bool GameGUI::NavigateBackFromSubPanel()
 		return false;
 	}
 
-	currentWidget->setVisible(false);
-	previousWidget->setVisible(true);
+	SetWidgetVisible(currentWidget, false);
+	SetWidgetVisible(previousWidget, true);
+	if (m_controllerPressedButton)
+	{
+		m_controllerPressedButton->setStateSelected(false);
+		m_controllerPressedButton->_setMouseFocus(false);
+		m_controllerPressedButton = nullptr;
+	}
 	RefreshVisibleControllerButtons();
 	const Input& input = Root::Current().InputRef();
 	if (input.ControllerConnected() && input.ActiveDevice() == Input::ActiveInputDevice::Gamepad)
@@ -2342,12 +2468,35 @@ void GameGUI::ActivateFocusedControllerButton()
 {
 	if (HasControllerFocus())
 	{
-		OnWidgetClicked(m_controllerButtons[static_cast<std::size_t>(m_focusedControllerButton)]);
+		MyGUI::Button* button = m_controllerButtons[static_cast<std::size_t>(m_focusedControllerButton)];
+		button->setStateSelected(false);
+		if (m_menuNavigationMode == MenuNavigationMode::Button)
+			button->_setMouseFocus(true);
+		ApplyTextHighlight(button, true);
+		m_controllerPressedButton = nullptr;
+		OnWidgetClicked(button);
+	}
+}
+
+void GameGUI::PressFocusedControllerButton()
+{
+	if (HasControllerFocus())
+	{
+		MyGUI::Button* button = m_controllerButtons[static_cast<std::size_t>(m_focusedControllerButton)];
+		if (m_controllerPressedButton && m_controllerPressedButton != button)
+			m_controllerPressedButton->setStateSelected(false);
+		if (m_menuNavigationMode != MenuNavigationMode::TextHighlight)
+			button->setStateSelected(true);
+		m_controllerPressedButton = button;
+		ApplyTextHighlight(button, true);
 	}
 }
 
 void GameGUI::OnButtonMouseFocus(MyGUI::Widget* sender, MyGUI::Widget*)
 {
+	if (m_menuNavigationMode != MenuNavigationMode::Button)
+		if (auto* button = dynamic_cast<MyGUI::Button*>(sender))
+			button->_setMouseFocus(false);
 	PositionMenuPointer(sender);
 }
 
@@ -2361,6 +2510,27 @@ void GameGUI::OnButtonMouseLostFocus(MyGUI::Widget* sender, MyGUI::Widget* newFo
 	if (m_focusedControllerButton < 0 && !dynamic_cast<MyGUI::Button*>(newFocus) && m_menuPointer)
 	{
 		m_menuPointer->setVisible(false);
+	}
+}
+
+void GameGUI::OnButtonMousePressed(MyGUI::Widget* sender, int, int, MyGUI::MouseButton id)
+{
+	if (id != MyGUI::MouseButton::Left || m_menuNavigationMode != MenuNavigationMode::TextHighlight)
+		return;
+	m_mousePressedButton = dynamic_cast<MyGUI::Button*>(sender);
+	if (m_mousePressedButton)
+		ApplyTextHighlight(m_mousePressedButton, true);
+}
+
+void GameGUI::OnButtonMouseReleased(MyGUI::Widget* sender, int, int, MyGUI::MouseButton id)
+{
+	if (id != MyGUI::MouseButton::Left || m_menuNavigationMode != MenuNavigationMode::TextHighlight)
+		return;
+	MyGUI::Button* button = dynamic_cast<MyGUI::Button*>(sender);
+	if (button && button == m_mousePressedButton)
+	{
+		m_mousePressedButton = nullptr;
+		ApplyTextHighlight(button, true);
 	}
 }
 
@@ -2393,6 +2563,8 @@ void GameGUI::PositionMenuPointer(MyGUI::Widget* button)
 	{
 		return;
 	}
+	if (m_menuNavigationMode == MenuNavigationMode::Button)
+		return;
 	const MyGUI::IntCoord buttonCoord = menuButton->getAbsoluteCoord();
 	if (m_menuNavigationMode == MenuNavigationMode::Boxed)
 	{
@@ -2403,6 +2575,7 @@ void GameGUI::PositionMenuPointer(MyGUI::Widget* button)
 				buttonCoord.width + m_boxPadding * 2,
 				buttonCoord.height + m_boxPadding * 2);
 			m_menuBox->setVisible(true);
+			MyGUI::LayerManager::getInstance().upLayerItem(m_menuBox);
 		}
 		return;
 	}
@@ -2423,18 +2596,28 @@ void GameGUI::PositionMenuPointer(MyGUI::Widget* button)
 
 void GameGUI::ApplyTextHighlight(MyGUI::Button* button, bool highlighted)
 {
-	if (!button || m_menuNavigationMode != MenuNavigationMode::TextHighlight)
+	if (!button)
 	{
 		return;
 	}
+	if (m_menuNavigationMode == MenuNavigationMode::Button)
+		button->_setMouseFocus(highlighted);
+	else if (m_menuNavigationMode == MenuNavigationMode::TextHighlight)
+		button->_setMouseFocus(false);
+	if (!highlighted)
+	{
+		if (const auto* def = FindWidgetDef(m_loadedAsset, button->getName()))
+			button->setColour(ParseColour(def->highlightColor, MyGUI::Colour::White));
+	}
+	if (m_menuNavigationMode != MenuNavigationMode::TextHighlight)
+		return;
 	const auto it = m_buttonDefaultTextColours.find(button);
 	if (it == m_buttonDefaultTextColours.end())
 	{
 		return;
 	}
-	const MyGUI::Colour colour = highlighted
-		? (button->getStateSelected() ? m_selectedColour : m_highlightColour)
-		: it->second;
+	const MyGUI::Colour colour = (button->getStateSelected() || button == m_controllerPressedButton || button == m_mousePressedButton)
+		? m_selectedColour : (highlighted ? m_highlightColour : it->second);
 	button->setTextColour(colour);
 }
 
@@ -2537,9 +2720,9 @@ void GameGUI::SetRuntimeWidgetVisible(const std::string& name, bool visible, con
 	}
 
 	const auto definitionIt = std::find_if(m_loadedAsset.widgets.begin(), m_loadedAsset.widgets.end(),
-		[&name](const GameGUIWidgetDef& definition) { return definition.name == name; });
+		[&name](const GameGUIWidgetDef& definition) { return definition.id == name; });
 	const bool defaultVisible = definitionIt != m_loadedAsset.widgets.end() && definitionIt->visible;
-	widget->setVisible(hasActiveSource || defaultVisible);
+	SetWidgetVisible(widget, hasActiveSource || defaultVisible);
 }
 
 void GameGUI::SetRuntimeWidgetWorldAnchor(
@@ -2548,7 +2731,7 @@ void GameGUI::SetRuntimeWidgetWorldAnchor(
 	if (name.empty() || source.empty())
 		return;
 	const auto definition = std::find_if(m_loadedAsset.widgets.begin(), m_loadedAsset.widgets.end(),
-		[&name](const GameGUIWidgetDef& widget) { return widget.name == name; });
+		[&name](const GameGUIWidgetDef& widget) { return widget.id == name; });
 	if (definition == m_loadedAsset.widgets.end())
 	{
 		Root::Current().Debugger().LogTagged("GameGUI Anchor",
@@ -2641,11 +2824,11 @@ void GameGUI::BindWidgetFromDef(const GameGUIWidgetDef& def, MyGUI::Widget* widg
 
 	// Non-text widgets use a boolean bindable to control visibility. This keeps
 	// static images and icons configurable without giving them button behavior.
-	BindValueWidgetRefresh(def, widget, [this, widget, name = def.name](float visible)
+	BindValueWidgetRefresh(def, widget, [this, widget, name = def.id](float visible)
 	{
 		const bool isVisible = visible >= 0.5f;
 		m_boundVisibilityOverrides[name] = isVisible;
-		widget->setVisible(isVisible);
+		SetWidgetVisible(widget, isVisible);
 	});
 }
 
@@ -2655,17 +2838,15 @@ void GameGUI::OnWidgetClicked(MyGUI::Widget* sender)
 	{
 		return;
 	}
-	if (Root::Current().State().IsEditorMode()
-		&& Root::Current().FrontEnd().FrontEndModeValue() == FrontEndMode::GameGUICreator)
-	{
-		// GameGUI creator previews are visual only. The same guard covers mouse
-		// clicks and controller activation routed through this handler.
-		return;
-	}
-
 	const std::string name = sender->getName();
 	const GameGUIWidgetDef* def = FindWidgetDef(m_loadedAsset, name);
 	const GameGUIActionType action = def ? def->action : GameGUIActionType::None;
+	if (Root::Current().State().IsEditorMode()
+		&& Root::Current().FrontEnd().FrontEndModeValue() == FrontEndMode::GameGUICreator
+		&& action != GameGUIActionType::SubPanel)
+	{
+		return;
+	}
 	const std::string launchLevel = def ? def->launchLevel : std::string{};
 	Root::Current().Debugger().LogMessage(std::string("GameGUI click received for widget: ") + (name.empty() ? "<unnamed>" : name));
 	Root::Current().Debugger().LogMessage("GameGUI button action=" + std::string(def ? GameGUICreatorHelpers::ActionToString(action) : "None") + ", launchLevel=" + (launchLevel.empty() ? std::string("<none>") : launchLevel));
@@ -2678,12 +2859,6 @@ void GameGUI::OnWidgetClicked(MyGUI::Widget* sender)
 	{
 	case GameGUIActionType::NewGame:
 	{
-		if (auto* button = dynamic_cast<MyGUI::Button*>(sender))
-		{
-			const GameGUIWidgetDef* buttonDef = FindWidgetDef(m_loadedAsset, name);
-			button->setColour(ParseColour(buttonDef ? buttonDef->clickedColor : std::string{}, MyGUI::Colour::White));
-			button->setStateSelected(true);
-		}
 		Root::Current().FrontEnd().RuntimeGUI().RecordClick("New Game action requested");
 		Root::Current().Debugger().LogMessage("GameGUI NewGame action requested");
 		if (Root::Current().Projects().CurrentProjectPath().empty())
@@ -2730,6 +2905,16 @@ void GameGUI::OnWidgetClicked(MyGUI::Widget* sender)
 				std::string(targetScene ? targetScene->Name() : "<not found>"));
 			std::cout << "GameGUI NewGame fallback playable scene: " << (targetScene ? targetScene->Name() : "<not found>") << '\n';
 		}
+		if (targetScene && Root::Current().Scenes().IsMainMenuScene(targetScene->Name()))
+		{
+			Root::Current().Scenes().SetActiveLevel(targetScene->Name());
+			Root::Current().Scenes().SetStartupLevelName(targetScene->Name());
+			Root::Current().Gameplay().BootMainMenu(
+				Root::Current().FrontEnd(), Root::Current().Debugger());
+			Root::Current().FrontEnd().RuntimeGUI().RecordClick("Main menu opened");
+			Root::Current().Debugger().LogMessage("GameGUI NewGame destination opened as main menu: " + targetScene->Name());
+			break;
+		}
 		if (targetScene && Root::Current().Scenes().SceneKindFor(targetScene->Name()) == SceneManager::SceneKind::Cutscene)
 		{
 			std::string nextLevel = Root::Current().Scenes().StartupLevelName();
@@ -2761,6 +2946,23 @@ void GameGUI::OnWidgetClicked(MyGUI::Widget* sender)
 		Root::Current().FrontEnd().RuntimeGUI().RecordClick("New Game started");
 		break;
 	}
+	case GameGUIActionType::LoadScene:
+	{
+		Scene* target = Root::Current().Scenes().FindLevel(launchLevel);
+		if (!target)
+		{
+			Root::Current().Debugger().LogMessage("GameGUI LoadScene failed: scene not found: " + launchLevel);
+			break;
+		}
+		Root::Current().Scenes().SetActiveLevel(target->Name());
+		Root::Current().Scenes().SetStartupLevelName(target->Name());
+		if (Root::Current().Scenes().IsMainMenuScene(target->Name()))
+			Root::Current().Gameplay().BootMainMenu(Root::Current().FrontEnd(), Root::Current().Debugger());
+		else
+			Root::Current().Gameplay().StartGameSession(Root::Current().FrontEnd(), Root::Current().Debugger(), Root::Current().State());
+		Root::Current().FrontEnd().RuntimeGUI().RecordClick("Scene loaded: " + target->Name());
+		break;
+	}
 	case GameGUIActionType::Pause:
 		Root::Current().Gameplay().ExecuteCommand(
 			GameplayCommand::Pause,
@@ -2780,9 +2982,9 @@ void GameGUI::OnWidgetClicked(MyGUI::Widget* sender)
 		break;
 	case GameGUIActionType::SubPanel:
 	{
-		const GameGUIPanelTransition transition = GameGUIAssetUtils::ResolveSubPanelTransition(m_loadedAsset, name);
-		MyGUI::Widget* sourcePanel = transition.sourcePanel ? RuntimeWidget(transition.sourcePanel->name) : nullptr;
-		MyGUI::Widget* targetPanel = transition.targetPanel ? RuntimeWidget(transition.targetPanel->name) : nullptr;
+		const GameGUIPanelTransition transition = GameGUIAssetUtils::ResolveSubPanelTransition(m_loadedAsset, name, m_activeWidgetDevice);
+		MyGUI::Widget* sourcePanel = transition.sourcePanel ? RuntimeWidget(transition.sourcePanel->id) : nullptr;
+		MyGUI::Widget* targetPanel = transition.targetPanel ? RuntimeWidget(transition.targetPanel->id) : nullptr;
 		if (!transition || !sourcePanel || !targetPanel)
 		{
 			const std::string reason = transition.error.empty() ? "runtime Panel widget is missing" : transition.error;
@@ -2792,16 +2994,22 @@ void GameGUI::OnWidgetClicked(MyGUI::Widget* sender)
 			break;
 		}
 
-		sourcePanel->setVisible(false);
-		targetPanel->setVisible(true);
-		m_subPanelHistory.emplace_back(transition.targetPanel->name, transition.sourcePanel->name);
+		SetWidgetVisible(sourcePanel, false);
+		SetWidgetVisible(targetPanel, true);
+		if (m_controllerPressedButton)
+		{
+			m_controllerPressedButton->setStateSelected(false);
+			m_controllerPressedButton->_setMouseFocus(false);
+			m_controllerPressedButton = nullptr;
+		}
+		m_subPanelHistory.emplace_back(transition.targetPanel->id, transition.sourcePanel->id);
 		RefreshVisibleControllerButtons();
 		const Input& input = Root::Current().InputRef();
 		if (input.ControllerConnected() && input.ActiveDevice() == Input::ActiveInputDevice::Gamepad)
 		{
-			FocusFirstControllerButtonInPanel(transition.targetPanel->name);
+			FocusFirstControllerButtonInPanel(transition.targetPanel->id);
 		}
-		const std::string message = "Sub Panel opened: " + transition.sourcePanel->name + " -> " + transition.targetPanel->name;
+		const std::string message = "Sub Panel opened: " + transition.sourcePanel->id + " -> " + transition.targetPanel->id;
 		Root::Current().FrontEnd().RuntimeGUI().RecordClick(message);
 		Root::Current().Debugger().LogMessage("GameGUI " + message);
 		break;

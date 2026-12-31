@@ -10,23 +10,13 @@
 
 void GameGUICreatorView::DrawProgressBarWidgetDetails(GameGUICreator& creator, GameGUIAsset& asset, GameGUIWidgetDef& widget)
 {
-	char nameBuffer[256] = {};
-	std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", widget.name.c_str());
-	if (ImGui::InputText("Name", nameBuffer, sizeof(nameBuffer)))
-	{
-		if (creator.IsWidgetNameAvailable(asset, nameBuffer, &widget))
-		{
-			creator.RenameWidget(asset, widget, nameBuffer);
-			creator.SyncRuntimePreview();
-		}
-	}
 	if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
 	{
 		creator.SyncRuntimePreview();
 	}
 	creator.DrawWidgetParentPanelField(asset, widget);
 
-	if (GameGUICreatorHelpers::DrawTextureCombo("Fill texture", widget.texture, false, "<No Texture>"))
+	if (GameGUICreatorHelpers::DrawTexturePicker("Fill texture", widget.texture, false, "<No Texture>"))
 	{
 		if (GameGUICreatorHelpers::RefreshTextureBaseline(widget, widget.texture, true))
 		{

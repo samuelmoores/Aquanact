@@ -699,6 +699,9 @@ void EngineMenuBar::DrawGameMenu(
 
 	if (ImGui::MenuItem("Play Game"))
 	{
+		const Scene* editorScene = sceneManager.ActiveLevel();
+		const std::string editorSceneName = editorScene ? editorScene->Name() : std::string{};
+		const std::string editorStartupScene = sceneManager.StartupLevelName();
 		Root::Current().FrontEnd().RuntimeGUI().ReloadAssetsFromDisk();
 		if (projectManager.SaveProject(projectManager.CurrentProjectPath(), sceneManager))
 		{
@@ -708,9 +711,8 @@ void EngineMenuBar::DrawGameMenu(
 			Root::Current().Render().SetGameMode();
 			Root::Current().Gameplay().startUp(sceneManager, Root::Current().FrontEnd(), Root::Current().Debugger(), Root::Current().State());
 			Root::Current().Gameplay().BootMainMenu(Root::Current().FrontEnd(), Root::Current().Debugger());
-			const Scene* startScene = sceneManager.ActiveLevel();
 			Root::Current().SetEditorSessionStartLocation(
-				startScene ? startScene->Name() : std::string{}, sceneManager.StartupLevelName());
+				editorSceneName, editorStartupScene);
 		}
 		else
 		{
@@ -720,6 +722,9 @@ void EngineMenuBar::DrawGameMenu(
 
 	if (ImGui::MenuItem("Play Scene"))
 	{
+		const Scene* editorScene = sceneManager.ActiveLevel();
+		const std::string editorSceneName = editorScene ? editorScene->Name() : std::string{};
+		const std::string editorStartupScene = sceneManager.StartupLevelName();
 		Root::Current().FrontEnd().RuntimeGUI().ReloadAssetsFromDisk();
 		if (projectManager.SaveProject(projectManager.CurrentProjectPath(), sceneManager))
 		{
@@ -729,9 +734,8 @@ void EngineMenuBar::DrawGameMenu(
 			Root::Current().Render().SetGameMode();
 			Root::Current().Gameplay().startUp(sceneManager, Root::Current().FrontEnd(), Root::Current().Debugger(), Root::Current().State());
 			Root::Current().Gameplay().StartGameSession(Root::Current().FrontEnd(), Root::Current().Debugger(), Root::Current().State());
-			const Scene* startScene = sceneManager.ActiveLevel();
 			Root::Current().SetEditorSessionStartLocation(
-				startScene ? startScene->Name() : std::string{}, sceneManager.StartupLevelName());
+				editorSceneName, editorStartupScene);
 		}
 		else
 		{

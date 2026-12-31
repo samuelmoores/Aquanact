@@ -38,9 +38,9 @@ namespace
 		std::unordered_set<std::string> names;
 		for (const GameGUIWidgetDef& widget : asset.widgets)
 		{
-			if (widget.name.empty() || !names.insert(widget.name).second)
+			if (widget.id.empty() || !names.insert(widget.id).second)
 			{
-				Root::Current().Debugger().LogMessage("GameGUI save warning: empty or duplicate widget name in " + asset.name + ": " + widget.name);
+				Root::Current().Debugger().LogMessage("GameGUI save warning: empty or duplicate widget ID in " + asset.name + ": " + widget.id);
 			}
 		}
 
@@ -48,7 +48,7 @@ namespace
 		{
 			if (!widget.parentName.empty() && names.find(widget.parentName) == names.end())
 			{
-				Root::Current().Debugger().LogMessage("GameGUI save warning: missing parent '" + widget.parentName + "' for widget " + widget.name);
+				Root::Current().Debugger().LogMessage("GameGUI save warning: missing parent '" + widget.parentName + "' for widget " + widget.id);
 			}
 			if (widget.action != GameGUIActionType::SubPanel)
 			{
@@ -56,13 +56,13 @@ namespace
 			}
 			const auto target = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& candidate)
 			{
-				return candidate.type == "Panel" && candidate.name == widget.targetPanel;
+				return candidate.type == "Panel" && candidate.id == widget.targetPanel;
 			});
 			const GameGUIWidgetDef* source = GameGUIAssetUtils::FindOwningPanel(asset, widget);
 			if (!source || widget.targetPanel.empty() || target == asset.widgets.end()
-				|| target->name == source->name)
+				|| target->id == source->id)
 			{
-				Root::Current().Debugger().LogMessage("GameGUI save warning: invalid SubPanel target for widget " + widget.name);
+				Root::Current().Debugger().LogMessage("GameGUI save warning: invalid SubPanel target for widget " + widget.id);
 			}
 		}
 	}
@@ -72,7 +72,7 @@ void GameGUICreator::ReplaceSceneDestination(const std::string& previous, const 
 {
 	for (GameGUIAsset& asset : m_assets)
 		for (GameGUIWidgetDef& widget : asset.widgets)
-			if (widget.action == GameGUIActionType::NewGame && widget.launchLevel == previous)
+			if ((widget.action == GameGUIActionType::NewGame || widget.action == GameGUIActionType::LoadScene) && widget.launchLevel == previous)
 				widget.launchLevel = replacement;
 }
 
@@ -89,7 +89,8 @@ void GameGUICreator::ApplyProjectState(const std::vector<ProjectStateData::Pendi
 			}
 			for (GameGUIWidgetDef& widget : asset.widgets)
 			{
-				if (widget.name == action.widgetName && widget.action == GameGUIActionType::NewGame)
+				if ((widget.id == action.widgetName || (widget.id == widget.name && widget.text == action.widgetName)) &&
+					(widget.action == GameGUIActionType::NewGame || widget.action == GameGUIActionType::LoadScene))
 				{
 					widget.launchLevel = action.launchLevel;
 					break;
@@ -103,15 +104,6 @@ void GameGUICreator::ApplyProjectState(const std::vector<ProjectStateData::Pendi
 void GameGUICreator::SaveSelectedRoleGUI()
 {
 	GameGUIAsset& asset = CurrentGameGUI();
-	for (GameGUIWidgetDef& widget : asset.widgets)
-	{
-		if (widget.type != "Button" || widget.text.empty() || widget.name == widget.text) continue;
-		const std::string previousName = widget.name;
-		widget.name = widget.text;
-		if (m_newWidgetParentWidget == previousName)
-			m_newWidgetParentWidget = widget.name;
-		for (GameGUIWidgetDef& other : asset.widgets) if (other.parentName == previousName) other.parentName = widget.name;
-	}
 	GameGUIAssetUtils::NormalizeParentHierarchy(asset);
 	LogAssetReferenceWarnings(asset);
 	asset.boxSkin = m_boxSkinIndex == 0 ? "WindowFrameSkin" : m_boxSkinIndex == 1 ? "PanelSkin" : m_boxSkinIndex == 2 ? "ButtonSkin" : m_boxSkinIndex == 3 ? "ButtonEmptySkin" : m_boxSkinIndex == 4 ? "TabPanelSkin" : "ClientDefaultSkin";
@@ -139,7 +131,7 @@ void GameGUICreator::SaveSelectedRoleGUI()
 	json << "  \"designHeight\": " << asset.designHeight << ",\n";
 	json << "  \"creatorWindowLayouts\": \""
 		<< GameGUIAssetUtils::EncodeCreatorWindowLayouts(asset.creatorWindowLayouts) << "\",\n";
-	json << "  \"navigationMode\": \"" << (m_menuNavigationMode == MenuNavigationMode::TextHighlight ? "TextHighlight" : m_menuNavigationMode == MenuNavigationMode::Boxed ? "Boxed" : "Pointer") << "\",\n";
+	json << "  \"navigationMode\": \"" << (m_menuNavigationMode == MenuNavigationMode::Button ? "Button" : m_menuNavigationMode == MenuNavigationMode::TextHighlight ? "TextHighlight" : m_menuNavigationMode == MenuNavigationMode::Boxed ? "Boxed" : "Pointer") << "\",\n";
 	json << "  \"boxSkin\": \"" << (m_boxSkinIndex == 0 ? "WindowFrameSkin" : m_boxSkinIndex == 1 ? "PanelSkin" : m_boxSkinIndex == 2 ? "ButtonSkin" : m_boxSkinIndex == 3 ? "ButtonEmptySkin" : m_boxSkinIndex == 4 ? "TabPanelSkin" : "ClientDefaultSkin") << "\",\n";
 	const char* pointerSkins[] = { "ButtonRightSkin", "ButtonLeftSkin", "ButtonUpSkin", "ButtonDownSkin" };
 	asset.pointerSkin = pointerSkins[m_pointerSkinIndex];
@@ -165,10 +157,18 @@ void GameGUICreator::SaveSelectedRoleGUI()
 		const GameGUIWidgetDef& widget = asset.widgets[i];
 		json << "    {\n";
 		json << "      \"type\": \"" << widget.type << "\",\n";
+		json << "      \"id\": \"" << widget.id << "\",\n";
 		json << "      \"name\": \"" << widget.name << "\",\n";
 		json << "      \"parent\": \"" << widget.parentName << "\",\n";
+		json << "      \"inputDevice\": \"" << GameGUIAssetUtils::InputDeviceToString(widget.inputDevice) << "\",\n";
+		json << "      \"inputDeviceVariantSource\": \"" << widget.inputDeviceVariantSource << "\",\n";
+		if (widget.parentName.empty() && widget.useAnyInputDevice)
+			json << "      \"useAnyInputDevice\": " << (*widget.useAnyInputDevice ? "true" : "false") << ",\n";
 		json << "      \"skin\": \"" << widget.skin << "\",\n";
 		json << "      \"useSkin\": " << (widget.useSkin ? "true" : "false") << ",\n";
+		json << "      \"fitToScreen\": " << (widget.fitToScreen ? "true" : "false") << ",\n";
+		json << "      \"fitRestoreWidth\": " << widget.fitRestoreWidth << ",\n";
+		json << "      \"fitRestoreHeight\": " << widget.fitRestoreHeight << ",\n";
 		json << "      \"uniformButtonSpacing\": " << (widget.uniformButtonSpacing ? "true" : "false") << ",\n";
 		json << "      \"panelButtonUseSkin\": " << (widget.panelButtonUseSkin ? "true" : "false") << ",\n";
 		json << "      \"panelButtonSkin\": \"" << widget.panelButtonSkin << "\",\n";
@@ -283,6 +283,7 @@ void GameGUICreator::LoadSelectedRoleGUI()
 	GameGUIAsset loadedAsset = GameGUICreatorHelpers::LoadAssetFile(assetPath);
 	Root::Current().FrontEnd().RuntimeGUI().ApplySceneDestinations(loadedAsset);
 	asset = std::move(loadedAsset);
+	m_widgetDevicePreviews.clear();
 	const std::string skins[] = { "WindowFrameSkin", "PanelSkin", "ButtonSkin", "ButtonEmptySkin", "TabPanelSkin", "ClientDefaultSkin" };
 	m_boxSkinIndex = 0;
 	for (int i = 0; i < 6; ++i) if (asset.boxSkin == skins[i]) { m_boxSkinIndex = i; break; }
@@ -290,7 +291,13 @@ void GameGUICreator::LoadSelectedRoleGUI()
 	m_pointerSkinIndex = 0;
 	for (int i = 0; i < 4; ++i) if (asset.pointerSkin == pointerSkins[i]) { m_pointerSkinIndex = i; break; }
 	LoadNavigationSettingsFromAsset();
-	m_selectedWidgetIndex = asset.widgets.empty() ? -1 : 0;
+	m_selectedWidgetIndex = -1;
+	for (std::size_t index = 0; index < asset.widgets.size(); ++index)
+		if (IsWidgetInPreview(asset, asset.widgets[index]))
+		{
+			m_selectedWidgetIndex = static_cast<int>(index);
+			break;
+		}
 	RefreshActiveEditingPanel();
 }
 
@@ -299,15 +306,79 @@ void GameGUICreator::SyncRuntimePreview()
 	auto& runtimeGUI = Root::Current().FrontEnd().RuntimeGUI();
 	RefreshActiveEditingPanel();
 	GameGUIAsset previewAsset = CurrentGameGUI();
+	const GameGUIAsset& asset = CurrentGameGUI();
+	std::erase_if(previewAsset.widgets, [this, &asset](const GameGUIWidgetDef& widget)
+	{
+		return !IsWidgetInPreview(asset, widget);
+	});
 	for (GameGUIWidgetDef& widget : previewAsset.widgets)
 	{
 		widget.visible = widget.editorVisible;
 		if (!m_activeEditingPanel.empty() && widget.type == "Panel")
 		{
-			widget.visible = widget.editorVisible && widget.name == m_activeEditingPanel;
+			widget.visible = widget.editorVisible && widget.id == m_activeEditingPanel;
 		}
 	}
 	runtimeGUI.LoadPreviewAsset(previewAsset);
+}
+
+bool GameGUICreator::IsWidgetInPreview(const GameGUIAsset& asset, const GameGUIWidgetDef& widget) const
+{
+	const auto& root = GameGUIAssetUtils::WidgetRoot(asset, widget);
+	if (GameGUIAssetUtils::UsesAnyInputDevice(asset, root))
+		return root.inputDevice == GameGUIInputDevice::Any;
+
+	const std::string& group = GameGUIAssetUtils::DeviceGroupName(root);
+	const auto selection = m_widgetDevicePreviews.find(group);
+	const auto device = selection == m_widgetDevicePreviews.end()
+		? GameGUIInputDevice::KeyboardMouse : selection->second;
+	const auto* selectedRoot = GameGUIAssetUtils::FindDeviceRoot(asset, group, device);
+	if (!selectedRoot && device == GameGUIInputDevice::KeyboardMouse)
+		selectedRoot = GameGUIAssetUtils::FindDeviceRoot(asset, group, GameGUIInputDevice::PlayStationController);
+	return selectedRoot && root.id == selectedRoot->id;
+}
+
+void GameGUICreator::ShowWidgetDeviceVersion(const std::string& rootName, GameGUIInputDevice device, bool changeMode)
+{
+	GameGUIAsset& asset = CurrentGameGUI();
+	const auto* root = GameGUIAssetUtils::FindWidget(asset, rootName);
+	if (!root || !root->parentName.empty())
+		return;
+
+	const std::size_t oldCount = asset.widgets.size();
+	const std::string baseName = GameGUIAssetUtils::CopyMissingDeviceTree(asset, rootName, GameGUIInputDevice::Any);
+	std::string selectedName = baseName;
+	if (device != GameGUIInputDevice::Any)
+	{
+		selectedName = GameGUIAssetUtils::CopyMissingDeviceTree(asset, baseName, device);
+		if (changeMode)
+		{
+			const auto otherDevice = device == GameGUIInputDevice::KeyboardMouse
+				? GameGUIInputDevice::PlayStationController : GameGUIInputDevice::KeyboardMouse;
+			GameGUIAssetUtils::CopyMissingDeviceTree(asset, baseName, otherDevice);
+		}
+		m_widgetDevicePreviews[baseName] = device;
+	}
+
+	for (std::size_t i = 0; i < asset.widgets.size(); ++i)
+	{
+		auto& widget = asset.widgets[i];
+		if (changeMode && widget.id == baseName)
+			widget.useAnyInputDevice = device == GameGUIInputDevice::Any;
+		if (widget.id == selectedName)
+		{
+			m_selectedWidgetIndex = static_cast<int>(i);
+			if (widget.type == "Panel")
+				m_activeEditingPanel = widget.id;
+		}
+	}
+	if (changeMode || asset.widgets.size() != oldCount)
+		asset.savedOnDisk = false;
+
+	const auto* parent = GameGUIAssetUtils::FindWidget(asset, m_newWidgetParentWidget);
+	if (parent && !IsWidgetInPreview(asset, *parent))
+		m_newWidgetParentWidget.clear();
+	SyncRuntimePreview();
 }
 
 void GameGUICreator::PreviewSelectedGUI()
@@ -320,7 +391,7 @@ void GameGUICreator::PreviewSelectedGUI()
 			return widget.type == "Panel" && widget.parentName.empty();
 		});
 		if (rootPanel != asset.widgets.end())
-			m_activeEditingPanel = rootPanel->name;
+			m_activeEditingPanel = rootPanel->id;
 		else
 			m_activeEditingPanel.clear();
 		SyncRuntimePreview();

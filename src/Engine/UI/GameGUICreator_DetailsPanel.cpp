@@ -1,20 +1,34 @@
 #include "Engine/UI/GameGUICreator.h"
 #include "Engine/UI/GameGUIAssetUtils.h"
 #include "Engine/UI/GameGUICreatorHelpers.h"
+#include "Engine/Core/Root.h"
+#include "Engine/Core/ProjectManager.h"
+#include "Engine/Core/Window.h"
 
 #include <imgui.h>
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string_view>
 
 namespace
 {
+	void LogPanelFitScreen(const std::string& message)
+	{
+		const auto projectPath = Root::Current().Projects().CurrentProjectPath();
+		const auto path = projectPath.parent_path() / "reports" / "gamegui_fit_screen_debug.txt";
+	std::error_code error;
+	std::filesystem::create_directories(path.parent_path(), error);
+	std::ofstream log(path, std::ios::app);
+	if (log) log << message << '\n';
+	}
+
 	void SyncPanelChildButtonTextStyle(GameGUIAsset& asset, const GameGUIWidgetDef& panel)
 	{
 		for (GameGUIWidgetDef& child : asset.widgets)
 		{
-			if (child.type == "Button" && child.parentName == panel.name)
+			if (child.type == "Button" && child.parentName == panel.id)
 			{
 				child.textColor = panel.panelButtonTextColor;
 				child.fontName = panel.panelButtonFontName;
@@ -76,35 +90,15 @@ void GameGUICreator::DrawPanelWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 	if (ImGui::CollapsingHeader("Panel###PanelDetailsV2"))
 	{
 		ImGui::Indent();
-		char nameBuffer[256] = {};
-		std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", widget.name.c_str());
-		if (ImGui::InputText("Name", nameBuffer, sizeof(nameBuffer)))
-		{
-			if (!IsWidgetNameAvailable(asset, nameBuffer, &widget))
-			{
-				ImGui::TextDisabled("Panel names must be non-empty and unique.");
-			}
-			else
-			{
-				const std::string previousName = widget.name;
-				widget.name = nameBuffer;
-				for (GameGUIWidgetDef& child : asset.widgets)
-				{
-					if (child.parentName == previousName)
-						child.parentName = widget.name;
-					if (child.targetPanel == previousName)
-						child.targetPanel = widget.name;
-				}
-				if (m_newWidgetParentWidget == previousName)
-					m_newWidgetParentWidget = widget.name;
-				if (m_activeEditingPanel == previousName)
-					m_activeEditingPanel = widget.name;
-				changed = true;
-			}
-		}
 		const char* currentSkin = widget.skin.empty() ? "PanelSkin" : widget.skin.c_str();
 		if (ImGui::BeginCombo("Panel skin", widget.useSkin ? currentSkin : "None"))
 		{
+			if (ImGui::Selectable("Box", widget.useSkin && widget.skin == "__SolidColorBox"))
+			{
+				widget.skin = "__SolidColorBox";
+				widget.useSkin = true;
+				changed = true;
+			}
 			if (ImGui::Selectable("None", !widget.useSkin) && widget.useSkin)
 			{
 				widget.useSkin = false;
@@ -123,6 +117,19 @@ void GameGUICreator::DrawPanelWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 				}
 			}
 			ImGui::EndCombo();
+		}
+		if (widget.useSkin && widget.skin == "__SolidColorBox")
+		{
+			float color[3] = { 1.0f, 1.0f, 1.0f };
+			std::sscanf(widget.textColor.c_str(), "%f %f %f", &color[0], &color[1], &color[2]);
+			if (ImGui::ColorEdit3("Box color", color))
+			{
+				char value[96];
+				std::snprintf(value, sizeof(value), "%g %g %g", color[0], color[1], color[2]);
+				widget.textColor = value;
+				changed = true;
+			}
+			if (ImGui::SliderFloat("Box alpha", &widget.alpha, 0.0f, 1.0f)) changed = true;
 		}
 		if (ImGui::Checkbox("Visible in editor", &widget.editorVisible))
 			changed = true;
@@ -151,10 +158,35 @@ void GameGUICreator::DrawPanelWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 			widget.y = panelPosition[1];
 			changed = true;
 		}
-		if (ImGui::DragInt("Size", &widget.width, 1.0f, 1, 4000, "%d px", ImGuiSliderFlags_AlwaysClamp))
+	int panelSize[] = { widget.width, widget.height };
+	if (!widget.fitToScreen && ImGui::DragInt2("Size", panelSize, 1.0f, 1, 4000, "%d px", ImGuiSliderFlags_AlwaysClamp))
 		{
-			widget.height = widget.width;
+			widget.width = panelSize[0];
+			widget.height = panelSize[1];
 			layoutChanged = true;
+		}
+		bool fitToScreen = widget.fitToScreen;
+		if (ImGui::Checkbox("Fit to screen", &fitToScreen))
+		{
+			if (fitToScreen)
+			{
+				widget.fitRestoreWidth = widget.width;
+				widget.fitRestoreHeight = widget.height;
+				int windowWidth = 0;
+				int windowHeight = 0;
+				Root::Current().WindowRef().GetWindowSize(windowWidth, windowHeight);
+				widget.width = std::max(1, windowWidth);
+				widget.height = std::max(1, windowHeight);
+			}
+			else if (widget.fitRestoreWidth > 0 && widget.fitRestoreHeight > 0)
+			{
+				widget.width = widget.fitRestoreWidth;
+				widget.height = widget.fitRestoreHeight;
+			}
+			widget.fitToScreen = fitToScreen;
+			LogPanelFitScreen("toggle panel=" + widget.id + " enabled=" + (widget.fitToScreen ? "true" : "false") +
+				" authoredSize=" + std::to_string(widget.width) + "x" + std::to_string(widget.height));
+			changed = true;
 		}
 		ImGui::Unindent();
 	}
@@ -163,7 +195,7 @@ void GameGUICreator::DrawPanelWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 	for (std::size_t index = 0; index < asset.widgets.size(); ++index)
 	{
 		const GameGUIWidgetDef& candidate = asset.widgets[index];
-		if (candidate.type == "Button" && candidate.parentName == widget.name)
+		if (candidate.type == "Button" && candidate.parentName == widget.id)
 			buttonIndices.push_back(index);
 	}
 
@@ -173,7 +205,7 @@ void GameGUICreator::DrawPanelWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 		if (ImGui::Button("Add Button"))
 		{
 			OpenCreateWidgetPopup(NewWidgetType::Button);
-			m_newWidgetParentWidget = widget.name;
+			m_newWidgetParentWidget = widget.id;
 		}
 
 		if (ImGui::CollapsingHeader("Transform###PanelButtonArrayTransformV1"))

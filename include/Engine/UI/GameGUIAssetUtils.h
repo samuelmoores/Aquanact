@@ -23,6 +23,14 @@ namespace GameGUIAssetUtils
 {
 	const char* AnchorToString(GameGUIAnchor anchor);
 	GameGUIAnchor AnchorFromString(const std::string& value, GameGUIAnchor fallback = GameGUIAnchor::TopLeft);
+	const char* InputDeviceToString(GameGUIInputDevice device);
+	GameGUIInputDevice InputDeviceFromString(const std::string& value);
+	const GameGUIWidgetDef& WidgetRoot(const GameGUIAsset& asset, const GameGUIWidgetDef& widget);
+	const std::string& DeviceGroupName(const GameGUIWidgetDef& root);
+	const GameGUIWidgetDef* FindDeviceRoot(const GameGUIAsset& asset, const std::string& group, GameGUIInputDevice device);
+	bool UsesAnyInputDevice(const GameGUIAsset& asset, const GameGUIWidgetDef& root);
+	void RemoveInactiveDeviceTrees(GameGUIAsset& asset);
+	std::string CopyMissingDeviceTree(GameGUIAsset& asset, const std::string& sourceRootName, GameGUIInputDevice device);
 	GameGUIAnchor LegacyAnchorForWidget(bool hasParent);
 	std::pair<int, int> ResolveAnchoredPosition(GameGUIAnchor anchor, int offsetX, int offsetY,
 		int widgetWidth, int widgetHeight, int containerWidth, int containerHeight);
@@ -42,6 +50,9 @@ namespace GameGUIAssetUtils
 	std::vector<GameGUIWidgetDef::WorldAnchorOffset> DecodeWorldAnchorOffsets(const std::string& encoded);
 	std::size_t NormalizeParentHierarchy(GameGUIAsset& asset);
 	const GameGUIWidgetDef* FindWidget(const GameGUIAsset& asset, const std::string& name);
+	std::string NewWidgetId(const GameGUIAsset& asset);
+	void EnsureWidgetIds(GameGUIAsset& asset);
 	const GameGUIWidgetDef* FindOwningPanel(const GameGUIAsset& asset, const GameGUIWidgetDef& widget);
-	GameGUIPanelTransition ResolveSubPanelTransition(const GameGUIAsset& asset, const std::string& buttonName);
+	GameGUIPanelTransition ResolveSubPanelTransition(const GameGUIAsset& asset, const std::string& buttonName,
+		GameGUIInputDevice device = GameGUIInputDevice::Any);
 }

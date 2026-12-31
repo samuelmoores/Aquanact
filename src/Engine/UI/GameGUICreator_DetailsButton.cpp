@@ -26,30 +26,8 @@ namespace
 	{
 		return std::any_of(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& candidate)
 		{
-			return candidate.type == "Panel" && candidate.name == widget.parentName;
+			return candidate.type == "Panel" && candidate.id == widget.parentName;
 		});
-	}
-
-	void RenameButtonWidget(GameGUIAsset& asset, GameGUIWidgetDef& widget, const char* newName,
-		std::string& pendingParentName)
-	{
-		if (!newName || !*newName || widget.name == newName)
-		{
-			return;
-		}
-
-		const std::string previousName = widget.name;
-		widget.name = newName;
-		widget.text = widget.name;
-		if (pendingParentName == previousName)
-			pendingParentName = widget.name;
-		for (GameGUIWidgetDef& otherWidget : asset.widgets)
-		{
-			if (otherWidget.parentName == previousName)
-			{
-				otherWidget.parentName = widget.name;
-			}
-		}
 	}
 
 	void DrawSceneCombo(const char* label, std::string& selectedScene)
@@ -85,14 +63,14 @@ namespace
 
 void GameGUICreator::DrawButtonLaunchSceneField(GameGUIWidgetDef& widget)
 {
-	if (widget.action != GameGUIActionType::NewGame)
+	if (widget.action != GameGUIActionType::NewGame && widget.action != GameGUIActionType::LoadScene)
 	{
 		widget.launchLevel.clear();
 		return;
 	}
 
 	const std::string previousScene = widget.launchLevel;
-	DrawSceneCombo("Level to load", widget.launchLevel);
+	DrawSceneCombo(widget.action == GameGUIActionType::LoadScene ? "Scene to load" : "Level to load", widget.launchLevel);
 	if (widget.launchLevel != previousScene)
 	{
 		SyncRuntimePreview();
@@ -115,11 +93,8 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 		std::snprintf(buttonText, sizeof(buttonText), "%s", widget.text.c_str());
 		if (ImGui::InputText("Button text", buttonText, sizeof(buttonText)))
 		{
-			if (IsWidgetNameAvailable(asset, buttonText, &widget))
-			{
-				RenameButtonWidget(asset, widget, buttonText, m_newWidgetParentWidget);
-				SyncRuntimePreview();
-			}
+			widget.text = buttonText;
+			SyncRuntimePreview();
 		}
 		if (!controlledByPanel)
 		{
@@ -148,7 +123,7 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 			{
 				const auto parent = std::find_if(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& candidate)
 				{
-					return candidate.name == widget.parentName;
+					return candidate.id == widget.parentName;
 				});
 				if (parent != asset.widgets.end())
 				{
@@ -234,6 +209,7 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 			const GameGUIActionType options[] = {
 				GameGUIActionType::None,
 				GameGUIActionType::NewGame,
+				GameGUIActionType::LoadScene,
 				GameGUIActionType::Pause,
 				GameGUIActionType::Resume,
 				GameGUIActionType::SubPanel,
@@ -246,7 +222,7 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 				{
 					action = option;
 					widget.action = action;
-					if (action != GameGUIActionType::NewGame)
+					if (action != GameGUIActionType::NewGame && action != GameGUIActionType::LoadScene)
 						widget.launchLevel.clear();
 					if (action != GameGUIActionType::SubPanel)
 						widget.targetPanel.clear();
@@ -258,7 +234,8 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 			ImGui::EndCombo();
 		}
 
-		DrawButtonLaunchSceneField(widget);
+		if (widget.action == GameGUIActionType::NewGame || widget.action == GameGUIActionType::LoadScene)
+			DrawButtonLaunchSceneField(widget);
 
 		if (widget.action == GameGUIActionType::SubPanel)
 		{
@@ -272,20 +249,21 @@ void GameGUICreator::DrawButtonWidgetDetails(GameGUIAsset& asset, GameGUIWidgetD
 			{
 				const bool targetExists = std::any_of(asset.widgets.begin(), asset.widgets.end(), [&widget](const GameGUIWidgetDef& candidate)
 				{
-					return candidate.type == "Panel" && candidate.name == widget.targetPanel;
+					return candidate.type == "Panel" && candidate.id == widget.targetPanel;
 				});
 				const bool targetValid = targetExists && widget.targetPanel != sourcePanel;
-				const char* targetLabel = widget.targetPanel.empty() ? "<Select Panel>" : widget.targetPanel.c_str();
+				const auto* target = GameGUIAssetUtils::FindWidget(asset, widget.targetPanel);
+				const char* targetLabel = target ? target->name.c_str() : "<Select Panel>";
 				if (ImGui::BeginCombo("Target panel", targetLabel))
 				{
 					for (const GameGUIWidgetDef& candidate : asset.widgets)
 					{
-						if (candidate.type != "Panel" || candidate.name == sourcePanel)
+						if (candidate.type != "Panel" || candidate.id == sourcePanel)
 							continue;
-						const bool selected = widget.targetPanel == candidate.name;
-						if (ImGui::Selectable(candidate.name.c_str(), selected))
+						const bool selected = widget.targetPanel == candidate.id;
+						if (ImGui::Selectable((candidate.name + "###" + candidate.id).c_str(), selected))
 						{
-							widget.targetPanel = candidate.name;
+							widget.targetPanel = candidate.id;
 							SyncRuntimePreview();
 						}
 						if (selected)
