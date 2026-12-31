@@ -10,7 +10,6 @@
 
 #include <iostream>
 #include <algorithm>
-#include <cctype>
 
 Scene::Scene(std::string name)
 	: m_name(std::move(name))
@@ -21,17 +20,17 @@ Scene::Scene(std::string name)
 	for (const auto& type : factory.SceneComponentTypes())
 		if (auto component = factory.Create(type, *gameManager))
 			gameManager->AddComponent(std::move(component));
-	m_entities.push_back(std::move(gameManager));
+	m_gameManager = AddObject(std::move(gameManager));
 }
 
 Scene::~Scene() = default;
 
 void Scene::SetName(std::string name)
 {
-	Entity* gameManager = GameManagerEntity();
+	const bool hasDefaultManagerName = m_gameManager && m_gameManager->Name() == GameManagerEntityName();
 	m_name = std::move(name);
-	if (gameManager)
-		gameManager->SetName(GameManagerEntityName());
+	if (hasDefaultManagerName)
+		m_gameManager->SetName(GameManagerEntityName());
 }
 
 void Scene::startUp()
@@ -102,6 +101,7 @@ void Scene::Clear()
 	{
 		Root::Current().Render().ClearPathedCameraTarget();
 	}
+	m_gameManager = nullptr;
 	m_entities.clear();
 	m_weather.Clear();
 	Root::Current().Events().Clear();
@@ -128,18 +128,9 @@ Entity* Scene::EnsureSubmeshComponentEntity(Entity& parent, int submeshIndex)
 	if (!mesh || submeshIndex < 0 || submeshIndex >= mesh->NumBuffers())
 		return nullptr;
 
-	std::string name = parent.Name();
-	if (name.size() >= 4)
-	{
-		std::string extension = name.substr(name.size() - 4);
-		std::transform(extension.begin(), extension.end(), extension.begin(),
-			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-		if (extension == ".fbx")
-			name.resize(name.size() - 4);
-	}
 	const std::string& sourceName = mesh->SubMeshName(submeshIndex);
-	auto child = std::make_unique<Entity>(name + " / " +
-		(sourceName.empty() ? "Mesh " + std::to_string(submeshIndex + 1) : sourceName), false);
+	auto child = std::make_unique<Entity>(
+		sourceName.empty() ? "Mesh " + std::to_string(submeshIndex + 1) : sourceName, false);
 	const glm::vec3 center = mesh->SubMeshCenter(submeshIndex);
 	child->SetSubmeshComponentOwner(parent.Id(), submeshIndex);
 	child->AttachTo(parent, center);
@@ -166,7 +157,7 @@ std::string Scene::GameManagerEntityName() const
 
 Entity* Scene::GameManagerEntity() const
 {
-	return FindObjectByName(GameManagerEntityName());
+	return m_gameManager;
 }
 
 bool Scene::IsGameManagerEntity(const Entity& entity) const
@@ -267,6 +258,8 @@ bool Scene::RemoveObject(Entity* entity)
 	}
 
 	PhysicsWorld::Instance().Remove(*entity);
+	if (m_gameManager == entity)
+		m_gameManager = nullptr;
 	m_entities.erase(it);
 	return true;
 }

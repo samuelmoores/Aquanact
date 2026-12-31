@@ -19,6 +19,7 @@
 #include <fstream>
 #include <imgui.h>
 #include <sstream>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -132,6 +133,24 @@ namespace {
 	{
 		BootLog::WriteProfiler("Project boot profiler: clearing previous scene state");
 		SceneManager.Clear();
+		unsigned int highestSavedId = 0;
+		for (const auto& level : pendingLevels)
+			for (const auto& object : level.objects)
+				highestSavedId = std::max(highestSavedId, object.id);
+		Entity::ReserveIdsThrough(highestSavedId);
+
+		std::unordered_set<unsigned int> restoredIds;
+		const auto restoreId = [&restoredIds](Entity& entity, unsigned int savedId)
+		{
+			if (savedId == 0)
+				return;
+			if (restoredIds.insert(savedId).second)
+				entity.SetId(savedId);
+			else
+				Root::Current().Debugger().LogMessage(
+					"Duplicate saved entity ID for '" + entity.Name() + "'. Assigned a new ID.");
+		};
+
 		for (const auto& pendingLevel : pendingLevels)
 		{
 			BootLog::PumpDisplay();
@@ -204,23 +223,25 @@ namespace {
 				SceneManager.SetSceneKind(pendingLevel.name, SceneManager::SceneKind::Cutscene);
 			}
 
+			const bool hasExplicitManager = std::any_of(pendingLevel.objects.begin(), pendingLevel.objects.end(),
+				[](const auto& object) { return object.isGameManager; });
 			bool loadedGameManager = false;
 			for (const auto& pendingObject : pendingLevel.objects)
 			{
 				BootLog::PumpDisplay();
-				// Scenes own a generated, non-rendering GameManager entity. Reuse it
-				// for persisted manager records so serialized component IDs still
-				// resolve, and collapse duplicates from older project saves.
-				if (pendingObject.name == "GameManager"
-					|| pendingObject.name == Scene->GameManagerEntityName())
+				// Older scenes identify their manager by its generated name.
+				const bool legacyManager = !hasExplicitManager && pendingObject.sourcePath.empty() &&
+					(pendingObject.name == "GameManager" || pendingObject.name == Scene->GameManagerEntityName());
+				if (pendingObject.isGameManager || legacyManager)
 				{
 					if (loadedGameManager)
 						continue;
 					loadedGameManager = true;
 					if (Entity* gameManager = Scene->GameManagerEntity())
 					{
-						if (pendingObject.id != 0)
-							gameManager->SetId(pendingObject.id);
+						restoreId(*gameManager, pendingObject.id);
+						if (pendingObject.isGameManager)
+							gameManager->SetName(pendingObject.name);
 						continue;
 					}
 				}
@@ -254,10 +275,7 @@ namespace {
 				{
 					object->SetName(pendingObject.name);
 				}
-				if (pendingObject.id != 0)
-				{
-					object->SetId(pendingObject.id);
-				}
+				restoreId(*object, pendingObject.id);
 				object->Translate(pendingObject.position);
 				object->SetRotation(pendingObject.rotation);
 				object->SetScale(pendingObject.scale);

@@ -4,6 +4,7 @@
 #include "Engine/Core/Physics.h"
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 class Scene;
@@ -21,6 +22,10 @@ public:
 
 	// Finds the first active ordinary collider record associated with an entity.
 	ColliderHandle Find(const Entity& entity) const;
+	// Picks the entity's current authored collision shapes along a unit ray.
+	// A ray that starts inside a collider hits at distance zero.
+	std::optional<float> RaycastEntity(Entity& entity, const glm::vec3& origin,
+		const glm::vec3& direction, float maxDistance) const;
 	// Finds the highest point on a convex entity's authored surface below the
 	// supplied horizontal coordinate, with convex physics planes as fallback.
 	bool FindConvexSurfacePoint(const Entity& entity, const glm::vec2& horizontal,

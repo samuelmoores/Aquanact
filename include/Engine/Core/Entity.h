@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -78,8 +79,10 @@ public:
 	virtual ~Entity();
 
 	const std::string& Name() const { return m_name; }
+	std::string_view DisplayName() const;
 	void SetName(std::string name) { m_name = std::move(name); }
 	unsigned int Id() const { return m_id; }
+	static void ReserveIdsThrough(unsigned int id);
 	void SetId(unsigned int id);
 
 	// Entity-level bindables are separate from component bindables so the UI

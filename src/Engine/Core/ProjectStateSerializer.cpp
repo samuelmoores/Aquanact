@@ -1514,6 +1514,8 @@ namespace ProjectStateSerializer {
 					object.name = ProjectStateFormat::UnescapeField(fields[17]);
 				if (fields.size() >= 19)
 					object.rigidBody = fields[18] == "1" || fields[18] == "true" || fields[18] == "True";
+				if (fields.size() >= 21 && fields[19] == "gamemanager")
+					object.isGameManager = fields[20] == "1";
 				bool hasRigidBodyPreset = false;
 				for (std::size_t marker = 0; marker + 1 < fields.size(); ++marker)
 					if (fields[marker] == "rigidbodypreset")

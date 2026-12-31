@@ -44,37 +44,35 @@ bool EditorSceneInteraction::BuildWorldRay(
 		return false;
 	}
 
-	const float ndcX = (mousePosition.x / displaySize.x) * 2.0f - 1.0f;
-	const float ndcY = 1.0f - (mousePosition.y / displaySize.y) * 2.0f;
-	const glm::mat4 inverseViewProjection = glm::inverse(
-		camera.GetProjectionMatrix() * camera.GetViewMatrix());
-	const glm::vec4 nearPoint = inverseViewProjection * glm::vec4(ndcX, ndcY, -1.0f, 1.0f);
-	const glm::vec4 farPoint = inverseViewProjection * glm::vec4(ndcX, ndcY, 1.0f, 1.0f);
-	if (std::abs(nearPoint.w) <= 1e-6f || std::abs(farPoint.w) <= 1e-6f)
+	const double ndcX = (static_cast<double>(mousePosition.x) / displaySize.x) * 2.0 - 1.0;
+	const double ndcY = 1.0 - (static_cast<double>(mousePosition.y) / displaySize.y) * 2.0;
+	const glm::dmat4 inverseViewProjection = glm::inverse(
+		glm::dmat4(camera.GetProjectionMatrix()) * glm::dmat4(camera.GetViewMatrix()));
+	const glm::dvec4 nearPoint = inverseViewProjection * glm::dvec4(ndcX, ndcY, -1.0, 1.0);
+	// A second point inside the frustum gives the same ray direction without
+	// the loss of precision from unprojecting at a very distant far plane.
+	const glm::dvec4 middlePoint = inverseViewProjection * glm::dvec4(ndcX, ndcY, 0.0, 1.0);
+	if (std::abs(nearPoint.w) <= 1e-12 || std::abs(middlePoint.w) <= 1e-12)
 		return false;
 
-	origin = glm::vec3(nearPoint) / nearPoint.w;
-	const glm::vec3 farWorld = glm::vec3(farPoint) / farPoint.w;
-	const glm::vec3 ray = farWorld - origin;
-	const float rayLength = glm::length(ray);
-	if (!std::isfinite(rayLength) || rayLength <= 1e-6f)
+	const glm::dvec3 nearWorld = glm::dvec3(nearPoint) / nearPoint.w;
+	const glm::dvec3 ray = glm::dvec3(middlePoint) / middlePoint.w - nearWorld;
+	const double rayLength = glm::length(ray);
+	if (!std::isfinite(rayLength) || rayLength <= 1e-12)
 		return false;
 
-	direction = ray / rayLength;
+	origin = glm::vec3(nearWorld);
+	direction = glm::vec3(ray / rayLength);
 	return true;
 }
 
 bool EditorSceneInteraction::IsEditorWindowCapturingMouse()
 {
-	// UI controls must consume the click before the scene picker gets a chance to
-	// clear the current entity selection. The state-machine button is submitted
-	// in the Entity window, then scene interaction runs later in the same frame;
-	// checking only the current hovered window is fragile when another window or
-	// popup has become the active ImGui target.
-	const ImGuiIO& io = ImGui::GetIO();
-	return io.WantCaptureMouse
+	// ImGuizmo can request WantCaptureMouse for the following frame. Check
+	// actual ImGui ownership here and check gizmo handles separately.
+	return ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
 		|| ImGui::IsAnyItemActive()
-		|| ImGui::IsAnyItemHovered();
+		|| ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 }
 
 Entity* EditorSceneInteraction::FindSelectedEntity(const EngineGuiFrameContext& context)
@@ -112,11 +110,21 @@ bool EditorSceneInteraction::PickEntity(
 	for (const auto& object : activeScene->Objects())
 	{
 		const Mesh* mesh = object ? object->GetMesh() : nullptr;
-		if (!mesh)
+		if (!mesh || !object->GetShader() || mesh->Faces().empty())
 			continue;
 
+		if (object->skinned())
+		{
+			if (const auto hit = PhysicsWorld::Instance().RaycastEntity(*object, rayOrigin, rayDirection, distance))
+			{
+				distance = *hit;
+				entity = object.get();
+				submeshIndex = -1;
+			}
+			continue;
+		}
+
 		const glm::mat4 baseModel = object->BuildModelMatrix();
-		const bool pickTriangles = !object->skinned() && !mesh->Faces().empty();
 		const bool pickSubmeshes = mesh->NumBuffers() > 1 || object->FindSubmeshChild(0);
 		for (int index = pickSubmeshes ? 0 : -1; index < (pickSubmeshes ? mesh->NumBuffers() : 0); ++index)
 		{
@@ -126,8 +134,7 @@ bool EditorSceneInteraction::PickEntity(
 			float hitDistance = 0.0f;
 			if (!mesh->RayHit(localOrigin, localDirection, hitDistance, index) || hitDistance >= distance)
 				continue;
-			// Animated meshes use bounds until posed CPU vertices are available.
-			if (pickTriangles && !mesh->IntersectsTriangles(localOrigin, localDirection, hitDistance, index))
+			if (!mesh->IntersectsTriangles(localOrigin, localDirection, hitDistance, index))
 				continue;
 			if (hitDistance < distance)
 			{
@@ -250,10 +257,13 @@ bool EditorSceneInteraction::PickLevelCollider(
 	distance = std::numeric_limits<float>::max();
 	if (!context.sceneManager || !context.sceneManager->ActiveLevel()) return false;
 	const auto& colliders = context.sceneManager->ActiveLevel()->LevelColliders();
+	const bool boxFaceDragMode = context.boxFaceDragMode && *context.boxFaceDragMode;
 	for (std::size_t i = 0; i < colliders.size(); ++i)
 	{
 		const LevelCollider* collider = colliders[i].get();
-		if (!collider) continue;
+		if (!collider || !collider->DebugVisible() ||
+			(boxFaceDragMode && collider->Shape() != LevelColliderShape::Box))
+			continue;
 		glm::vec3 halfExtents = glm::abs(collider->Scale()) * 50.0f;
 		if (collider->Shape() == LevelColliderShape::Capsule)
 		{
@@ -265,7 +275,7 @@ bool EditorSceneInteraction::PickLevelCollider(
 			halfExtents.y = 0.001f;
 		const glm::vec3 minimum = collider->Position() - halfExtents;
 		const glm::vec3 maximum = collider->Position() + halfExtents;
-		float enter = 0.0f;
+		float enter = -std::numeric_limits<float>::max();
 		float exit = std::numeric_limits<float>::max();
 		bool hit = true;
 		for (int axis = 0; axis < 3; ++axis)
@@ -283,9 +293,10 @@ bool EditorSceneInteraction::PickLevelCollider(
 			exit = std::min(exit, farValue);
 			if (enter > exit) { hit = false; break; }
 		}
-		if (hit && enter >= 0.0f && enter < distance)
+		const float hitDistance = enter >= 0.0f ? enter : exit;
+		if (hit && hitDistance >= 0.0f && hitDistance < distance)
 		{
-			distance = enter;
+			distance = hitDistance;
 			colliderIndex = static_cast<int>(i);
 		}
 	}
@@ -478,7 +489,6 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 			else selectedSocket = nullptr;
 		}
 
-		const bool wasUsingGizmo = ImGuizmo::IsUsing();
 		// Keep the gizmo rendered and hittable while the cursor passes over editor
 		// controls; active controls are still protected by the click-capture guard.
 		ImGuizmo::Enable(true);
@@ -620,21 +630,15 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 		// current translation handles and avoids discarding a new scene click.
 		gizmoOwnsMouse = gizmoEnabled && (ImGuizmo::IsUsing() ||
 			(ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
-				((context.gizmoTranslate && *context.gizmoTranslate && ImGuizmo::IsOver(ImGuizmo::TRANSLATE)) ||
-				 (context.gizmoRotate && *context.gizmoRotate && ImGuizmo::IsOver(ImGuizmo::ROTATE)) ||
-				 (context.gizmoScale && *context.gizmoScale && ImGuizmo::IsOver(ImGuizmo::SCALE)))));
+				(((gizmoOperationFlags & ImGuizmo::TRANSLATE) && ImGuizmo::IsOver(ImGuizmo::TRANSLATE)) ||
+				 ((gizmoOperationFlags & ImGuizmo::ROTATE) && ImGuizmo::IsOver(ImGuizmo::ROTATE)) ||
+				 ((gizmoOperationFlags & ImGuizmo::SCALE) && ImGuizmo::IsOver(ImGuizmo::SCALE)))));
 	}
 #endif
 
 	if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
 		editorWindowCapturesMouse || gizmoOwnsMouse)
 		return;
-	if (boxFaceDragMode)
-	{
-		// Face-drag mode is modal: only a box face can begin a drag, and no other
-		// object type can take ownership of the click.
-	}
-
 	glm::vec3 rayOrigin;
 	glm::vec3 rayDirection;
 	if (!BuildWorldRay(*context.camera, io.MousePos, io.DisplaySize, rayOrigin, rayDirection))
@@ -643,25 +647,30 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 	Entity* pickedEntity = nullptr;
 	int pickedSubmesh = -1;
 	float entityDistance = std::numeric_limits<float>::max();
-	PickEntity(context, rayOrigin, rayDirection, pickedEntity, pickedSubmesh, entityDistance);
-
 	int pickedPointLightIndex = -1;
 	float pointLightDistance = std::numeric_limits<float>::max();
-	PickPointLight(rayOrigin, rayDirection, pickedPointLightIndex, pointLightDistance);
 	int pickedSpotLightIndex = -1;
 	float spotLightDistance = std::numeric_limits<float>::max();
-	PickSpotLight(rayOrigin, rayDirection, pickedSpotLightIndex, spotLightDistance);
-	int pickedLevelColliderIndex = -1;
-	float levelColliderDistance = std::numeric_limits<float>::max();
-	PickLevelCollider(context, rayOrigin, rayDirection, pickedLevelColliderIndex, levelColliderDistance);
 	int pickedCameraPointIndex = -1;
 	float cameraPointDistance = std::numeric_limits<float>::max();
-	PickCameraPathPoint(context, rayOrigin, rayDirection, pickedCameraPointIndex, cameraPointDistance);
-	if (pickedLevelColliderIndex >= 0 && context.sceneManager->ActiveLevel())
+	if (!boxFaceDragMode)
 	{
-		LevelCollider* collider = context.sceneManager->ActiveLevel()->LevelColliders()[static_cast<std::size_t>(pickedLevelColliderIndex)].get();
-		if (boxFaceDragMode && (!collider || collider->Shape() != LevelColliderShape::Box))
+		PickEntity(context, rayOrigin, rayDirection, pickedEntity, pickedSubmesh, entityDistance);
+		PickPointLight(rayOrigin, rayDirection, pickedPointLightIndex, pointLightDistance);
+		PickSpotLight(rayOrigin, rayDirection, pickedSpotLightIndex, spotLightDistance);
+		PickCameraPathPoint(context, rayOrigin, rayDirection, pickedCameraPointIndex, cameraPointDistance);
+	}
+	int pickedLevelColliderIndex = -1;
+	float levelColliderDistance = std::numeric_limits<float>::max();
+	// Collider overlays draw wireframes, so their filled volumes shouldn't
+	// consume clicks on visible meshes.
+	if (!pickedEntity)
+		PickLevelCollider(context, rayOrigin, rayDirection, pickedLevelColliderIndex, levelColliderDistance);
+	if (boxFaceDragMode)
+	{
+		if (pickedLevelColliderIndex < 0)
 			return;
+		LevelCollider* collider = context.sceneManager->ActiveLevel()->LevelColliders()[static_cast<std::size_t>(pickedLevelColliderIndex)].get();
 		if (collider && collider->Shape() == LevelColliderShape::Box)
 		{
 			const glm::vec3 halfExtents = glm::abs(collider->Scale()) * 50.0f;
@@ -712,8 +721,12 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 				return;
 			}
 		}
+		return;
 	}
 
+	context.selection->skeletalSocketIndex = -1;
+	if (context.cameraPath)
+		context.cameraPath->SetMoveEntirePathGizmo(false);
 	if (pickedCameraPointIndex >= 0 && cameraPointDistance < entityDistance &&
 		cameraPointDistance < pointLightDistance && cameraPointDistance < spotLightDistance &&
 		cameraPointDistance < levelColliderDistance)
@@ -739,9 +752,7 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 		context.selection->levelColliderIndex = pickedLevelColliderIndex;
 		context.selection->directionalLightSelected = false;
 	}
-	// Debug light markers are editor gizmos, so allow them to be picked through
-	// scene geometry. Compare light markers against each other to resolve overlap.
-	else if (pickedPointLightIndex >= 0 && pointLightDistance < spotLightDistance)
+	else if (pickedPointLightIndex >= 0 && pointLightDistance < entityDistance && pointLightDistance <= spotLightDistance)
 	{
 		if (context.cameraPath) context.cameraPath->SelectPoint(-1);
 		context.selection->entityId = 0;
@@ -753,7 +764,7 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 		context.selection->directionalLightSelected = false;
 		if (context.entityWindowOpen) *context.entityWindowOpen = true;
 	}
-	else if (pickedSpotLightIndex >= 0 && spotLightDistance < pointLightDistance)
+	else if (pickedSpotLightIndex >= 0 && spotLightDistance < entityDistance && spotLightDistance < pointLightDistance)
 	{
 		if (context.cameraPath) context.cameraPath->SelectPoint(-1);
 		context.selection->entityId = 0;
@@ -771,7 +782,6 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 		context.selection->entityId = pickedEntity ? pickedEntity->Id() : 0;
 		context.selection->submeshIndex = -1;
 		context.selection->submeshComponentEntityId = 0;
-		context.selection->skeletalSocketIndex = -1;
 		if (pickedEntity && pickedSubmesh >= 0)
 		{
 			Scene* scene = context.sceneManager->ActiveLevel();
@@ -779,7 +789,6 @@ void EditorSceneInteraction::Draw(const EngineGuiFrameContext& context) const
 			{
 				context.selection->submeshIndex = pickedSubmesh;
 				context.selection->submeshComponentEntityId = child->Id();
-				if (context.cameraPath) context.cameraPath->SetMoveEntirePathGizmo(false);
 			}
 		}
 		context.selection->pointLightIndex = -1;

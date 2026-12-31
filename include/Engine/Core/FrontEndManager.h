@@ -57,6 +57,7 @@ public:
 	EngineGUI& EditorGUI();
 	const EngineGUI& EditorGUI() const;
 	unsigned int SelectedEditorEntityId() const;
+	int SelectedEditorSubmeshIndex() const;
 	GameGUIManager& RuntimeGUI();
 	const GameGUIManager& RuntimeGUI() const;
 	GameGUICreator& Creator();

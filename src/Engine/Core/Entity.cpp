@@ -162,6 +162,11 @@ Entity::Entity(const char* modelFile, bool addDefaultComponents, bool loadAnimat
 void Entity::SetId(unsigned int id)
 {
 	m_id = id;
+	ReserveIdsThrough(id);
+}
+
+void Entity::ReserveIdsThrough(unsigned int id)
+{
 	if (g_nextEntityId <= id)
 	{
 		g_nextEntityId = id + 1;
@@ -629,6 +634,20 @@ bool Entity::skinned()
 	return m_skinned &&
 		(GetComponent<Animations>() != nullptr || GetComponent<CutsceneAnimator>() != nullptr);
 }
+std::string_view Entity::DisplayName() const
+{
+	const std::string_view name = m_name;
+	if (!IsSubmeshComponentOwner())
+		return name;
+
+	// Older submeshes stored a qualified name used by name-based bindings.
+	// The editor shows the child portion while keeping those bindings valid.
+	constexpr std::string_view separator = " / ";
+	const auto separatorPosition = name.rfind(separator);
+	return separatorPosition == std::string_view::npos
+		? name : name.substr(separatorPosition + separator.size());
+}
+
 std::string Entity::SourcePath() const { return m_sourcePath; }
 glm::vec3 Entity::Position() const { return m_position; }
 glm::vec3 Entity::WorldPosition() { return glm::vec3(BuildModelMatrix()[3]); }

@@ -57,7 +57,7 @@ public:
 	void ApplyProjectState(const ProjectStateData::RenderStateData& renderState);
 	void ResetForNewProject();
 	void Submit(const RenderCommand& command);
-	void Flush(const Camera& camera, unsigned int selectedEntityId = 0);
+	void Flush(const Camera& camera, unsigned int selectedEntityId = 0, int selectedSubmeshIndex = -1);
 	void Loop(FrontEndManager& frontEndManager, FileManager& fileManager, SceneManager& SceneManager, ProjectManager& projectManager, Debug& debug, Input& input, Window& window, EngineState& engineState);
 	// Used for startup frames that must be presented before normal scene work.
 	void BeginFrame();

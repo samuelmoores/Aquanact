@@ -44,8 +44,8 @@ public:
 	void DrawCulled(const RenderCommand& command, const Camera& camera,
 		const LightingManager& lightingManager, const Frustum& frustum,
 		std::size_t& visibleSubMeshes, std::size_t& culledSubMeshes) override;
-	void DrawSelected(const RenderCommand& command, const Camera& camera, const LightingManager& lightingManager);
-	void DrawSelectionOutline(const RenderCommand& command, const Camera& camera);
+	void DrawSelectionOutline(const RenderCommand* commands, std::size_t commandCount,
+		unsigned int selectedEntityId, int selectedSubmeshIndex, const Camera& camera) override;
 	const FrameStats& Stats() const override { return m_frameStats; }
 
 private:

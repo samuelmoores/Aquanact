@@ -34,23 +34,6 @@ namespace
 	bool g_startupProjectPreferenceApplied = false;
 	bool IsValidProjectPath(const std::filesystem::path& path);
 
-	std::string UniqueEmptyEntityName(const Scene& scene)
-	{
-		const std::string baseName = "Empty Entity";
-		if (!scene.FindObjectByName(baseName))
-		{
-			return baseName;
-		}
-		for (std::size_t suffix = 2;; ++suffix)
-		{
-			const std::string candidate = baseName + " " + std::to_string(suffix);
-			if (!scene.FindObjectByName(candidate))
-			{
-				return candidate;
-			}
-		}
-	}
-
 	std::filesystem::path ProjectPreferencePath()
 	{
 		return Root::Current().FileSystemRef().ExecutableDirectory() / "aquanact_last_project.txt";
@@ -575,7 +558,7 @@ void EngineMenuBar::DrawSceneMenu(
 	}
 	if (ImGui::MenuItem("Add Entity", nullptr, false, activeScene != nullptr))
 	{
-		auto entity = std::make_unique<Entity>(UniqueEmptyEntityName(*activeScene), false);
+		auto entity = std::make_unique<Entity>(std::string("Empty Entity"), false);
 		Entity* addedEntity = activeScene->AddObject(std::move(entity));
 		if (addedEntity && context.selection)
 		{

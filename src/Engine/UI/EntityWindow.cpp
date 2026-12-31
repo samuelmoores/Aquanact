@@ -230,11 +230,6 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 		{
 			Entity& object = *objects[selectedIndex];
 			const bool isGameManager = activeScene->IsGameManagerEntity(object);
-			if (isGameManager)
-			{
-				ImGui::TextUnformatted("Game Mode");
-				ImGui::TextDisabled("%s", object.Name().c_str());
-			}
 			Entity* componentOwner = &object;
 			if (context.selection->submeshIndex >= 0)
 				for (const auto& candidate : activeScene->Objects())
@@ -246,6 +241,17 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 						componentOwner = candidate.get();
 						break;
 					}
+
+			const std::string_view entityName = componentOwner->DisplayName();
+			std::vector<char> nameInput(std::max<std::size_t>(256, entityName.size() + 1), '\0');
+			std::copy(entityName.begin(), entityName.end(), nameInput.begin());
+			ImGui::PushID(static_cast<int>(componentOwner->Id()));
+			if (ImGui::InputText("Name", nameInput.data(), nameInput.size()))
+				componentOwner->SetName(nameInput.data());
+			ImGui::PopID();
+			if (isGameManager)
+				ImGui::TextUnformatted("Game Mode");
+
 			const bool cutscene = sceneManager.SceneKindFor(activeScene->Name()) == SceneManager::SceneKind::Cutscene;
 			// Animations belong to the model, even while a submesh is selected.
 			Entity& animationOwner = object.GetMesh() ? object : *componentOwner;

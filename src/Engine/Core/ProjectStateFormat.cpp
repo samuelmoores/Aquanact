@@ -260,6 +260,8 @@ namespace ProjectStateFormat {
 				contents += object->BlocksCameraView() ? "1;" : "0;";
 				contents += EscapeField(object->Name()) + ";";
 				contents += object->IsRigidBody() ? "1" : "0";
+				if (Scene->IsGameManagerEntity(*object))
+					contents += ";gamemanager;1";
 				contents += ";rigidbodypreset;" + std::to_string(static_cast<int>(object->GetRigidBodyPreset()));
 				contents += ";rollingpreset;" + std::to_string(static_cast<int>(object->GetRollingPreset()));
 				contents += ";basecollider;" + std::to_string(object->UseBaseMeshCollider() ? 1 : 0);

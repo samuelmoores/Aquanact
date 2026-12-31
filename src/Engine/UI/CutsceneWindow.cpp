@@ -264,12 +264,14 @@ void CutsceneWindow::Draw(SceneManager& scenes, ProjectManager& projects, bool& 
 				{
 					if (!candidate || !candidate->GetCutsceneAnimator() || candidate->GetCutsceneAnimator()->AnimationNames().empty()) continue;
 					const bool selected = candidate->Id() == track.entityId;
+					ImGui::PushID(static_cast<int>(candidate->Id()));
 					if (ImGui::Selectable(candidate->Name().c_str(), selected))
 					{
 						track.entityId = candidate->Id();
 						track.animationName = candidate->GetCutsceneAnimator()->AnimationNames().front();
 						changed = true;
 					}
+					ImGui::PopID();
 				}
 				ImGui::EndCombo();
 			}

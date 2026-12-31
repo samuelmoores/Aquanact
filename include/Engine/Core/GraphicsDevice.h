@@ -62,6 +62,8 @@ public:
 		const LightingManager& lightingManager) = 0;
 
 	virtual void Draw(const RenderCommand& command, const Camera& camera, const LightingManager& lightingManager) = 0;
+	virtual void DrawSelectionOutline(const RenderCommand* commands, std::size_t commandCount,
+		unsigned int selectedEntityId, int selectedSubmeshIndex, const Camera& camera) = 0;
 	virtual void DrawParticles(const ParticleRenderCommand* commands, std::size_t commandCount,
 		const Camera& camera, const LightingManager& lightingManager) = 0;
 	virtual void DrawCulled(const RenderCommand& command, const Camera& camera,

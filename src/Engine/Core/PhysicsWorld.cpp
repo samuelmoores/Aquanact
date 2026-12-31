@@ -68,6 +68,81 @@ namespace
 			sweptMax.z < collider.minBounds.z || sweptMin.z > collider.maxBounds.z);
 	}
 
+	std::optional<float> RaycastCollider(const PhysicsCollider& collider, const glm::vec3& origin,
+		const glm::vec3& direction, float maxDistance)
+	{
+		const glm::vec3 center = (collider.minBounds + collider.maxBounds) * 0.5f;
+		const glm::vec3 halfExtents = (collider.maxBounds - collider.minBounds) * 0.5f;
+		const float rayLength = std::min(maxDistance,
+			glm::dot(center - origin, direction) + glm::dot(halfExtents, glm::abs(direction)));
+		if (rayLength < 0.0f)
+			return std::nullopt;
+
+		// The physics sweep routines accept a zero radius for point queries.
+		const glm::vec3 movement = direction * rayLength;
+		const bool insideBounds = glm::all(glm::greaterThanEqual(origin, collider.minBounds)) &&
+			glm::all(glm::lessThanEqual(origin, collider.maxBounds));
+		const auto boundsHit = Physics::GetSphereAABBSweep(
+			origin, 0.0f, movement, collider.minBounds, collider.maxBounds);
+		if (!insideBounds && !boundsHit.hit)
+			return std::nullopt;
+
+		switch (collider.shape)
+		{
+		case PhysicsColliderShape::Capsule:
+		{
+			const glm::vec3 halfSpine = collider.capsuleAxis * collider.capsuleHalfLength;
+			const glm::vec3 base = center - halfSpine;
+			const glm::vec3 tip = center + halfSpine;
+			if (Physics::SphereCapsuleOverlap(origin, 0.0f, base, tip, collider.capsuleRadius))
+				return 0.0f;
+			const auto hit = Physics::GetSphereCapsuleSweep(origin, 0.0f, movement,
+				base, tip, collider.capsuleRadius);
+			if (hit.hit)
+				return hit.time * rayLength;
+			return std::nullopt;
+		}
+		case PhysicsColliderShape::Sphere:
+		{
+			const auto hit = Physics::GetSphereSphereSweep(
+				origin, 0.0f, movement, center, collider.sphereRadius);
+			if (hit.hit)
+				return hit.time * rayLength;
+			return std::nullopt;
+		}
+		case PhysicsColliderShape::Convex:
+		{
+			if (collider.convexParts.empty() && collider.convexPlanes.empty())
+				break; // Match the physics fallback to box bounds.
+
+			std::optional<float> distance;
+			const auto testPlanes = [&](const std::vector<Physics::ConvexPlane>& planes)
+			{
+				if (planes.empty())
+					return;
+				if (std::all_of(planes.begin(), planes.end(), [&](const Physics::ConvexPlane& plane)
+					{ return glm::dot(plane.normal, origin) <= plane.distance; }))
+				{
+					distance = 0.0f;
+					return;
+				}
+				const auto hit = Physics::GetConvexSweep(planes, origin, movement);
+				if (hit.hit && (!distance || hit.time * rayLength < *distance))
+					distance = hit.time * rayLength;
+			};
+			if (collider.convexParts.empty())
+				testPlanes(collider.convexPlanes);
+			else
+				for (const auto& part : collider.convexParts)
+					testPlanes(part);
+			return distance;
+		}
+		case PhysicsColliderShape::Box:
+			break;
+		}
+		return insideBounds ? 0.0f : boundsHit.time * rayLength;
+	}
+
 	bool SegmentIntersectsBounds(const glm::vec3& start, const glm::vec3& end,
 		const glm::vec3& boundsMin, const glm::vec3& boundsMax)
 	{
@@ -1023,6 +1098,33 @@ ColliderHandle PhysicsWorld::Find(const Entity& entity) const
 	}
 
 	return InvalidColliderHandle;
+}
+
+std::optional<float> PhysicsWorld::RaycastEntity(Entity& entity, const glm::vec3& origin,
+	const glm::vec3& direction, float maxDistance) const
+{
+	const Mesh* mesh = entity.GetMesh();
+	if (!mesh)
+		return std::nullopt;
+
+	// The editor can switch scenes or move an entity before its colliders are
+	// registered. Build from the current transform and settings for this query.
+	std::optional<float> closest;
+	const auto testCollider = [&](int submeshIndex)
+	{
+		const PhysicsCollider collider = BuildSubmeshCollider(entity, submeshIndex);
+		if (!collider.enabled)
+			return;
+		const float limit = closest.value_or(maxDistance);
+		if (const auto hit = RaycastCollider(collider, origin, direction, limit); hit && *hit < limit)
+			closest = hit;
+	};
+	if (entity.UseBaseMeshCollider())
+		testCollider(-1);
+	else
+		for (int index = 0; index < mesh->NumBuffers(); ++index)
+			testCollider(index);
+	return closest;
 }
 
 Physics::SweepCollision PhysicsWorld::Sweep(

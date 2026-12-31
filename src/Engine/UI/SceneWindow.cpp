@@ -196,7 +196,7 @@ void SceneWindow::Draw(
 					| ((selectedEntityId == object.Id() && context.selection->submeshIndex < 0)
 						? ImGuiTreeNodeFlags_Selected : 0)
 					| (hasSubmeshes || hasChildren ? 0 : ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
-				const bool expanded = ImGui::TreeNodeEx(label.c_str(), flags);
+				const bool expanded = ImGui::TreeNodeEx("Entity", flags, "%s", label.c_str());
 				if (ImGui::IsItemClicked())
 					selectObject(object);
 				if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers))
@@ -240,9 +240,10 @@ void SceneWindow::Draw(
 						Mesh* mesh = object.GetMesh();
 						for (int submeshIndex = 0; submeshIndex < mesh->NumBuffers(); ++submeshIndex)
 						{
-							const std::string& sourceName = mesh->SubMeshName(submeshIndex);
-							const std::string childLabel = sourceName.empty()
-								? "Mesh " + std::to_string(submeshIndex + 1) : sourceName;
+							const Entity* child = object.FindSubmeshChild(submeshIndex);
+							const std::string_view name = child ? child->DisplayName() : mesh->SubMeshName(submeshIndex);
+							const std::string childLabel = name.empty()
+								? "Mesh " + std::to_string(submeshIndex + 1) : std::string(name);
 							const bool selected = object.Id() == selectedEntityId
 								&& context.selection->submeshIndex == submeshIndex;
 							ImGui::PushID(submeshIndex);

@@ -60,6 +60,7 @@ private:
 	std::string m_musicPath;
 	float m_musicVolume = 50.0f;
 	std::vector<std::unique_ptr<Entity>> m_entities;
+	Entity* m_gameManager = nullptr;
 	std::vector<std::unique_ptr<LevelCollider>> m_levelColliders;
 	std::unique_ptr<PathedCamera> m_cameraSystem;
 	bool m_cameraSystemStarted = false;

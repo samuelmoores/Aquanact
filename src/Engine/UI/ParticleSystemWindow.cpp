@@ -150,9 +150,11 @@ void ParticleSystemWindow::Draw(SceneManager& sceneManager, unsigned int selecte
 			{
 				if (!object || !object->GetMesh()) continue;
 				const bool selected = object->Id() == selectedGroundEntityId;
+				ImGui::PushID(static_cast<int>(object->Id()));
 				if (ImGui::Selectable(object->Name().c_str(), selected))
 					selectedGroundEntityId = object->Id();
 				if (selected) ImGui::SetItemDefaultFocus();
+				ImGui::PopID();
 			}
 			ImGui::EndCombo();
 		}

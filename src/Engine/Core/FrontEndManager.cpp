@@ -264,6 +264,11 @@ unsigned int FrontEndManager::SelectedEditorEntityId() const
 	return m_engineGUI ? m_engineGUI->SelectedEntityId() : 0;
 }
 
+int FrontEndManager::SelectedEditorSubmeshIndex() const
+{
+	return m_engineGUI ? m_engineGUI->SelectedSubmeshIndex() : -1;
+}
+
 GameGUIManager& FrontEndManager::RuntimeGUI()
 {
 	return *m_gameGUI;

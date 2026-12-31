@@ -1337,6 +1337,7 @@ void Debug::drawGameModeInput(const Input& input)
 				for (Entity* entity : selectableEntities)
 				{
 					const bool selected = entity->Id() == m_entityStateDiagnosticsSelectedEntityId;
+					ImGui::PushID(static_cast<int>(entity->Id()));
 					if (ImGui::Selectable(entity->Name().c_str(), selected))
 					{
 						m_entityStateDiagnosticsSelectedEntityId = entity->Id();
@@ -1346,6 +1347,7 @@ void Debug::drawGameModeInput(const Input& input)
 					{
 						ImGui::SetItemDefaultFocus();
 					}
+					ImGui::PopID();
 				}
 				ImGui::EndCombo();
 			}
@@ -1354,7 +1356,6 @@ void Debug::drawGameModeInput(const Input& input)
 			{
 				ImGui::Separator();
 				ImGui::Text("Entity: %s", selectedEntity->Name().c_str());
-				ImGui::Text("Id: %u", selectedEntity->Id());
 				if (EntityStateMachine* stateMachine = selectedEntity->GetEntityState())
 				{
 					ImGui::Separator();

@@ -234,6 +234,7 @@ namespace ProjectStateData {
 			glm::vec3 scale{ 1.0f };
 			unsigned int id = 0;
 			unsigned int parentEntityId = 0;
+			bool isGameManager = false;
 			bool blocksCollision = true;
 			bool ignoreCameraCollision = false;
 			bool blocksCameraView = true;

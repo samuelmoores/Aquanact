@@ -859,7 +859,7 @@ void RenderManager::DrawEditorFrame(FrontEndManager& frontEndManager, FileManage
 	m_lastFrameDebugOverlayTime = debugEnd - debugStart;
 
 	const auto editorGuiStart = std::chrono::high_resolution_clock::now();
-	frontEndManager.DrawEngineGUI(*m_engineCamera, fileManager, SceneManager, projectManager);
+	frontEndManager.DrawEngineGUI(ActiveCamera(), fileManager, SceneManager, projectManager);
 	if (projectWasLoadedAtFrameStart)
 	{
 		frontEndManager.DrawCreatorGUI(*m_engineCamera);
@@ -966,7 +966,7 @@ void RenderManager::Submit(const RenderCommand& command)
 	m_commands[m_commandCount++] = command;
 }
 
-void RenderManager::Flush(const Camera& camera, unsigned int /*selectedEntityId*/)
+void RenderManager::Flush(const Camera& camera, unsigned int selectedEntityId, int selectedSubmeshIndex)
 {
 	const auto flushStart = std::chrono::high_resolution_clock::now();
 	m_lastFrameCommandCount = 0;
@@ -1020,6 +1020,9 @@ void RenderManager::Flush(const Camera& camera, unsigned int /*selectedEntityId*
 			m_lastFrameDrawCallsSaved += culledSubMeshes;
 		}
 	}
+
+	if (selectedEntityId != 0)
+		m_device->DrawSelectionOutline(m_commands, m_commandCount, selectedEntityId, selectedSubmeshIndex, camera);
 
 	// Reject whole emitters using their simulation bounds. Individual points are
 	// submitted directly from simulation-owned storage and clipped by the GPU,
@@ -1217,10 +1220,14 @@ void RenderManager::Loop(FrontEndManager& frontEndManager, FileManager& fileMana
 	}
 	{
 		FrameProfiler::Scope scope(Root::Current().Profiler(), "Flush");
-	unsigned int selectedEntityId = 0;
-	if (engineState.IsEditorMode() && frontEndManager.FrontEndModeValue() == FrontEndMode::EngineEditor)
-		selectedEntityId = frontEndManager.SelectedEditorEntityId();
-		Flush(ActiveCamera(), selectedEntityId);
+		unsigned int selectedEntityId = 0;
+		int selectedSubmeshIndex = -1;
+		if (engineState.IsEditorMode() && frontEndManager.FrontEndModeValue() == FrontEndMode::EngineEditor)
+		{
+			selectedEntityId = frontEndManager.SelectedEditorEntityId();
+			selectedSubmeshIndex = frontEndManager.SelectedEditorSubmeshIndex();
+		}
+		Flush(ActiveCamera(), selectedEntityId, selectedSubmeshIndex);
 	}
 	std::chrono::steady_clock::time_point frontendStart;
 	if (m_captureFramePending)

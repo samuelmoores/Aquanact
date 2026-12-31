@@ -1120,88 +1120,113 @@ void OpenGLGraphicsDevice::DrawInternal(const RenderCommand& command, const Came
 	if (!blendWasEnabled) glDisable(GL_BLEND);
 }
 
-void OpenGLGraphicsDevice::DrawSelected(const RenderCommand& command, const Camera& camera, const LightingManager& lightingManager)
+void OpenGLGraphicsDevice::DrawSelectionOutline(const RenderCommand* commands, std::size_t commandCount,
+	unsigned int selectedEntityId, int selectedSubmeshIndex, const Camera& camera)
 {
-	glEnable(GL_STENCIL_TEST);
-	glStencilMask(0xFF);
-	glStencilFunc(GL_ALWAYS, 1, 0xFF);
-	glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-	Draw(command, camera, lightingManager);
-	glStencilMask(0x00);
-	glDisable(GL_STENCIL_TEST);
-}
+	if (!m_selectionOutlineShader || !commands || commandCount == 0 || selectedEntityId == 0)
+		return;
 
-void OpenGLGraphicsDevice::DrawSelectionOutline(const RenderCommand& command, const Camera& camera)
-{
-	if (!m_selectionOutlineShader || !command.mesh)
+	const auto isSelected = [selectedEntityId, selectedSubmeshIndex](const RenderCommand& command)
+	{
+		return command.entityId == selectedEntityId && command.mesh &&
+			(selectedSubmeshIndex < 0 ||
+				(selectedSubmeshIndex >= FirstBuffer(command) && selectedSubmeshIndex < BufferEnd(command)));
+	};
+	if (std::none_of(commands, commands + commandCount, isSelected))
+		return;
+
+	int width = 0;
+	int height = 0;
+	if (m_window)
+		m_window->GetWindowSize(width, height);
+	if (width <= 0 || height <= 0)
 		return;
 
 	GLboolean previousDepthMask = GL_TRUE;
+	GLboolean previousColorMask[4] = { GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE };
+	GLint previousDepthFunction = GL_LESS;
+	GLint previousBlendSourceRgb, previousBlendDestinationRgb;
+	GLint previousBlendSourceAlpha, previousBlendDestinationAlpha;
 	glGetBooleanv(GL_DEPTH_WRITEMASK, &previousDepthMask);
+	glGetBooleanv(GL_COLOR_WRITEMASK, previousColorMask);
+	glGetIntegerv(GL_DEPTH_FUNC, &previousDepthFunction);
+	glGetIntegerv(GL_BLEND_SRC_RGB, &previousBlendSourceRgb);
+	glGetIntegerv(GL_BLEND_DST_RGB, &previousBlendDestinationRgb);
+	glGetIntegerv(GL_BLEND_SRC_ALPHA, &previousBlendSourceAlpha);
+	glGetIntegerv(GL_BLEND_DST_ALPHA, &previousBlendDestinationAlpha);
 	const GLboolean depthTestWasEnabled = glIsEnabled(GL_DEPTH_TEST);
 	const GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
 	const GLboolean cullWasEnabled = glIsEnabled(GL_CULL_FACE);
-	const GLboolean stencilWasEnabled = glIsEnabled(GL_STENCIL_TEST);
-	GLint previousDepthFunction = GL_LESS;
-	GLint previousCullFace = GL_BACK;
-	glGetIntegerv(GL_DEPTH_FUNC, &previousDepthFunction);
-	glGetIntegerv(GL_CULL_FACE_MODE, &previousCullFace);
 
 	glEnable(GL_DEPTH_TEST);
 	glDepthMask(GL_FALSE);
 	glDepthFunc(GL_LEQUAL);
+	glDisable(GL_CULL_FACE);
+	glEnable(GL_STENCIL_TEST);
+	glStencilMask(0xFF);
 
 	m_selectionOutlineShader->activate();
-	m_selectionOutlineShader->setUniform("model", command.modelMatrix);
 	m_selectionOutlineShader->setUniform("view", camera.GetViewMatrix());
 	m_selectionOutlineShader->setUniform("projection", camera.GetProjectionMatrix());
-	m_selectionOutlineShader->setUniform("skinned", command.isSkinned);
-	m_selectionOutlineShader->setUniform("viewportSize", glm::vec2(
-		static_cast<float>(m_platform ? m_platform->ViewportWidth() : 1),
-		static_cast<float>(m_platform ? m_platform->ViewportHeight() : 1)));
-	UploadSkinning(command, m_selectionOutlineShader.get());
-	const auto drawSelectedMesh = [&command]()
+	m_selectionOutlineShader->setUniform("baseTexture", 0);
+	m_selectionOutlineShader->setUniform("outlineColor", glm::vec4(1.0f, 0.78f, 0.32f, 0.68f));
+	const auto drawSelectedMeshes = [&](const auto& offsets)
 	{
-		for (int bufferIndex = FirstBuffer(command); bufferIndex < BufferEnd(command); ++bufferIndex)
+		for (std::size_t index = 0; index < commandCount; ++index)
 		{
-			command.mesh->Bind(bufferIndex);
-			glDrawElements(GL_TRIANGLES, command.mesh->FacesSize(bufferIndex), GL_UNSIGNED_INT,
-				reinterpret_cast<void*>(static_cast<uintptr_t>(command.mesh->FacesOffset(bufferIndex) * sizeof(uint32_t))));
-			command.mesh->UnBind();
+			const RenderCommand& command = commands[index];
+			if (!isSelected(command))
+				continue;
+			m_selectionOutlineShader->setUniform("model", command.modelMatrix);
+			UploadSkinning(command, m_selectionOutlineShader.get());
+			const int firstBuffer = selectedSubmeshIndex >= 0 ? selectedSubmeshIndex : FirstBuffer(command);
+			const int endBuffer = selectedSubmeshIndex >= 0 ? selectedSubmeshIndex + 1 : BufferEnd(command);
+			for (int bufferIndex = firstBuffer; bufferIndex < endBuffer; ++bufferIndex)
+			{
+				const Mesh& mesh = *command.mesh;
+				m_selectionOutlineShader->setUniform("materialAlpha", mesh.GetMaterial(bufferIndex).baseColor.a);
+				m_selectionOutlineShader->setUniform("hasBaseTexture",
+					mesh.HasColorTexture(bufferIndex) && mesh.ColorTextureEnabled(bufferIndex));
+				command.mesh->Bind(bufferIndex);
+				for (const glm::vec2& offset : offsets)
+				{
+					m_selectionOutlineShader->setUniform("outlineOffset", offset);
+					glDrawElements(GL_TRIANGLES, mesh.FacesSize(bufferIndex), GL_UNSIGNED_INT,
+						reinterpret_cast<void*>(static_cast<uintptr_t>(mesh.FacesOffset(bufferIndex) * sizeof(uint32_t))));
+				}
+				command.mesh->UnBind();
+			}
 		}
 	};
 
-	// A silhouette alone is invisible when a large floor extends past every
-	// viewport edge. Add a light transparent tint over visible selected surfaces
-	// so selection remains obvious without obscuring materials.
-	glDisable(GL_STENCIL_TEST);
-	glDisable(GL_CULL_FACE);
+	// Mask all visible parts of the selected entity before outlining any of them.
+	glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+	glStencilFunc(GL_ALWAYS, 1, 0xFF);
+	glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+	const glm::vec2 maskOffsets[] = { glm::vec2(0.0f) };
+	drawSelectedMeshes(maskOffsets);
+
+	// Offset the silhouette in screen space so thin and flat meshes also get a
+	// border. Mark each colored sample to keep overlaps from blending twice.
+	glColorMask(previousColorMask[0], previousColorMask[1], previousColorMask[2], previousColorMask[3]);
 	glEnable(GL_BLEND);
-	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	m_selectionOutlineShader->setUniform("outlineWidth", 0.0f);
-	m_selectionOutlineShader->setUniform("outlineColor", glm::vec4(1.0f, 0.72f, 0.05f, 0.16f));
-	drawSelectedMesh();
+	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	glStencilFunc(GL_EQUAL, 0, 0xFF);
+	glStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
+	constexpr float outlineWidth = 1.5f;
+	const float offsetX = 2.0f * outlineWidth / static_cast<float>(width);
+	const float offsetY = 2.0f * outlineWidth / static_cast<float>(height);
+	const glm::vec2 borderOffsets[] = {
+		{ offsetX, 0.0f }, { -offsetX, 0.0f }, { 0.0f, offsetY }, { 0.0f, -offsetY }
+	};
+	drawSelectedMeshes(borderOffsets);
 
-	// Draw the fixed-pixel silhouette border outside the selected stencil mask.
-	glDisable(GL_BLEND);
-	glEnable(GL_CULL_FACE);
-	glCullFace(GL_FRONT);
-	glEnable(GL_STENCIL_TEST);
-	glStencilMask(0x00);
-	glStencilFunc(GL_NOTEQUAL, 1, 0xFF);
-	glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-	m_selectionOutlineShader->setUniform("outlineWidth", 3.0f);
-	m_selectionOutlineShader->setUniform("outlineColor", glm::vec4(1.0f, 0.78f, 0.05f, 1.0f));
-	drawSelectedMesh();
-
-	glStencilMask(0xFF);
-	glCullFace(previousCullFace);
+	glDisable(GL_STENCIL_TEST);
 	glDepthFunc(previousDepthFunction);
 	glDepthMask(previousDepthMask);
-	if (depthTestWasEnabled) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-	if (blendWasEnabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
-	if (cullWasEnabled) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
-	if (stencilWasEnabled) glEnable(GL_STENCIL_TEST); else glDisable(GL_STENCIL_TEST);
+	glBlendFuncSeparate(previousBlendSourceRgb, previousBlendDestinationRgb,
+		previousBlendSourceAlpha, previousBlendDestinationAlpha);
+	if (!depthTestWasEnabled) glDisable(GL_DEPTH_TEST);
+	if (!blendWasEnabled) glDisable(GL_BLEND);
+	if (cullWasEnabled) glEnable(GL_CULL_FACE);
 }
-
-
