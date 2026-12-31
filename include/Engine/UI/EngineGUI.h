@@ -42,6 +42,7 @@ public:
 	void Draw(const Camera& camera, FileManager& fileManager, SceneManager& SceneManager, ProjectManager& projectManager);
 	bool UpdateEngineCameraFollow(const Scene* scene, EngineCamera& camera);
 	void EndFrame();
+	void PrepareForSceneRestore();
 
 	// Visibility flags
 	bool ShowAxis() const;

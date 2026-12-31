@@ -182,6 +182,9 @@ Entity::~Entity()
 		m_children.back()->Detach(true);
 	}
 	Detach(false);
+	while (!m_submeshComponentEntities.empty())
+		m_submeshComponentEntities.back()->SetSubmeshComponentOwner(nullptr, -1);
+	SetSubmeshComponentOwner(nullptr, -1);
 	UnregisterEntity(this);
 	delete m_mesh;
 }
@@ -491,8 +494,8 @@ void Entity::RecordPhysicsEvent(PhysicsEvent event, Entity* other)
 	const auto record = [flag](Entity& entity)
 	{
 		entity.m_pendingPhysicsEvents |= flag;
-		if (entity.IsSubmeshComponentOwner() && entity.Parent())
-			entity.Parent()->m_pendingPhysicsEvents |= flag;
+		if (Entity* meshOwner = entity.SubmeshMeshOwner())
+			meshOwner->m_pendingPhysicsEvents |= flag;
 	};
 	record(*this);
 	if (other && other != this)
@@ -548,36 +551,48 @@ glm::mat4 Entity::BuildModelMatrix()
 	m = glm::rotate(m, m_rotation[0], glm::vec3(1, 0, 0));
 	m = glm::rotate(m, m_rotation[2], glm::vec3(0, 0, 1));
 	m = glm::scale(m, m_scale);
-	if (!m_parent)
-		return m;
+	return BuildParentModelMatrix() * m;
+}
 
-	if (!IsAlive(m_parent))
-		return m;
+glm::mat4 Entity::BuildParentModelMatrix()
+{
+	if (!m_parent || !IsAlive(m_parent))
+		return glm::mat4(1.0f);
+
 	glm::mat4 parentTransform = m_parent->BuildModelMatrix();
 	glm::mat4 socketTransform(1.0f);
 	if (!m_parentSocketName.empty()
 		&& m_parent->SkeletalSocketTransform(m_parentSocketName, socketTransform, &parentTransform))
-	{
-		parentTransform = socketTransform;
-	}
-	return parentTransform * m;
+		return socketTransform;
+	return parentTransform;
+}
+
+void Entity::SetSubmeshComponentOwner(Entity* meshOwner, int submeshIndex)
+{
+	if (m_submeshMeshOwner)
+		std::erase(m_submeshMeshOwner->m_submeshComponentEntities, this);
+	m_submeshMeshOwner = meshOwner;
+	m_submeshComponentIndex = meshOwner ? submeshIndex : -1;
+	if (meshOwner)
+		meshOwner->m_submeshComponentEntities.push_back(this);
 }
 
 Entity* Entity::FindSubmeshChild(int index) const
 {
 	if (index < 0)
 		return nullptr;
-	for (Entity* child : m_children)
-		if (child->SubmeshComponentParentId() == Id() && child->SubmeshComponentIndex() == index)
+	for (Entity* child : m_submeshComponentEntities)
+		if (child->SubmeshComponentIndex() == index)
 			return child;
 	return nullptr;
 }
 
 bool Entity::HasSubmeshTransform() const
 {
-	const Mesh* mesh = m_parent ? m_parent->m_mesh : nullptr;
-	return IsSubmeshComponentOwner() && mesh && m_submeshComponentIndex < mesh->NumBuffers() &&
-		(m_position != mesh->SubMeshCenter(m_submeshComponentIndex) ||
+	const Mesh* mesh = m_submeshMeshOwner ? m_submeshMeshOwner->m_mesh : nullptr;
+	return mesh && m_submeshComponentIndex < mesh->NumBuffers() &&
+		(m_parent != m_submeshMeshOwner || !m_parentSocketName.empty() ||
+		 m_position != mesh->SubMeshCenter(m_submeshComponentIndex) ||
 		 m_rotation != glm::vec3(0.0f) || m_scale != glm::vec3(1.0f));
 }
 
@@ -792,8 +807,7 @@ void Entity::Detach(bool preserveWorldTransform)
 	m_position = worldPosition;
 	if (glm::decompose(worldTransform, m_scale, orientation, m_position, skew, perspective))
 	{
-		// eulerAngles uses radians, matching Entity's existing rotation storage.
-		m_rotation = glm::eulerAngles(orientation);
+		glm::extractEulerAngleYXZ(glm::mat4_cast(orientation), m_rotation.y, m_rotation.x, m_rotation.z);
 	}
 	m_position = worldPosition;
 }

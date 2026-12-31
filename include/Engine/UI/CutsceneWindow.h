@@ -7,6 +7,7 @@ class CutsceneWindow
 {
 public:
 	void Draw(SceneManager& scenes, ProjectManager& projects, bool& open);
+	void UseEngineCamera() { m_engineCamera = true; }
 
 private:
 	float m_time = 0.0f;

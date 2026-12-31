@@ -11,6 +11,7 @@ class CameraWindow
 {
 public:
 	void Draw(CameraPathCreator& cameraPath, bool& open, bool& showCameraPath);
+	void StopEngineCameraFollow() { m_engineCameraFollow = false; }
 	bool UpdateEngineCameraFollow(const CameraPathCreator& cameraPath, const Scene* scene, EngineCamera& camera);
 
 private:

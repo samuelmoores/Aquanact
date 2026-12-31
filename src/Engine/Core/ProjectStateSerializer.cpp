@@ -1585,13 +1585,19 @@ namespace ProjectStateSerializer {
 				object.position = glm::vec3(std::stof(fields[2]), std::stof(fields[3]), std::stof(fields[4]));
 				object.rotation = glm::vec3(std::stof(fields[5]), std::stof(fields[6]), std::stof(fields[7]));
 				object.scale = glm::vec3(std::stof(fields[8]), std::stof(fields[9]), std::stof(fields[10]));
-				for (std::size_t marker = 0; marker + 1 < fields.size(); ++marker)
-					if (fields[marker] == "parent")
+				// The optional hierarchy field follows the base collider flag.
+				// A mesh or material named "parent" is not a hierarchy record.
+				const std::size_t parentField = fields.size() > 19 && fields[19] == "gamemanager" ? 27 : 25;
+				if (fields.size() > parentField + 1 && fields[parentField - 2] == "basecollider"
+					&& fields[parentField] == "parent")
+				{
+					try
 					{
-						try { object.parentEntityId = static_cast<unsigned int>(std::stoul(fields[marker + 1])); }
-						catch (...) { object.parentEntityId = 0; }
-						break;
+						object.parentEntityId = static_cast<unsigned int>(std::stoul(fields[parentField + 1]));
+						object.hasExplicitParent = true;
 					}
+					catch (...) { object.parentEntityId = 0; }
+				}
 				if (fields.size() >= 12)
 				{
 					try
@@ -1918,10 +1924,7 @@ namespace ProjectStateSerializer {
 		// for every level and cutscene.
 		if (SceneManager* scenes = Root::HasCurrent() ? &Root::Current().Scenes() : nullptr)
 		{
-			if (Scene* activeScene = scenes->ActiveLevel())
-			{
-				activeScene->CameraSystem().SetPath(frontEndManager.EditorGUI().CameraPath().Data());
-			}
+
 			for (const auto& scene : scenes->Levels())
 			{
 				if (!scene) continue;

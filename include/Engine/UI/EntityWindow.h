@@ -27,7 +27,7 @@ class EntityWindow
 {
 public:
 	EntityWindowResult Draw(const EngineGuiFrameContext& context, bool& open) const;
-	void DrawTransform(Entity& entity) const;
+	void DrawTransform(Entity& entity, ProjectManager* projects) const;
 	void DrawSelectedSubmesh(Entity& entity, int selectedSubmeshIndex, const EngineGuiFrameContext& context) const;
 	void DrawSkeletalSockets(Entity& entity, Mesh& mesh, const EngineGuiFrameContext& context) const;
 	void DrawPhysics(Entity& entity, Entity& selectedComponentOwner) const;

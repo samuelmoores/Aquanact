@@ -64,11 +64,6 @@ void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 			widget.worldAnchorFollowTrigger = widget.worldAnchored;
 			SyncRuntimePreview();
 		}
-		if (widget.worldAnchored && !widget.worldAnchorFollowTrigger)
-		{
-			widget.worldAnchorFollowTrigger = true;
-			SyncRuntimePreview();
-		}
 
 		static bool lockXY = true;
 		int size[2] = { std::max(1, widget.width), std::max(1, widget.height) };
@@ -95,29 +90,11 @@ void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 		if (widget.worldAnchored)
 		{
 			Scene* scene = Root::Current().Scenes().ActiveLevel();
-			if (scene && !widget.worldAnchorEntity.empty() && std::none_of(widget.worldAnchorOffsets.begin(),
-				widget.worldAnchorOffsets.end(), [&widget](const GameGUIWidgetDef::WorldAnchorOffset& entry)
-				{
-					return entry.entityName == widget.worldAnchorEntity;
-				}))
-			{
-				widget.SetWorldOffsetFor(widget.worldAnchorEntity,
-					glm::vec3(widget.worldX, widget.worldY, widget.worldZ));
-			}
-
 			auto selectedEntry = std::find_if(widget.worldAnchorOffsets.begin(),
 				widget.worldAnchorOffsets.end(), [&widget](const GameGUIWidgetDef::WorldAnchorOffset& entry)
 				{
 					return entry.entityName == widget.worldAnchorEntity;
 				});
-			if (selectedEntry == widget.worldAnchorOffsets.end() && !widget.worldAnchorOffsets.empty())
-			{
-				selectedEntry = widget.worldAnchorOffsets.begin();
-				widget.worldAnchorEntity = selectedEntry->entityName;
-				widget.worldX = selectedEntry->offset.x;
-				widget.worldY = selectedEntry->offset.y;
-				widget.worldZ = selectedEntry->offset.z;
-			}
 
 			const char* selectedName = selectedEntry == widget.worldAnchorOffsets.end()
 				? "<World Position>" : selectedEntry->entityName.c_str();

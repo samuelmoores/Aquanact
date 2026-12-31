@@ -115,6 +115,8 @@ void GameGUICreator::startUp(Window& window)
 void GameGUICreator::ReloadAssetsFromDisk()
 {
 	m_appliedCreatorWindowLayouts.clear();
+	m_undoHistory.clear();
+	m_lastUndoActionTime.clear();
 	m_assets.clear();
 	m_assets.resize(GUIIndex(GUIRole::Count));
 	int windowWidth = 0;
@@ -127,7 +129,9 @@ void GameGUICreator::ReloadAssetsFromDisk()
 		m_assets[i] = std::filesystem::exists(assetPath)
 			? GameGUICreatorHelpers::LoadAssetFile(assetPath)
 			: MakeEmptyAsset(GUIAssetName(i), windowWidth, windowHeight);
+		PrepareLoadedAsset(m_assets[i]);
 	}
+	m_savedAssets = m_assets;
 	m_selectedWidgetIndex = m_assets[GUIIndex(m_selectedGUI)].widgets.empty() ? -1 : 0;
 	LoadNavigationSettingsFromAsset();
 	RefreshActiveEditingPanel();
@@ -139,13 +143,94 @@ void GameGUICreator::shutDown()
 	m_window = nullptr;
 	m_initialized = false;
 	m_assets.clear();
+	m_savedAssets.clear();
 	m_selectedGUI = GUIRole::MainMenu;
 	m_selectedWidgetIndex = -1;
 }
 
-void GameGUICreator::BeginFrame() {}
+void GameGUICreator::BeginFrame()
+{
+	if (!m_initialized || m_assets.empty())
+		return;
+	m_frameStartAsset = CurrentGameGUI();
+	m_frameStartAssetName = CurrentGameGUI().name;
+}
 
-void GameGUICreator::EndFrame() {}
+void GameGUICreator::EndFrame()
+{
+	if (!m_initialized || m_assets.empty())
+		return;
+	if (m_skipUndoCapture)
+	{
+		m_skipUndoCapture = false;
+		m_frameStartAsset = CurrentGameGUI();
+		m_frameStartAssetName = CurrentGameGUI().name;
+		return;
+	}
+	if (m_frameStartAssetName != CurrentGameGUI().name)
+		return;
+
+	GameGUIAsset before = m_frameStartAsset;
+	GameGUIAsset after = CurrentGameGUI();
+	before.savedOnDisk = after.savedOnDisk;
+	if (!(before == after))
+	{
+		const auto now = std::chrono::steady_clock::now();
+		auto& lastActionTime = m_lastUndoActionTime[m_frameStartAssetName];
+		if (lastActionTime == std::chrono::steady_clock::time_point{}
+			|| now - lastActionTime > std::chrono::milliseconds(350))
+		{
+			auto& history = m_undoHistory[m_frameStartAssetName];
+			history.push_back(std::move(m_frameStartAsset));
+			constexpr std::size_t maxUndoActions = 100;
+			if (history.size() > maxUndoActions)
+				history.erase(history.begin());
+		}
+		lastActionTime = now;
+	}
+}
+
+bool GameGUICreator::UndoLastAction()
+{
+	if (m_assets.empty())
+		return false;
+	auto historyIt = m_undoHistory.find(CurrentGameGUI().name);
+	if (historyIt == m_undoHistory.end() || historyIt->second.empty())
+		return false;
+
+	GameGUIAsset restored = std::move(historyIt->second.back());
+	historyIt->second.pop_back();
+	restored.savedOnDisk = false;
+	CurrentGameGUI() = std::move(restored);
+	m_menuNavigationMode = CurrentGameGUI().navigationMode;
+	m_boxPadding = CurrentGameGUI().boxPadding;
+	m_boxOffsetX = CurrentGameGUI().boxOffsetX;
+	m_boxOffsetY = CurrentGameGUI().boxOffsetY;
+	m_pointerWidth = CurrentGameGUI().pointerWidth;
+	m_pointerHeight = CurrentGameGUI().pointerHeight;
+	m_pointerGap = CurrentGameGUI().pointerGap;
+	m_highlightR = CurrentGameGUI().highlightR;
+	m_highlightG = CurrentGameGUI().highlightG;
+	m_highlightB = CurrentGameGUI().highlightB;
+	m_selectedR = CurrentGameGUI().selectedR;
+	m_selectedG = CurrentGameGUI().selectedG;
+	m_selectedB = CurrentGameGUI().selectedB;
+	const std::string boxSkins[] = { "WindowFrameSkin", "PanelSkin", "ButtonSkin", "ButtonEmptySkin", "TabPanelSkin", "ClientDefaultSkin" };
+	m_boxSkinIndex = 0;
+	for (int i = 0; i < 6; ++i)
+		if (CurrentGameGUI().boxSkin == boxSkins[i]) { m_boxSkinIndex = i; break; }
+	const std::string pointerSkins[] = { "ButtonRightSkin", "ButtonLeftSkin", "ButtonUpSkin", "ButtonDownSkin" };
+	m_pointerSkinIndex = 0;
+	for (int i = 0; i < 4; ++i)
+		if (CurrentGameGUI().pointerSkin == pointerSkins[i]) { m_pointerSkinIndex = i; break; }
+	m_selectedWidgetIndex = CurrentGameGUI().widgets.empty() ? -1
+		: std::clamp(m_selectedWidgetIndex, 0, static_cast<int>(CurrentGameGUI().widgets.size()) - 1);
+	RefreshActiveEditingPanel();
+	SyncRuntimePreview();
+	m_lastUndoActionTime[CurrentGameGUI().name] = {};
+	m_skipUndoCapture = true;
+	return true;
+}
 
 // External state and selection control
 
@@ -211,6 +296,9 @@ bool GameGUICreator::SelectGUIAsset(const std::string& assetName)
 		m_selectedWidgetIndex = m_assets[i].widgets.empty() ? -1 : 0;
 		LoadNavigationSettingsFromAsset();
 		RefreshActiveEditingPanel();
+		m_frameStartAsset = m_assets[i];
+		m_frameStartAssetName = m_assets[i].name;
+		m_lastUndoActionTime[m_assets[i].name] = {};
 		return true;
 	}
 

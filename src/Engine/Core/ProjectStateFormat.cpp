@@ -265,8 +265,10 @@ namespace ProjectStateFormat {
 				contents += ";rigidbodypreset;" + std::to_string(static_cast<int>(object->GetRigidBodyPreset()));
 				contents += ";rollingpreset;" + std::to_string(static_cast<int>(object->GetRollingPreset()));
 				contents += ";basecollider;" + std::to_string(object->UseBaseMeshCollider() ? 1 : 0);
-				if (object->Parent() && !object->IsSubmeshComponentOwner())
-					contents += ";parent;" + std::to_string(object->Parent()->Id());
+				// Legacy submesh records default to the mesh owner. An explicit
+				// zero preserves a submesh moved to the root of the scene.
+				if (object->Parent() != object->SubmeshMeshOwner())
+					contents += ";parent;" + std::to_string(object->Parent() ? object->Parent()->Id() : 0);
 				contents += ";capsuleradius;" + std::to_string(object->CapsuleRadiusOverride());
 				contents += ";sphereradius;" + std::to_string(object->SphereRadiusOverride());
 				const ColliderDimensions& dimensions = object->DefaultColliderDimensions();

@@ -123,7 +123,35 @@ void Window::GetWindowSize(int& width, int& height) const
 
 bool Window::ShouldClose() const
 {
-    return glfwWindowShouldClose(m_glfwWindow);
+	if (!m_glfwWindow)
+		return true;
+	if (m_closeConfirmed)
+		return true;
+	if (!glfwWindowShouldClose(m_glfwWindow))
+		return false;
+#ifdef AQUANACT_GAME
+	return true;
+#else
+	m_closeRequested = true;
+	glfwSetWindowShouldClose(m_glfwWindow, GLFW_FALSE);
+	return false;
+#endif
+}
+
+void Window::ConfirmClose()
+{
+	m_closeRequested = false;
+	m_closeConfirmed = true;
+	if (m_glfwWindow)
+		glfwSetWindowShouldClose(m_glfwWindow, GLFW_TRUE);
+}
+
+void Window::CancelClose()
+{
+	m_closeRequested = false;
+	m_closeConfirmed = false;
+	if (m_glfwWindow)
+		glfwSetWindowShouldClose(m_glfwWindow, GLFW_FALSE);
 }
 
 void Window::SwapBuffers()

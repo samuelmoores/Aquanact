@@ -142,6 +142,7 @@ public:
 	void UpdateControllers(float dt);
 	void UpdateNonControllerComponents(float dt);
 	glm::mat4 BuildModelMatrix();
+	glm::mat4 BuildParentModelMatrix();
 	void Rotate(glm::vec3 delta);
 	void RotateAroundWorldAxis(const glm::vec3& axis, float angle);
 	void Move(glm::vec3 delta);
@@ -195,13 +196,12 @@ public:
 				return true;
 		return false;
 	}
-	void SetSubmeshComponentOwner(unsigned int parentEntityId, int submeshIndex)
-	{
-		m_submeshComponentParentId = parentEntityId;
-		m_submeshComponentIndex = submeshIndex;
-	}
-	bool IsSubmeshComponentOwner() const { return m_submeshComponentParentId != 0 && m_submeshComponentIndex >= 0; }
-	unsigned int SubmeshComponentParentId() const { return m_submeshComponentParentId; }
+	// The mesh owner supplies geometry and materials independently of Parent().
+	void SetSubmeshComponentOwner(Entity* meshOwner, int submeshIndex);
+	bool IsSubmeshComponentOwner() const { return m_submeshMeshOwner != nullptr; }
+	Entity* SubmeshMeshOwner() const { return m_submeshMeshOwner; }
+	unsigned int SubmeshComponentParentId() const { return m_submeshMeshOwner ? m_submeshMeshOwner->Id() : 0; }
+	const std::vector<Entity*>& SubmeshComponentEntities() const { return m_submeshComponentEntities; }
 	int SubmeshComponentIndex() const { return m_submeshComponentIndex; }
 	Entity* FindSubmeshChild(int index) const;
 	bool HasSubmeshTransform() const;
@@ -365,7 +365,8 @@ protected:
 	std::vector<std::unique_ptr<Component>> m_components;
 	Entity* m_parent = nullptr;
 	std::string m_parentSocketName;
-	unsigned int m_submeshComponentParentId = 0;
+	Entity* m_submeshMeshOwner = nullptr;
+	std::vector<Entity*> m_submeshComponentEntities;
 	int m_submeshComponentIndex = -1;
 	std::vector<Entity*> m_children;
 	std::vector<SkeletalMeshSocket> m_skeletalSockets;

@@ -1,7 +1,7 @@
 {
   "name": "aquanact",
   "version": "1.0",
-  "builtin-baseline": "4bee3f5aae7aefbc129ca81c33d6a062b02fcf3b",
+  "builtin-baseline": "8e3f3fc6a0705eb7777a9cad1260ca1daf317370",
   "dependencies": [
     "assimp",
     "glm",

@@ -105,7 +105,7 @@ void EngineGUI::startUp(Window& window)
 #else
 			SourceRoot() / "resources" / "bootImage";
 #endif
-		const std::filesystem::path bootImagePath = bootImageRoot / "aquanact_transparent.png";
+		const std::filesystem::path bootImagePath = bootImageRoot / "aquanact_boot_hologram_experimental.png";
 		bootImage.loadFromFile(bootImagePath.string());
 		m_bootTextureWidth = bootImage.getWidth();
 		m_bootTextureHeight = bootImage.getHeight();
@@ -194,17 +194,12 @@ void EngineGUI::DrawBootImage() const
 	{
 	const ImVec2 center(displaySize.x * 0.5f, displaySize.y * 0.5f);
 	const float imageAspect = static_cast<float>(m_bootTextureWidth) / static_cast<float>(m_bootTextureHeight);
-	const float maxImageWidth = displaySize.x * 0.195f;
-	const float maxImageHeight = displaySize.y * 0.175f;
-	float imageWidth = maxImageWidth;
-	float imageHeight = imageWidth / imageAspect;
-	if (imageHeight > maxImageHeight)
-	{
-		imageHeight = maxImageHeight;
-		imageWidth = imageHeight * imageAspect;
-	}
+	// Keep the original square artwork centered. The extra canvas only
+	// extends the beam to the right.
+	const float imageHeight = std::min(displaySize.x * 0.195f, displaySize.y * 0.175f);
+	const float imageWidth = imageHeight * imageAspect;
 
-	const ImVec2 imageMin(center.x - imageWidth * 0.5f, center.y - imageHeight * 0.5f - 24.0f);
+	const ImVec2 imageMin(center.x - imageHeight * 0.5f, center.y - imageHeight * 0.5f - 24.0f);
 	const ImVec2 imageMax(imageMin.x + imageWidth, imageMin.y + imageHeight);
 	drawList->AddImage(
 		reinterpret_cast<ImTextureID>(static_cast<intptr_t>(m_bootTexture)),
@@ -314,6 +309,7 @@ void EngineGUI::Draw(const Camera& camera, FileManager& fileManager, SceneManage
 				{
 					m_forceProjectExplorer = false;
 					SceneManager.startUp();
+					projectManager.CaptureSavedState(SceneManager);
 				}
 			}
 			catch (...)
@@ -336,6 +332,19 @@ void EngineGUI::Draw(const Camera& camera, FileManager& fileManager, SceneManage
 		DrawBootImage();
 		m_bootImageTimeRemaining = std::max(0.0f, m_bootImageTimeRemaining - ImGui::GetIO().DeltaTime);
 		return;
+	}
+
+	ImGuiIO& editorIO = ImGui::GetIO();
+	const bool commandOrControl = editorIO.KeyCtrl || editorIO.KeySuper;
+	if (commandOrControl && !editorIO.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_S, false))
+	{
+		const std::filesystem::path& projectPath = projectManager.CurrentProjectPath();
+		const bool saved = !projectPath.empty() && projectManager.SaveProject(projectPath, SceneManager);
+		Root::Current().Debugger().LogMessage(saved ? "Project saved." : "Project save failed.");
+	}
+	if (commandOrControl && !editorIO.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Z, false))
+	{
+		projectManager.RequestEditorUndo();
 	}
 
 	Scene* activeLevel = SceneManager.ActiveLevel();
@@ -479,7 +488,35 @@ void EngineGUI::Draw(const Camera& camera, FileManager& fileManager, SceneManage
 	// Evaluate scene interaction after every editor window has been submitted so
 	// real UI ownership can be distinguished from ImGuizmo's next-frame mouse
 	// capture request.
+#ifdef AQUANACT_EDITOR
+	const bool editorShortcutsAvailable = !commandOrControl && !editorIO.KeyAlt && !editorIO.KeyShift
+		&& !editorIO.WantTextInput && !ImGui::IsAnyItemActive()
+		&& !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)
+		&& !ImGui::IsMouseDown(ImGuiMouseButton_Right)
+		&& !ImGui::IsMouseDown(ImGuiMouseButton_Left);
+	if (editorShortcutsAvailable)
+	{
+		const bool translate = ImGui::IsKeyPressed(ImGuiKey_W, false);
+		const bool rotate = ImGui::IsKeyPressed(ImGuiKey_E, false);
+		if (translate || rotate)
+		{
+			m_gizmoTranslate = !rotate;
+			m_gizmoRotate = rotate;
+			m_gizmoScale = false;
+		}
+	}
+#endif
 	m_sceneInteraction.Draw(context);
+#ifdef AQUANACT_EDITOR
+	if (editorShortcutsAvailable && ImGui::IsKeyPressed(ImGuiKey_F, false))
+	{
+		if (EditorSceneInteraction::FocusSelectedEntity(context))
+		{
+			m_cameraWindow.StopEngineCameraFollow();
+			m_cutsceneWindow.UseEngineCamera();
+		}
+	}
+#endif
 
 	// Apply menu changes after engine windows have been drawn. A window opened
 	// from the menu therefore cannot cover or close that menu in this frame.
@@ -505,6 +542,17 @@ void EngineGUI::Draw(const Camera& camera, FileManager& fileManager, SceneManage
 bool EngineGUI::UpdateEngineCameraFollow(const Scene* scene, EngineCamera& camera)
 {
 	return m_windowState.showCameraWindow && m_cameraWindow.UpdateEngineCameraFollow(m_cameraPathCreator, scene, camera);
+}
+
+void EngineGUI::PrepareForSceneRestore()
+{
+	m_selection = {};
+	m_boxFaceDragMode = false;
+	m_sceneInteraction.CancelBoxFaceDrag();
+	m_cameraPathCreator.SelectPoint(-1);
+	m_cameraPathCreator.SetMoveEntirePathGizmo(false);
+	m_stateMachineWindow.Close();
+	m_cutsceneWindow = {};
 }
 
 void EngineGUI::EndFrame()

@@ -202,6 +202,12 @@ AquanactBuildSystem::Result AquanactBuildSystem::Build(
 		const auto settings = GameBuildSettings::Load(project);
 		const auto gameTitle = settings.DisplayName(project);
 		const auto gameIcon = settings.IconPath(project);
+#ifdef __APPLE__
+		// The selected output is a folder in the build UI. Place a Finder-launchable
+		// app bundle inside it unless the user supplied an explicit .app path.
+		if (output.extension() != ".app")
+			output /= gameTitle + ".app";
+#endif
 		if (!std::filesystem::is_regular_file(executable))
 			throw std::runtime_error("Game executable does not exist: " + executable.string());
 		auto identityPath = executable;
@@ -221,16 +227,37 @@ AquanactBuildSystem::Result AquanactBuildSystem::Build(
 		const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
 		stagingRoot = output.parent_path() /
 			(output.filename().string() + ".staging-" + std::to_string(stamp));
-		std::filesystem::create_directories(stagingRoot);
+		std::filesystem::path runtimeRoot = stagingRoot;
+#ifdef __APPLE__
+		const auto contentsRoot = stagingRoot / "Contents";
+		runtimeRoot = contentsRoot / "MacOS";
+		std::filesystem::create_directories(runtimeRoot);
+		std::ofstream bundleInfo(contentsRoot / "Info.plist", std::ios::binary);
+		bundleInfo << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+			"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+			"\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+			"<plist version=\"1.0\"><dict>\n"
+			"<key>CFBundleExecutable</key><string>game</string>\n"
+			"<key>CFBundleIdentifier</key><string>com.aquanact.game</string>\n"
+			"<key>CFBundleName</key><string>AquanactGame</string>\n"
+			"<key>CFBundlePackageType</key><string>APPL</string>\n"
+			"<key>CFBundleVersion</key><string>1</string>\n"
+			"<key>NSHighResolutionCapable</key><true/>\n"
+			"</dict></plist>\n";
+		if (!bundleInfo)
+			throw std::runtime_error("Could not write macOS app bundle metadata");
+#else
+		std::filesystem::create_directories(runtimeRoot);
+#endif
 
-		CopyDirectory(source / "shaders", stagingRoot / "shaders");
+		CopyDirectory(source / "shaders", runtimeRoot / "shaders");
 		if (std::filesystem::is_directory(source / "spritesheets"))
-			CopyDirectory(source / "spritesheets", stagingRoot / "spritesheets");
-		CopyDirectory(source / "resources", stagingRoot / "resources");
+			CopyDirectory(source / "spritesheets", runtimeRoot / "spritesheets");
+		CopyDirectory(source / "resources", runtimeRoot / "resources");
 		// Overlay the selected project's assets on top of engine runtime assets.
 		// Project-relative references therefore resolve inside the packaged game.
 		if (std::filesystem::is_directory(projectAssets))
-			CopyDirectory(projectAssets, stagingRoot / "assets");
+			CopyDirectory(projectAssets, runtimeRoot / "assets");
 		#ifdef AQUANACT_MYGUI_MEDIA_DIR
 		const std::filesystem::path myGuiMedia(AQUANACT_MYGUI_MEDIA_DIR);
 		#else
@@ -239,7 +266,7 @@ AquanactBuildSystem::Result AquanactBuildSystem::Build(
 		#endif
 		if (!std::filesystem::is_directory(myGuiMedia))
 			throw std::runtime_error("MyGUI media directory does not exist: " + myGuiMedia.string());
-		CopyDirectory(myGuiMedia, stagingRoot / "resources");
+		CopyDirectory(myGuiMedia, runtimeRoot / "resources");
 		const std::vector<std::string> requiredMyGuiResources = {
 			"MyGUI_Core.xml",
 			"MyGUI_CommonSkins.xml",
@@ -252,39 +279,39 @@ AquanactBuildSystem::Result AquanactBuildSystem::Build(
 		};
 		for (const std::string& resource : requiredMyGuiResources)
 		{
-			if (!std::filesystem::is_regular_file(stagingRoot / "resources" / resource))
+			if (!std::filesystem::is_regular_file(runtimeRoot / "resources" / resource))
 				throw std::runtime_error("Required MyGUI resource was not staged: " + resource);
 		}
 
-		std::filesystem::copy_file(project, stagingRoot / "project.aqua");
+		std::filesystem::copy_file(project, runtimeRoot / "project.aqua");
 		// The package renames the project file and can be moved to another
 		// directory, so keep the original project folder name with the game.
-		std::ofstream titleFile(stagingRoot / "game-title.txt", std::ios::binary);
+		std::ofstream titleFile(runtimeRoot / "game-title.txt", std::ios::binary);
 		titleFile << gameTitle;
 		titleFile.close();
 		if (!titleFile)
 			throw std::runtime_error("Could not write the game window title");
 
 		const std::string packagedExecutableName = PackagedGameExecutableName();
-		std::filesystem::copy_file(executable, stagingRoot / packagedExecutableName);
+		std::filesystem::copy_file(executable, runtimeRoot / packagedExecutableName);
 		if (!gameIcon.empty())
 		{
-			const auto stagedIcon = stagingRoot / "game-icon.png";
+			const auto stagedIcon = runtimeRoot / "game-icon.png";
 			std::filesystem::copy_file(gameIcon, stagedIcon);
 #ifdef _WIN32
-			SetExecutableIcon(stagingRoot / packagedExecutableName, stagedIcon);
+			SetExecutableIcon(runtimeRoot / packagedExecutableName, stagedIcon);
 #endif
 		}
 		std::vector<std::string> runtimeLibraries =
-			CopyRuntimeLibrariesFromDirectory(executable.parent_path(), stagingRoot);
+				CopyRuntimeLibrariesFromDirectory(executable.parent_path(), runtimeRoot);
 		if (!dependencyDirectory.empty())
 		{
 			const std::vector<std::string> dependencyLibraries =
-				CopyRuntimeLibrariesFromDirectory(absolute(dependencyDirectory), stagingRoot);
+				CopyRuntimeLibrariesFromDirectory(absolute(dependencyDirectory), runtimeRoot);
 			runtimeLibraries.insert(runtimeLibraries.end(), dependencyLibraries.begin(), dependencyLibraries.end());
 		}
 
-		std::ofstream manifest(stagingRoot / "build.manifest", std::ios::trunc);
+		std::ofstream manifest(runtimeRoot / "build.manifest", std::ios::trunc);
 		if (!manifest.is_open())
 			throw std::runtime_error("Could not write build manifest");
 		manifest << "AquanactBuild 1\n";
@@ -304,8 +331,8 @@ AquanactBuildSystem::Result AquanactBuildSystem::Build(
 #endif
 		manifest.close();
 
-		if (!std::filesystem::is_regular_file(stagingRoot / packagedExecutableName) ||
-			!std::filesystem::is_regular_file(stagingRoot / "project.aqua"))
+		if (!std::filesystem::is_regular_file(runtimeRoot / packagedExecutableName) ||
+			!std::filesystem::is_regular_file(runtimeRoot / "project.aqua"))
 			throw std::runtime_error("Staged package is incomplete");
 
 		if (std::filesystem::exists(output))

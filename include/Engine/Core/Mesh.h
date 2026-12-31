@@ -67,6 +67,7 @@ class Mesh {
 		glm::vec3 dimensionAABB();
 		bool intersectsRay(const glm::vec3& rayOrigin, const glm::vec3& rayDir) const;
 		bool IntersectsTriangles(const glm::vec3& rayOrigin, const glm::vec3& rayDirection, float& tHit, int submeshIndex = -1) const;
+		bool HasTriangleBefore(const glm::vec3& rayOrigin, const glm::vec3& rayDirection, float limit, int submeshIndex) const;
 		glm::vec3 minBounds();
 		glm::vec3 maxBounds();
 		const glm::vec3& LocalMinBounds() const { return m_minBounds; }
@@ -137,6 +138,8 @@ class Mesh {
 
 
 	private:
+		bool FindTriangleIntersection(const glm::vec3& rayOrigin, const glm::vec3& rayDirection,
+			float& closest, int submeshIndex, bool stopAtFirst) const;
 		enum class TextureSlot {
 			Diffuse,
 			Specular,

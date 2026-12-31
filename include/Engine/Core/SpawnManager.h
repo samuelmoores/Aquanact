@@ -1,5 +1,7 @@
 #pragma once
 
+#include <iosfwd>
+
 #include <glm/glm.hpp>
 
 #include <cstddef>
@@ -70,7 +72,7 @@ public:
 	bool Despawn(Scene& scene, Entity* entity);
 	void DespawnRuntimeInstances(Scene& scene);
 	void AppendProjectState(std::string& contents, const std::filesystem::path& projectPath, const SceneManager& scenes);
-	void LoadProjectState(const std::filesystem::path& projectPath);
+	void LoadProjectState(const std::filesystem::path& projectPath, std::istream& file);
 	void ResetForProject();
 	const std::unordered_map<std::string, InstanceDefinition>& Definitions() const { return m_definitions; }
 	InstanceDefinition* FindDefinition(const std::string& name);

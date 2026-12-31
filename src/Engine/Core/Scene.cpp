@@ -132,7 +132,7 @@ Entity* Scene::EnsureSubmeshComponentEntity(Entity& parent, int submeshIndex)
 	auto child = std::make_unique<Entity>(
 		sourceName.empty() ? "Mesh " + std::to_string(submeshIndex + 1) : sourceName, false);
 	const glm::vec3 center = mesh->SubMeshCenter(submeshIndex);
-	child->SetSubmeshComponentOwner(parent.Id(), submeshIndex);
+	child->SetSubmeshComponentOwner(&parent, submeshIndex);
 	child->AttachTo(parent, center);
 	child->SetDefaultPosition(center);
 	return AddObject(std::move(child));
@@ -230,6 +230,13 @@ bool Scene::RemoveObject(Entity* entity)
 	{
 		return false;
 	}
+	while (!entity->SubmeshComponentEntities().empty())
+	{
+		Entity* part = entity->SubmeshComponentEntities().back();
+		if (!RemoveObject(part))
+			part->SetSubmeshComponentOwner(nullptr, -1);
+	}
+
 	// A removed entity may be a parent or child. Break those non-owning
 	// transform links before destroying the object.
 	for (const auto& candidate : m_entities)
@@ -260,6 +267,6 @@ bool Scene::RemoveObject(Entity* entity)
 	PhysicsWorld::Instance().Remove(*entity);
 	if (m_gameManager == entity)
 		m_gameManager = nullptr;
-	m_entities.erase(it);
+	std::erase_if(m_entities, [entity](const auto& candidate) { return candidate.get() == entity; });
 	return true;
 }

@@ -20,6 +20,10 @@
 #include <chrono>
 #include <algorithm>
 
+#if defined(__APPLE__)
+std::filesystem::path PickOutputDirectory(const std::filesystem::path& initialDirectory);
+#endif
+
 #ifndef AQUANACT_GAME_EXECUTABLE_NAME
 #if defined(_WIN32)
 #define AQUANACT_GAME_EXECUTABLE_NAME "AquanactGame.exe"
@@ -157,7 +161,8 @@ void BuildGameWindow::DrawSettings(bool& popupRequested, const std::filesystem::
 	if (popupRequested)
 	{
 		const auto settings = GameBuildSettings::Load(projectFile);
-		std::snprintf(m_gameName, sizeof(m_gameName), "%s", settings.name.c_str());
+		const std::string defaultName = settings.DisplayName(projectFile);
+		std::snprintf(m_gameName, sizeof(m_gameName), "%s", defaultName.c_str());
 		m_gameIcon = settings.icon;
 		m_settingsError.clear();
 	}
@@ -226,17 +231,51 @@ void BuildGameWindow::DrawSettings(bool& popupRequested, const std::filesystem::
 void BuildGameWindow::Draw(bool& popupRequested)
 {
 	EngineGuiWidgets::ConsumePopupRequest("Build Game##AquanactBuildGame", popupRequested);
-	if (!m_initializedPath)
+	const std::filesystem::path projectFile = Root::Current().Projects().CurrentProjectPath();
+	const std::string projectKey = projectFile.string();
+	const std::string gameName = projectFile.empty()
+		? "Aquanact Game" : GameBuildSettings::Load(projectFile).DisplayName(projectFile);
+	std::filesystem::path defaultOutput = SourceRoot().parent_path() / gameName;
+#if defined(__APPLE__)
+	defaultOutput += ".app";
+#endif
+	const std::string defaultBuildPath = defaultOutput.string();
+	const bool useProjectDefault = !m_initializedPath ||
+		(!m_lastDefaultBuildPath.empty() && std::string(m_buildPath) == m_lastDefaultBuildPath);
+	if (!m_initializedPath || m_defaultBuildProjectPath != projectKey ||
+		(useProjectDefault && m_lastDefaultBuildPath != defaultBuildPath))
 	{
-		const std::filesystem::path defaultOutput = SourceRoot().parent_path() / "Aquanact-package";
-		std::snprintf(m_buildPath, sizeof(m_buildPath), "%s", defaultOutput.string().c_str());
+		if (useProjectDefault)
+		{
+			std::snprintf(m_buildPath, sizeof(m_buildPath), "%s", defaultBuildPath.c_str());
+			m_lastDefaultBuildPath = defaultBuildPath;
+		}
+		m_defaultBuildProjectPath = projectKey;
 		m_initializedPath = true;
 	}
 
 	if (ImGui::BeginPopupModal("Build Game##AquanactBuildGame", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 	{
 	ImGui::TextUnformatted("Build the packaged game to this folder:");
-	ImGui::InputText("Output", m_buildPath, sizeof(m_buildPath));
+	ImGui::SetNextItemWidth(420.0f);
+	if (ImGui::InputText("Output", m_buildPath, sizeof(m_buildPath)) &&
+		std::string(m_buildPath) != m_lastDefaultBuildPath)
+		m_lastDefaultBuildPath.clear();
+#if defined(__APPLE__)
+	ImGui::SameLine();
+	if (ImGui::Button("Browse..."))
+	{
+		const std::filesystem::path initialDirectory = std::filesystem::path(m_buildPath).parent_path();
+		const auto selectedDirectory = PickOutputDirectory(initialDirectory);
+		if (!selectedDirectory.empty())
+		{
+			std::filesystem::path selectedOutput = selectedDirectory / gameName;
+			selectedOutput += ".app";
+			std::snprintf(m_buildPath, sizeof(m_buildPath), "%s", selectedOutput.string().c_str());
+			m_lastDefaultBuildPath.clear();
+		}
+	}
+#endif
 	if (ImGui::Button("Build"))
 	{
 		m_requestedBuild = true;
@@ -262,7 +301,6 @@ void BuildGameWindow::Draw(bool& popupRequested)
 	{
 		m_requestedBuild = false;
 		m_requestedWebBuild = false;
-		const std::filesystem::path projectFile = Root::Current().Projects().CurrentProjectPath();
 		if (projectFile.empty() || !Root::Current().Projects().SaveProject(projectFile, Root::Current().Scenes()))
 		{
 			AddLogLine("Build stopped: the current project could not be saved.");

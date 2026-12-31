@@ -53,6 +53,7 @@ struct GameGUIWindowLayout
 	int y = 0;
 	int width = 0;
 	int height = 0;
+	bool operator==(const GameGUIWindowLayout&) const = default;
 };
 
 struct GameGUIWidgetDef
@@ -65,15 +66,18 @@ struct GameGUIWidgetDef
 			std::string operation = "Equals";
 			std::string expected;
 			bool output = false;
+			bool operator==(const Value&) const = default;
 		};
 		struct Component
 		{
 			std::string name;
 			std::vector<Value> values;
+			bool operator==(const Component&) const = default;
 		};
 		std::string target = "Visibility"; // Visibility, Text, Image, or Progress
 		std::string entity; // Empty means any matching entity.
 		std::vector<Component> components;
+		bool operator==(const Binding&) const = default;
 	};
 	static constexpr int DefaultPanelButtonGap = 10;
 
@@ -81,6 +85,11 @@ struct GameGUIWidgetDef
 	{
 		std::string entityName;
 		glm::vec3 offset{ 0.0f };
+		bool operator==(const WorldAnchorOffset& other) const
+		{
+			return entityName == other.entityName && offset.x == other.offset.x
+				&& offset.y == other.offset.y && offset.z == other.offset.z;
+		}
 	};
 	// Identity and hierarchy
 	// These fields identify the widget and define how it is nested under other widgets.
@@ -197,6 +206,7 @@ struct GameGUIWidgetDef
 		else
 			entry->offset = offset;
 	}
+	bool operator==(const GameGUIWidgetDef&) const = default;
 };
 
 struct GameGUIAsset
@@ -230,5 +240,6 @@ struct GameGUIAsset
 	// Widget collection and persistence state
 	std::vector<GameGUIWidgetDef> widgets;
 	bool savedOnDisk = false;
+	bool operator==(const GameGUIAsset&) const = default;
 };
 

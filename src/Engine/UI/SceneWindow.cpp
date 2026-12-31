@@ -13,6 +13,7 @@
 #include <imgui.h>
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtx/matrix_decompose.hpp>
+#include <glm/gtx/euler_angles.hpp>
 #include <glm/gtx/quaternion.hpp>
 #undef GLM_ENABLE_EXPERIMENTAL
 
@@ -20,11 +21,21 @@
 #include <string>
 #include <vector>
 #include <cctype>
+#include <cmath>
 #include <algorithm>
 #include <functional>
 
 namespace
 {
+	struct EntityRow
+	{
+		unsigned int entityId = 0;
+		unsigned int meshOwnerId = 0;
+		int submeshIndex = -1;
+	};
+
+	enum class EntityDrop { Parent, Before, After };
+
 	std::string ObjectDisplayName(const std::string& name)
 	{
 		if (name.size() >= 4)
@@ -50,20 +61,28 @@ namespace
 		glm::vec3 localScale(1.0f), localPosition(0.0f), skew(0.0f);
 		glm::vec4 perspective(0.0f);
 		glm::quat localOrientation;
-		const glm::mat4 localTransform = parent
-			? glm::inverse(parent->BuildModelMatrix()) * worldTransform
-			: worldTransform;
+		const glm::mat4 parentTransform = parent ? parent->BuildModelMatrix() : glm::mat4(1.0f);
+		const float determinant = glm::determinant(glm::mat3(parentTransform));
+		if (!std::isfinite(determinant) || std::abs(determinant) < 1e-8f)
+			return false;
+		const glm::mat4 localTransform = glm::inverse(parentTransform) * worldTransform;
 		if (!glm::decompose(localTransform, localScale, localOrientation, localPosition, skew, perspective))
 			return false;
 
+		glm::vec3 localRotation;
+		glm::extractEulerAngleYXZ(glm::mat4_cast(localOrientation), localRotation.y, localRotation.x, localRotation.z);
 		if (parent)
 		{
-			if (!entity.AttachTo(*parent, localPosition, glm::eulerAngles(localOrientation)))
+			if (!entity.AttachTo(*parent, localPosition, localRotation))
 				return false;
-			entity.SetScale(localScale);
 		}
 		else
-			entity.Detach(true);
+		{
+			entity.Detach(false);
+			entity.Translate(localPosition - entity.Position());
+			entity.SetRotation(localRotation);
+		}
+		entity.SetScale(localScale);
 		return true;
 	}
 
@@ -133,8 +152,6 @@ void SceneWindow::Draw(
 		return;
 	SceneManager& sceneManager = *context.sceneManager;
 	unsigned int& selectedEntityId = context.selection->entityId;
-	unsigned int pendingSubmeshParentId = 0;
-	int pendingSubmeshIndex = -1;
 	Scene* activeScene = sceneManager.ActiveLevel();
 	const std::string title = activeScene ? activeScene->Name() : "Scene";
 	if (ImGui::Begin(title.c_str(), &open, ImGuiWindowFlags_NoFocusOnAppearing))
@@ -159,162 +176,167 @@ void SceneWindow::Draw(
 			ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
 			if (ImGui::CollapsingHeader("Entities"))
 			{
-			ImGui::Indent();
-			ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, 40.0f);
-			const auto isSceneObject = [&activeScene](const Entity* entity)
-			{
-				return entity && !entity->IsSubmeshComponentOwner() && !activeScene->IsGameManagerEntity(*entity);
-			};
-			const auto selectObject = [&context, &selectedEntityId, &entityWindowOpen](Entity& object)
-			{
-				selectedEntityId = object.Id();
-				context.selection->submeshIndex = -1;
-				context.selection->submeshComponentEntityId = 0;
-				context.selection->levelColliderIndex = -1;
-				context.selection->pointLightIndex = -1;
-				context.selection->spotLightIndex = -1;
-				context.selection->directionalLightSelected = false;
-				entityWindowOpen = true;
-			};
-			bool hasSceneObject = false;
-			unsigned int pendingReparentEntityId = 0;
-			unsigned int pendingDropTargetId = 0;
-			int pendingDropOperation = 0; // 1: parent, 2: before sibling, 3: after sibling
-			std::function<void(Entity&)> drawEntityTree;
-			drawEntityTree = [&](Entity& object)
-			{
-				const bool hasSubmeshes = object.GetMesh() && object.GetMesh()->NumBuffers() > 1;
-				const bool hasChildren = std::any_of(objects.begin(), objects.end(), [&object, &isSceneObject](const auto& child)
+				ImGui::Indent();
+				ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, 12.0f);
+				const auto findEntity = [&objects](unsigned int id) -> Entity*
 				{
-					return isSceneObject(child.get()) && child->Parent() == &object;
-				});
-				const std::string displayName = ObjectDisplayName(object.Name());
-				const std::string label = displayName.empty() ? "<unnamed>" : displayName;
-				ImGui::PushID(static_cast<int>(object.Id()));
-				const ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth
-					| ImGuiTreeNodeFlags_OpenOnArrow
-					| ((selectedEntityId == object.Id() && context.selection->submeshIndex < 0)
-						? ImGuiTreeNodeFlags_Selected : 0)
-					| (hasSubmeshes || hasChildren ? 0 : ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen);
-				const bool expanded = ImGui::TreeNodeEx("Entity", flags, "%s", label.c_str());
-				if (ImGui::IsItemClicked())
-					selectObject(object);
-				if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers))
+					if (!id)
+						return nullptr;
+					for (const auto& object : objects)
+						if (object && object->Id() == id)
+							return object.get();
+					return nullptr;
+				};
+				const auto resolveRow = [&findEntity, activeScene](const EntityRow& row) -> Entity*
 				{
-					const unsigned int draggedEntityId = object.Id();
-					ImGui::SetDragDropPayload("AQUANACT_ENTITY", &draggedEntityId, sizeof(draggedEntityId));
-					ImGui::TextUnformatted(label.c_str());
-					ImGui::EndDragDropSource();
-				}
-				if (ImGui::BeginDragDropTarget())
+					if (row.entityId)
+						return findEntity(row.entityId);
+					if (Entity* owner = findEntity(row.meshOwnerId))
+						return activeScene->EnsureSubmeshComponentEntity(*owner, row.submeshIndex);
+					return nullptr;
+				};
+				const auto selectObject = [&](Entity& object)
 				{
-					const ImVec2 itemMin = ImGui::GetItemRectMin();
-					const ImVec2 itemMax = ImGui::GetItemRectMax();
-					const float relativeY = (ImGui::GetMousePos().y - itemMin.y) / (itemMax.y - itemMin.y);
-					const int dropOperation = relativeY < 0.25f ? 2 : (relativeY > 0.75f ? 3 : 1);
-					if (dropOperation == 2 || dropOperation == 3)
+					Entity* owner = object.SubmeshMeshOwner();
+					if (owner && context.cameraPath)
 					{
-						const float lineY = dropOperation == 2 ? itemMin.y : itemMax.y;
-						ImGui::GetWindowDrawList()->AddLine(ImVec2(itemMin.x, lineY), ImVec2(itemMax.x, lineY),
-							ImGui::GetColorU32(ImGuiCol_DragDropTarget), 2.0f);
+						context.cameraPath->SelectPoint(-1);
+						context.cameraPath->SetMoveEntirePathGizmo(false);
 					}
-					const ImGuiDragDropFlags targetFlags = dropOperation == 1
-						? ImGuiDragDropFlags_None : ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
-					if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("AQUANACT_ENTITY", targetFlags))
-					{
-						const unsigned int draggedEntityId = *static_cast<const unsigned int*>(payload->Data);
-						if (draggedEntityId != object.Id())
-						{
-							pendingReparentEntityId = draggedEntityId;
-							pendingDropTargetId = object.Id();
-							pendingDropOperation = dropOperation;
-						}
-					}
-					ImGui::EndDragDropTarget();
-				}
+					selectedEntityId = owner ? owner->Id() : object.Id();
+					context.selection->submeshIndex = owner ? object.SubmeshComponentIndex() : -1;
+					context.selection->submeshComponentEntityId = owner ? object.Id() : 0;
+					context.selection->skeletalSocketIndex = -1;
+					context.selection->levelColliderIndex = -1;
+					context.selection->pointLightIndex = -1;
+					context.selection->spotLightIndex = -1;
+					context.selection->directionalLightSelected = false;
+					entityWindowOpen = true;
+				};
 
-				if (expanded && (hasSubmeshes || hasChildren))
+				EntityRow pendingSelection, pendingSource, pendingTarget;
+				EntityDrop pendingOperation = EntityDrop::Parent;
+				std::function<void(Entity*, Entity*, int)> drawRow;
+				drawRow = [&](Entity* entity, Entity* meshOwner, int submeshIndex)
 				{
-					if (hasSubmeshes)
+					const EntityRow row{entity ? entity->Id() : 0, meshOwner ? meshOwner->Id() : 0, submeshIndex};
+					const Mesh* mesh = entity ? entity->GetMesh() : nullptr;
+					const bool hasSubmeshes = mesh && mesh->NumBuffers() > 1;
+					const bool hasChildren = entity && (!entity->Children().empty() || hasSubmeshes);
+					const std::string name = entity ? std::string(entity->DisplayName())
+						: meshOwner->GetMesh()->SubMeshName(submeshIndex);
+					const std::string label = name.empty()
+						? (meshOwner ? "Mesh " + std::to_string(submeshIndex + 1) : "<unnamed>")
+						: ObjectDisplayName(name);
+					const bool selected = meshOwner
+						? selectedEntityId == meshOwner->Id() && context.selection->submeshIndex == submeshIndex
+						: selectedEntityId == entity->Id() && context.selection->submeshIndex < 0;
+
+					// Placeholders and their materialized parts keep the same ImGui ID.
+					ImGui::PushID(static_cast<int>(meshOwner ? meshOwner->Id() : entity->Id()));
+					ImGui::PushID(submeshIndex);
+					ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow;
+					if (selected)
+						flags |= ImGuiTreeNodeFlags_Selected;
+					if (!hasChildren)
+						flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+					const bool expanded = ImGui::TreeNodeEx("Entity", flags, "%s", label.c_str());
+					if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+						pendingSelection = row;
+					if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers))
 					{
-						Mesh* mesh = object.GetMesh();
-						for (int submeshIndex = 0; submeshIndex < mesh->NumBuffers(); ++submeshIndex)
+						ImGui::SetDragDropPayload("AQUANACT_ENTITY_ROW", &row, sizeof(row));
+						ImGui::TextUnformatted(label.c_str());
+						ImGui::EndDragDropSource();
+					}
+					if (ImGui::BeginDragDropTarget())
+					{
+						const ImVec2 itemMin = ImGui::GetItemRectMin();
+						const ImVec2 itemMax = ImGui::GetItemRectMax();
+						const float relativeY = (ImGui::GetMousePos().y - itemMin.y) / (itemMax.y - itemMin.y);
+						const EntityDrop operation = relativeY < 0.25f ? EntityDrop::Before
+							: relativeY > 0.75f ? EntityDrop::After : EntityDrop::Parent;
+						const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+						if (payload && payload->IsDataType("AQUANACT_ENTITY_ROW"))
 						{
-							const Entity* child = object.FindSubmeshChild(submeshIndex);
-							const std::string_view name = child ? child->DisplayName() : mesh->SubMeshName(submeshIndex);
-							const std::string childLabel = name.empty()
-								? "Mesh " + std::to_string(submeshIndex + 1) : std::string(name);
-							const bool selected = object.Id() == selectedEntityId
-								&& context.selection->submeshIndex == submeshIndex;
-							ImGui::PushID(submeshIndex);
-							if (ImGui::Selectable(childLabel.c_str(), selected))
+							const auto& source = *static_cast<const EntityRow*>(payload->Data);
+							Entity* dragged = findEntity(source.entityId);
+							const bool samePlaceholder = source.meshOwnerId != 0
+								&& source.meshOwnerId == row.meshOwnerId && source.submeshIndex == row.submeshIndex;
+							Entity* destination = entity && operation != EntityDrop::Parent ? entity->Parent()
+								: entity ? entity : meshOwner;
+							if (!samePlaceholder && (!dragged || (dragged != entity && dragged != destination
+								&& (!destination || !destination->IsTransformDescendantOf(*dragged)))))
 							{
-								if (context.cameraPath)
+								ImGuiDragDropFlags accept = ImGuiDragDropFlags_AcceptBeforeDelivery;
+								if (operation != EntityDrop::Parent)
+									accept |= ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
+								if (const ImGuiPayload* drop = ImGui::AcceptDragDropPayload("AQUANACT_ENTITY_ROW", accept))
 								{
-									context.cameraPath->SelectPoint(-1);
-									context.cameraPath->SetMoveEntirePathGizmo(false);
+									if (operation != EntityDrop::Parent)
+									{
+										const float y = operation == EntityDrop::Before ? itemMin.y : itemMax.y;
+										ImGui::GetWindowDrawList()->AddLine(ImVec2(itemMin.x, y), ImVec2(itemMax.x, y),
+											ImGui::GetColorU32(ImGuiCol_DragDropTarget), 2.0f);
+									}
+									if (drop->IsDelivery())
+									{
+										pendingSource = source;
+										pendingTarget = row;
+										pendingOperation = operation;
+									}
 								}
-								selectedEntityId = object.Id();
-								context.selection->submeshIndex = submeshIndex;
-								context.selection->submeshComponentEntityId = 0;
-								pendingSubmeshParentId = object.Id();
-								pendingSubmeshIndex = submeshIndex;
-								context.selection->levelColliderIndex = -1;
-								context.selection->pointLightIndex = -1;
-								context.selection->spotLightIndex = -1;
-								context.selection->directionalLightSelected = false;
-								entityWindowOpen = true;
 							}
-							ImGui::PopID();
 						}
+						ImGui::EndDragDropTarget();
 					}
 
-					for (const auto& child : objects)
-						if (isSceneObject(child.get()) && child->Parent() == &object)
-							drawEntityTree(*child);
-					ImGui::TreePop();
-				}
-				ImGui::PopID();
-			};
+					if (expanded && hasChildren)
+					{
+						for (const auto& child : objects)
+							if (child && child->Parent() == entity && child.get() != gameManager)
+								drawRow(child.get(), child->SubmeshMeshOwner(), child->SubmeshComponentIndex());
+						if (hasSubmeshes)
+							for (int index = 0; index < mesh->NumBuffers(); ++index)
+								if (!entity->FindSubmeshChild(index))
+									drawRow(nullptr, entity, index);
+						ImGui::TreePop();
+					}
+					ImGui::PopID();
+					ImGui::PopID();
+				};
 
-			for (const auto& object : objects)
-			{
-				if (!isSceneObject(object.get()))
-					continue;
-				Entity* parent = object->Parent();
-				if (parent && isSceneObject(parent))
-					continue;
-				hasSceneObject = true;
-				drawEntityTree(*object);
-			}
-			if (!hasSceneObject)
-				ImGui::TextUnformatted("No scene objects.");
-			if (pendingReparentEntityId != 0)
-			{
-				Entity* draggedEntity = nullptr;
-				Entity* dropTarget = nullptr;
+				bool hasSceneObject = false;
 				for (const auto& object : objects)
 				{
-					if (!object)
+					if (!object || object.get() == gameManager || (object->Parent() && object->Parent() != gameManager))
 						continue;
-					if (object->Id() == pendingReparentEntityId)
-						draggedEntity = object.get();
-					if (object->Id() == pendingDropTargetId)
-						dropTarget = object.get();
+					hasSceneObject = true;
+					drawRow(object.get(), object->SubmeshMeshOwner(), object->SubmeshComponentIndex());
 				}
-				if (draggedEntity && dropTarget && isSceneObject(draggedEntity) && isSceneObject(dropTarget))
+				if (!hasSceneObject)
+					ImGui::TextUnformatted("No scene objects.");
+
+				// Resolve lazily represented parts after drawing so insertion cannot
+				// invalidate the scene vector while the hierarchy is traversed.
+				if (Entity* selected = resolveRow(pendingSelection))
+					selectObject(*selected);
+				if (Entity* dragged = resolveRow(pendingSource))
 				{
-					Entity* destinationParent = pendingDropOperation == 1 ? dropTarget : dropTarget->Parent();
-					if (ReparentPreservingWorldTransform(*draggedEntity, destinationParent))
+					if (Entity* target = resolveRow(pendingTarget); target && target != dragged)
 					{
-						if (pendingDropOperation != 1)
-							activeScene->ReorderObject(*draggedEntity, *dropTarget, pendingDropOperation == 3);
-						selectObject(*draggedEntity);
+						Entity* parent = pendingOperation == EntityDrop::Parent ? target : target->Parent();
+						if (ReparentPreservingWorldTransform(*dragged, parent))
+						{
+							if (pendingOperation != EntityDrop::Parent)
+								activeScene->ReorderObject(*dragged, *target, pendingOperation == EntityDrop::After);
+							PhysicsWorld::Instance().Update(*dragged);
+							selectObject(*dragged);
+						}
 					}
 				}
-			}
-			ImGui::PopStyleVar();
-			ImGui::Unindent();
+				ImGui::PopStyleVar();
+				ImGui::Unindent();
 			}
 
 			LightingManager& lighting = activeScene->Lights();
@@ -376,19 +398,7 @@ void SceneWindow::Draw(
 			}
 			ImGui::Unindent();
 			}
-			if (pendingSubmeshParentId != 0 && pendingSubmeshIndex >= 0)
-			{
-				Entity* pendingParent = nullptr;
-				for (const auto& object : activeScene->Objects())
-					if (object && object->Id() == pendingSubmeshParentId)
-					{
-						pendingParent = object.get();
-						break;
-					}
-				if (pendingParent)
-					if (Entity* componentEntity = activeScene->EnsureSubmeshComponentEntity(*pendingParent, pendingSubmeshIndex))
-						context.selection->submeshComponentEntityId = componentEntity->Id();
-			}
+
 		}
 		else
 		{
@@ -419,8 +429,17 @@ void SceneWindow::DrawLevelColliderWindow(const EngineGuiFrameContext& context, 
 		if (added) PhysicsWorld::Instance().Add(*added);
 	}
 	ImGui::TextUnformatted("Gizmo Operations");
-	if (context.gizmoTranslate) ImGui::Checkbox("Translate", context.gizmoTranslate);
-	if (context.gizmoRotate) { ImGui::SameLine(); ImGui::Checkbox("Rotate", context.gizmoRotate); }
+	if (context.gizmoTranslate)
+	{
+		ImGui::Checkbox("Translate", context.gizmoTranslate);
+		ImGui::SetItemTooltip("Shortcut: W");
+	}
+	if (context.gizmoRotate)
+	{
+		ImGui::SameLine();
+		ImGui::Checkbox("Rotate", context.gizmoRotate);
+		ImGui::SetItemTooltip("Shortcut: E");
+	}
 	if (context.gizmoScale) { ImGui::SameLine(); ImGui::Checkbox("Scale", context.gizmoScale); }
 	if (context.boxFaceDragMode) ImGui::Checkbox("Box Face Drag Mode", context.boxFaceDragMode);
 	ImGui::SameLine();

@@ -63,7 +63,7 @@ public:
 	void LogAction(const std::string& message);
 	void RecordClick(const std::string& message);
 	void RecordButtonClick(const std::string& assetName, const std::string& widgetName, GameGUIActionType action);
-	void AppendProjectState(std::string& contents) const;
+	void AppendProjectState(std::string& contents, bool includePreview = true) const;
 	void ApplyProjectState(
 		const std::vector<std::string>& sceneAssets,
 		const std::string& activeAssetName,

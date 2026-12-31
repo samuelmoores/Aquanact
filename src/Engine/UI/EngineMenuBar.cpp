@@ -207,6 +207,27 @@ EngineMenuBarResult EngineMenuBar::Draw(
 	DrawUiMenu();
 
 	ImGui::EndMainMenuBar();
+	EngineGuiWidgets::ConsumePopupRequest("Keybinds", popupRequests.keybinds);
+	{
+		EngineGuiWidgets::ModalScope keybinds("Keybinds");
+		if (keybinds)
+		{
+			ImGui::SeparatorText("Engine Editor");
+			ImGui::BulletText("Cmd / Ctrl + S   Save project");
+			ImGui::BulletText("Cmd / Ctrl + Z   Undo");
+			ImGui::BulletText("W   Position gizmo");
+			ImGui::BulletText("E   Rotation gizmo");
+			ImGui::BulletText("F   Focus selected entity");
+			ImGui::SeparatorText("Fly Camera");
+			ImGui::BulletText("Hold the right mouse button to look around");
+			ImGui::BulletText("While held, use W / A / S / D to move and Q / E to descend or ascend");
+			ImGui::SeparatorText("GameGUI Creator");
+			ImGui::BulletText("Cmd / Ctrl + S   Save current GUI");
+			ImGui::BulletText("Cmd / Ctrl + Z   Undo");
+			ImGui::Spacing();
+			EngineGuiWidgets::CloseButton();
+		}
+	}
 	if (g_openNewProjectPopup)
 	{
 		ImGui::OpenPopup("New Project");
@@ -296,6 +317,7 @@ void EngineMenuBar::DrawLoadProjectDialog(
 	if (ImGui::Button("Load") && projectManager.LoadProject(g_selectedProjectPath, sceneManager))
 	{
 		sceneManager.startUp();
+		projectManager.CaptureSavedState(sceneManager);
 		SaveProjectPath(g_selectedProjectPath);
 		g_selectedProjectPath.clear();
 		g_projectPathInput[0] = '\0';
@@ -469,6 +491,10 @@ void EngineMenuBar::DrawAquanactMenu(Window* window, bool& showInputMap, EngineG
 	{
 		showInputMap = true;
 	}
+	if (ImGui::MenuItem("Keybinds"))
+	{
+		requests.keybinds = true;
+	}
 	if (ImGui::MenuItem("Settings", nullptr, false, hasProject))
 	{
 		requests.gameSettings = true;
@@ -502,9 +528,13 @@ void EngineMenuBar::DrawFileMenu(
 			g_openNewProjectPopup = true;
 		}
 
-		if (ImGui::MenuItem("Save Project"))
+		if (ImGui::MenuItem("Save Project", "Cmd/Ctrl+S"))
 		{
 			projectManager.SaveProject(projectManager.CurrentProjectPath(), sceneManager);
+		}
+		if (ImGui::MenuItem("Undo", "Cmd/Ctrl+Z"))
+		{
+			projectManager.RequestEditorUndo();
 		}
 		if (ImGui::MenuItem("Load Project"))
 		{

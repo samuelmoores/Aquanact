@@ -141,6 +141,46 @@ void EngineCamera::SetPose(const glm::vec3& position, const glm::vec3& facing)
 	SyncFlyOrientationFromFacing();
 }
 
+std::optional<glm::vec3> EngineCamera::FramingPosition(const glm::vec3& minimum, const glm::vec3& maximum,
+	const glm::vec3& facing) const
+{
+	if (!m_window)
+		return std::nullopt;
+	int width = 0, height = 0;
+	glfwGetWindowSize(m_window, &width, &height);
+	if (width <= 0 || height <= 0)
+		return std::nullopt;
+	for (int axis = 0; axis < 3; ++axis)
+		if (!std::isfinite(minimum[axis]) || !std::isfinite(maximum[axis]) || minimum[axis] > maximum[axis])
+			return std::nullopt;
+
+	const glm::vec3 front = glm::normalize(facing);
+	const glm::vec3 rightDirection = glm::cross(front, glm::vec3(0.0f, 1.0f, 0.0f));
+	const glm::vec3 right = glm::dot(rightDirection, rightDirection) > 1e-8f
+		? glm::normalize(rightDirection) : glm::vec3(1.0f, 0.0f, 0.0f);
+	const glm::vec3 up = glm::normalize(glm::cross(right, front));
+	const glm::vec3 center = (minimum + maximum) * 0.5f;
+	const glm::vec3 halfExtent = (maximum - minimum) * 0.5f;
+	constexpr float padding = 1.15f;
+	const float verticalSlope = std::tan(glm::radians(m_fieldOfView) * 0.5f);
+	const float horizontalSlope = verticalSlope * static_cast<float>(width) / static_cast<float>(height);
+	float distance = 5.0f;
+	for (int corner = 0; corner < 8; ++corner)
+	{
+		const glm::vec3 offset((corner & 1) ? halfExtent.x : -halfExtent.x,
+			(corner & 2) ? halfExtent.y : -halfExtent.y, (corner & 4) ? halfExtent.z : -halfExtent.z);
+		const float depth = glm::dot(offset, front);
+		// A corner must fit within both sides of the frustum at its own depth.
+		const float fitWidth = padding * std::abs(glm::dot(offset, right)) / horizontalSlope;
+		const float fitHeight = padding * std::abs(glm::dot(offset, up)) / verticalSlope;
+		distance = std::max(distance, std::max({fitWidth, fitHeight, m_nearPlane * 2.0f}) - depth);
+	}
+	const glm::vec3 position = center - distance * front;
+	if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+		return std::nullopt;
+	return position;
+}
+
 void EngineCamera::SyncFlyOrientationFromFacing()
 {
 	glm::vec3 facing = glm::normalize(m_front);

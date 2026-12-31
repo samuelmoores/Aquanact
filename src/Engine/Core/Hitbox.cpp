@@ -25,8 +25,8 @@ namespace
 			if (component && component->TeamId() != 0)
 				return component->TeamId();
 		}
-		if (entity.IsSubmeshComponentOwner() && entity.Parent())
-			return CombatTeam(*entity.Parent());
+		if (Entity* meshOwner = entity.SubmeshMeshOwner())
+			return CombatTeam(*meshOwner);
 		return 0;
 	}
 }
@@ -88,7 +88,7 @@ glm::vec3 Hitbox::DebugCenter() const
 	{
 		if (m_boneName.empty())
 			return owner->WorldCenterPosition();
-		Entity* parent = owner->Parent();
+		Entity* parent = owner->SubmeshMeshOwner();
 		if (!parent || !parent->GetMesh())
 			return owner->WorldCenterPosition();
 		const glm::vec3 bonePosition = parent->GetMesh()->BonePosition(m_boneName);
@@ -130,8 +130,8 @@ void Hitbox::Sync(Entity& owner)
 void Hitbox::UpdateAttackWindow(Entity& owner)
 {
 	EntityStateMachine* stateMachine = owner.GetComponent<EntityStateMachine>();
-	if (!stateMachine && owner.IsSubmeshComponentOwner() && owner.Parent())
-		stateMachine = owner.Parent()->GetComponent<EntityStateMachine>();
+	if (!stateMachine && owner.SubmeshMeshOwner())
+		stateMachine = owner.SubmeshMeshOwner()->GetComponent<EntityStateMachine>();
 	if (!stateMachine)
 	{
 		EndAttack();

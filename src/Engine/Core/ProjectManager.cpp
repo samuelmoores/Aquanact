@@ -14,12 +14,18 @@
 #include "Engine/Core/FrameProfiler.h"
 #include "Engine/Core/RenderManager.h"
 #include "Engine/Core/InputManager.h"
+#include "Engine/Core/PhysicsWorld.h"
+#include "Engine/Core/Window.h"
+#include <utility>
 #include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <sstream>
 #include <unordered_set>
+#include <unordered_map>
+#include <map>
 #include <vector>
 
 namespace {
@@ -96,7 +102,8 @@ namespace {
 		}
 	}
 
-	void AppendProjectStateSnapshot(std::string& contents, const std::filesystem::path& path, const SceneManager& SceneManager)
+	void AppendProjectStateSnapshot(std::string& contents, const std::filesystem::path& path,
+		const SceneManager& SceneManager, bool includeGuiPreview = true)
 	{
 		ProjectStateSerializer::AppendLevelState(contents, path, SceneManager);
 	Root::Current().Spawns().AppendProjectState(contents, path, SceneManager);
@@ -125,8 +132,222 @@ namespace {
 		{
 			contents += "startuplevel;MainMenu\n";
 		}
-		Root::Current().FrontEnd().RuntimeGUI().AppendProjectState(contents);
+		Root::Current().FrontEnd().RuntimeGUI().AppendProjectState(contents, includeGuiPreview);
 		AppendImguiLayoutState(contents);
+	}
+
+	std::string SavedProjectContent(const std::filesystem::path& path, const SceneManager& scenes)
+	{
+		std::string snapshot;
+		AppendProjectStateSnapshot(snapshot, path, scenes, false);
+		std::istringstream input(snapshot);
+		std::string result, line;
+		std::vector<std::string> unorderedRecords;
+		while (std::getline(input, line))
+		{
+			// Compare authored state. The per-scene camera records already
+			// contain the paths and parameters stored by the legacy records.
+			if (line.starts_with("imguilayout;") || line.starts_with("editorview;")
+				|| line.starts_with("debugwindows;") || line.starts_with("gameguiactive;")
+				|| line.starts_with("gamecamera;") || line.starts_with("camerapath;")
+				|| line.starts_with("camerapathsettings;"))
+				continue;
+			if (line.starts_with("inputaction;") || line.starts_with("gameguinewgame;"))
+			{
+				unorderedRecords.push_back(std::move(line));
+				continue;
+			}
+			if (line.starts_with("Scene;") || line.starts_with("scenecamera;"))
+			{
+				auto fields = ProjectStateSerializer::SplitFields(line);
+				if (fields.front() == "Scene")
+					fields[2].clear(); // Switching the active editor scene is navigation.
+				else
+					// The camera can move while previewing the authored path.
+					std::fill(fields.begin() + 2, fields.begin() + 8, std::string{});
+				for (const auto& field : fields)
+					result += ProjectStateSerializer::EscapeField(field) + ";";
+				result += '\n';
+			}
+			else
+				result += line + '\n';
+		}
+		std::sort(unorderedRecords.begin(), unorderedRecords.end());
+		for (const auto& record : unorderedRecords)
+			result += record + '\n';
+		return result;
+	}
+
+	// Camera navigation and window layout describe the current view, not an edit.
+	std::string EditableState(const std::string& snapshot)
+	{
+		std::istringstream input(snapshot);
+		std::string state;
+		std::string line;
+		while (std::getline(input, line))
+		{
+			if (line.starts_with("enginecamera;") || line.starts_with("gamecamera;")
+				|| line.starts_with("imguilayout;") || line.starts_with("debugwindows;")
+				|| line.starts_with("editorview;"))
+				continue;
+			state += line;
+			state += '\n';
+		}
+		return state;
+	}
+
+	// Apply transform and order edits to existing entities so their assets and
+	// components stay live. Other edits use the full project restore path.
+	bool RestoreEntityTransformsAndOrder(SceneManager& scenes,
+		const std::string& current, const std::string& target)
+	{
+		struct ObjectState
+		{
+			std::vector<std::string> fields;
+			std::size_t sceneIndex;
+			unsigned int parentId = 0;
+		};
+		const auto readObjects = [](const std::string& snapshot, auto& objects)
+		{
+			std::istringstream input(EditableState(snapshot));
+			std::string other, line;
+			std::map<std::string, std::string> componentsByEntity;
+			std::size_t sceneIndex = 0;
+			while (std::getline(input, line))
+			{
+				if (line.starts_with("Scene;"))
+					++sceneIndex;
+				if (line.starts_with("object;"))
+				{
+					ObjectState object{ProjectStateSerializer::SplitFields(line), sceneIndex};
+					// Current object records place parent directly after basecollider.
+					auto& fields = object.fields;
+					const std::size_t parentField = fields.at(19) == "gamemanager" ? 27 : 25;
+					const bool explicitParent = fields.size() > parentField + 1 && fields[parentField - 2] == "basecollider"
+						&& fields[parentField] == "parent";
+					if (explicitParent)
+					{
+						object.parentId = static_cast<unsigned int>(std::stoul(fields[parentField + 1]));
+						fields.erase(fields.begin() + parentField, fields.begin() + parentField + 2);
+					}
+					// A component record starts with its mesh owner and index.
+					// Its optional localtransform marker reflects the transform,
+					// so adding or removing it does not require a project reload.
+					if (fields[1].empty())
+					{
+						const auto component = std::find(fields.begin() + parentField, fields.end(), "submeshcomponent");
+						if (component != fields.end() && fields.end() - component >= 3)
+						{
+							if (!explicitParent)
+								object.parentId = static_cast<unsigned int>(std::stoul(component[1]));
+							if (fields.end() - component > 3 && component[3] == "localtransform")
+								fields.erase(component + 3);
+						}
+					}
+					objects.push_back(std::move(object));
+				}
+				else if (line.starts_with("component;"))
+				{
+					const auto fields = ProjectStateSerializer::SplitFields(line);
+					componentsByEntity[fields.at(2)] += line + '\n';
+				}
+				else
+					other += line + '\n';
+			}
+			// Entity reordering also changes the order of component records.
+			// Keep component order within each entity, where it matters.
+			for (const auto& entry : componentsByEntity)
+				other += entry.second;
+			return other;
+		};
+		std::vector<ObjectState> before, after;
+		if (readObjects(current, before) != readObjects(target, after) || before.size() != after.size())
+			return false;
+
+		std::unordered_map<std::string, const ObjectState*> currentObjects;
+		for (const auto& object : before)
+			currentObjects.emplace(object.fields.at(11), &object);
+
+		struct Change
+		{
+			Scene* scene;
+			Entity* entity;
+			Entity* parent;
+			glm::vec3 position, rotation, scale;
+			bool parentChanged;
+			bool transformChanged;
+		};
+		std::vector<Change> changes;
+		for (const auto& object : after)
+		{
+			const auto& fields = object.fields;
+			const auto old = currentObjects.find(fields.at(11));
+			if (old == currentObjects.end() || old->second->sceneIndex != object.sceneIndex
+				|| fields[1] != old->second->fields[1]
+				|| !std::equal(fields.begin() + 11, fields.end(),
+					old->second->fields.begin() + 11, old->second->fields.end()))
+				return false;
+			Scene* scene = scenes.Levels().at(object.sceneIndex - 1).get();
+			const auto id = std::stoul(fields[11]);
+			const auto entity = std::find_if(scene->Objects().begin(), scene->Objects().end(),
+				[id](const auto& entry) { return entry && entry->Id() == id; });
+			if (entity == scene->Objects().end())
+				return false;
+			const auto vectorAt = [&fields](std::size_t index) {
+				return glm::vec3(std::stof(fields[index]), std::stof(fields[index + 1]), std::stof(fields[index + 2]));
+			};
+			Entity* parent = nullptr;
+			if (object.parentId != 0)
+			{
+				const auto foundParent = std::find_if(scene->Objects().begin(), scene->Objects().end(),
+					[&object](const auto& entry) { return entry && entry->Id() == object.parentId; });
+				if (foundParent == scene->Objects().end())
+					return false;
+				parent = foundParent->get();
+			}
+			const bool parentChanged = object.parentId != old->second->parentId;
+			if (parentChanged && !(*entity)->ParentSocketName().empty())
+				return false;
+			changes.push_back({scene, entity->get(), parent, vectorAt(2), vectorAt(5), vectorAt(8), parentChanged,
+				!std::equal(fields.begin() + 2, fields.begin() + 11, old->second->fields.begin() + 2)});
+		}
+
+		Scene* previousScene = nullptr;
+		std::size_t index = 0;
+		std::unordered_set<Entity*> physicsUpdates;
+		// Detach changing links first so reversing multiple links cannot create
+		// a temporary cycle while rebuilding the previously valid hierarchy.
+		for (const Change& change : changes)
+			if (change.parentChanged)
+				change.entity->Detach(false);
+		for (const Change& change : changes)
+		{
+			if (change.scene != previousScene)
+				index = 0;
+			Entity& entity = *change.entity;
+			auto& objects = change.scene->Objects();
+			if (objects[index].get() != &entity)
+				change.scene->ReorderObject(entity, *objects[index], false);
+			if (change.parentChanged && change.parent)
+				entity.AttachTo(*change.parent, change.position, change.rotation);
+			if (change.transformChanged || change.parentChanged)
+			{
+				entity.Translate(change.position - entity.Position());
+				entity.SetRotation(change.rotation);
+				entity.SetScale(change.scale);
+				entity.SetDefaultPosition(change.position);
+				entity.SetDefaultRotation(change.rotation);
+				if (change.scene == scenes.ActiveLevel())
+				{
+					physicsUpdates.insert(&entity);
+				}
+			}
+			previousScene = change.scene;
+			++index;
+		}
+		for (Entity* entity : physicsUpdates)
+			PhysicsWorld::Instance().Update(*entity);
+		return true;
 	}
 
 	void MaterializePendingLevels(SceneManager& SceneManager, const std::vector<ProjectStateData::PendingLevel>& pendingLevels)
@@ -307,9 +528,6 @@ namespace {
 					socket.worldSpace = savedSocket.worldSpace;
 					object->SkeletalSockets().push_back(std::move(socket));
 				}
-				if (pendingObject.isSubmeshComponentEntity)
-					object->SetSubmeshComponentOwner(pendingObject.submeshComponentParentId,
-						pendingObject.submeshComponentIndex);
 				for (std::size_t savedIndex = 0; savedIndex < pendingObject.submeshColliderSettings.size(); ++savedIndex)
 				{
 					const auto& saved = pendingObject.submeshColliderSettings[savedIndex];
@@ -361,56 +579,47 @@ namespace {
 				if (newObject)
 					Scene->AddObject(std::move(newObject));
 			}
-			BootLog::WriteProfiler("Project boot profiler: linking submesh entities in scene '" + pendingLevel.name + "'");
+			BootLog::WriteProfiler("Project boot profiler: linking entity hierarchy in scene '" + pendingLevel.name + "'");
+			std::unordered_map<unsigned int, Entity*> entitiesById;
+			for (const auto& candidate : Scene->Objects())
+				if (candidate)
+					entitiesById.emplace(candidate->Id(), candidate.get());
+			const auto findEntity = [&entitiesById](unsigned int id) -> Entity*
+			{
+				const auto found = entitiesById.find(id);
+				return found != entitiesById.end() ? found->second : nullptr;
+			};
 			for (const auto& pendingObject : pendingLevel.objects)
 			{
 				BootLog::PumpDisplay();
 				if (!pendingObject.isSubmeshComponentEntity)
 					continue;
-				Entity* child = nullptr;
-				Entity* parent = nullptr;
-				for (const auto& candidate : Scene->Objects())
-				{
-					if (!candidate) continue;
-					if (candidate->Id() == pendingObject.id) child = candidate.get();
-					if (candidate->Id() == pendingObject.submeshComponentParentId) parent = candidate.get();
-				}
-				Mesh* mesh = parent ? parent->GetMesh() : nullptr;
-				if (!child)
-					continue;
-				if (!mesh || pendingObject.submeshComponentIndex < 0
-					|| pendingObject.submeshComponentIndex >= mesh->NumBuffers())
-				{
-					child->SetSubmeshComponentOwner(0, -1);
-					continue;
-				}
+				Entity* child = findEntity(pendingObject.id);
+				Entity* meshOwner = findEntity(pendingObject.submeshComponentParentId);
+				const Mesh* mesh = meshOwner ? meshOwner->GetMesh() : nullptr;
 				const int index = pendingObject.submeshComponentIndex;
-				// Legacy records used the transform for the component pivot only.
-				// Rebuild those pivots from the current asset's imported geometry.
-				const glm::vec3 pivot = mesh->SubMeshCenter(index);
-				child->AttachTo(*parent, pendingObject.hasSubmeshTransform ? pendingObject.position : pivot,
-					pendingObject.hasSubmeshTransform ? pendingObject.rotation : glm::vec3(0.0f));
-				child->SetScale(pendingObject.hasSubmeshTransform ? pendingObject.scale : glm::vec3(1.0f));
+				if (!child || child == meshOwner || !mesh || index < 0 || index >= mesh->NumBuffers())
+					continue;
+				child->SetSubmeshComponentOwner(meshOwner, index);
+				if (!pendingObject.hasSubmeshTransform && !pendingObject.hasExplicitParent)
+				{
+					// Legacy records rebuild their default pivot from the imported mesh.
+					child->Translate(mesh->SubMeshCenter(index) - child->Position());
+					child->SetRotation(glm::vec3(0.0f));
+					child->SetScale(glm::vec3(1.0f));
+				}
 				child->SetDefaultPosition(child->Position());
 				child->SetDefaultRotation(child->Rotation());
 			}
-			BootLog::WriteProfiler("Project boot profiler: linking entity hierarchy in scene '" + pendingLevel.name + "'");
 			for (const auto& pendingObject : pendingLevel.objects)
 			{
-				if (pendingObject.parentEntityId == 0 || pendingObject.isSubmeshComponentEntity)
+				BootLog::PumpDisplay();
+				Entity* child = findEntity(pendingObject.id);
+				if (!child)
 					continue;
-				Entity* child = nullptr;
-				Entity* parent = nullptr;
-				for (const auto& candidate : Scene->Objects())
-				{
-					if (!candidate)
-						continue;
-					if (candidate->Id() == pendingObject.id)
-						child = candidate.get();
-					if (candidate->Id() == pendingObject.parentEntityId)
-						parent = candidate.get();
-				}
-				if (child && parent && !child->IsSubmeshComponentOwner() && !parent->IsSubmeshComponentOwner())
+				Entity* parent = pendingObject.hasExplicitParent
+					? findEntity(pendingObject.parentEntityId) : child->SubmeshMeshOwner();
+				if (parent)
 					child->AttachTo(*parent, child->Position(), child->Rotation());
 			}
 			BootLog::WriteProfiler("Project boot profiler: creating level colliders in scene '" + pendingLevel.name + "'");
@@ -554,26 +763,216 @@ std::filesystem::path ProjectManager::ProjectAssetsDirectory() const
 	return ProjectDirectory() / "assets";
 }
 
-bool ProjectManager::SaveProject(const std::filesystem::path& path, const SceneManager& SceneManager)
+bool ProjectManager::SaveProject(const std::filesystem::path& path, const SceneManager& SceneManager, bool includeGuiPreview)
 {
 	if (!m_fileSystem)
 	{
 		return false;
 	}
 
-		std::string contents = "AquanactProject\n";
-		AppendProjectStateSnapshot(contents, path, SceneManager);
+	std::string contents = "AquanactProject\n";
+	AppendProjectStateSnapshot(contents, path, SceneManager, includeGuiPreview);
 
 	const bool written = m_fileSystem->WriteTextFile(path, contents);
 	if (written)
 	{
 		m_currentProjectPath = path;
+		CaptureSavedState(SceneManager);
 		SaveBuildProjectRootPreference(m_currentProjectPath);
 		if (!EnsureProjectAudioDirectories(ProjectDirectory()))
 			Root::Current().Debugger().LogMessage("Could not create the project's audio asset folders.");
 		Root::Current().Files().SetRootDirectory(ProjectAssetsDirectory() / "models");
 	}
 	return written;
+}
+
+void ProjectManager::CaptureSavedState(const SceneManager& scenes)
+{
+	m_savedEditorState = m_currentProjectPath.empty()
+		? std::string{} : SavedProjectContent(m_currentProjectPath, scenes);
+}
+
+bool ProjectManager::HasUnsavedChanges(const SceneManager& scenes) const
+{
+	return !m_currentProjectPath.empty()
+		&& SavedProjectContent(m_currentProjectPath, scenes) != m_savedEditorState;
+}
+
+void ProjectManager::ResetUndoHistory()
+{
+	m_undoHistoryProjectPath = m_currentProjectPath;
+	m_editorUndoHistory.clear();
+	m_lastObservedEditorState.clear();
+	m_lastEditorActionTime = {};
+	m_transformGestureEntityId = 0;
+	m_rebaseAfterTransform = false;
+}
+
+void ProjectManager::PushUndoEntry(UndoEntry entry)
+{
+	constexpr std::size_t maxUndoActions = 100;
+	if (m_editorUndoHistory.size() == maxUndoActions)
+		m_editorUndoHistory.erase(m_editorUndoHistory.begin());
+	m_editorUndoHistory.push_back(std::move(entry));
+}
+
+void ProjectManager::RecordEntityTransform(const Entity& entity, const EntityTransform& before,
+	std::uint32_t controlId, bool continuous)
+{
+	if (m_currentProjectPath.empty() || (entity.Position() == before.position
+		&& entity.Rotation() == before.rotation && entity.Scale() == before.scale))
+		return;
+	if (m_undoHistoryProjectPath != m_currentProjectPath)
+		ResetUndoHistory();
+
+	const bool sameGesture = continuous && !ImGui::IsMouseClicked(ImGuiMouseButton_Left)
+		&& m_transformGestureEntityId == entity.Id() && m_transformGestureControlId == controlId
+		&& !m_editorUndoHistory.empty() && m_editorUndoHistory.back().transform.has_value();
+	if (!sameGesture)
+		PushUndoEntry({{}, TransformUndo{entity.Id(), before}});
+	m_transformGestureEntityId = continuous ? entity.Id() : 0;
+	m_transformGestureControlId = controlId;
+	m_rebaseAfterTransform = true;
+}
+
+void ProjectManager::ObserveEditorState(const SceneManager& SceneManager)
+{
+	if (m_undoHistoryProjectPath != m_currentProjectPath)
+		ResetUndoHistory();
+	if (m_currentProjectPath.empty())
+		return;
+
+	if (m_transformGestureControlId == 0 ? !ImGui::IsMouseDown(ImGuiMouseButton_Left)
+		: ImGui::GetActiveID() != m_transformGestureControlId)
+		m_transformGestureEntityId = 0;
+
+	if (m_rebaseAfterTransform)
+	{
+		if (m_transformGestureEntityId != 0)
+			return;
+
+		// The transform already has an undo entry. Only serialize after the
+		// gesture ends so a drag cannot also become a project restore.
+		m_rebaseAfterTransform = false;
+		m_lastObservedEditorState = "AquanactProject\n";
+		AppendProjectStateSnapshot(m_lastObservedEditorState, m_currentProjectPath, SceneManager);
+		m_lastEditorActionTime = {};
+		return;
+	}
+	if (m_lastObservedEditorState.empty())
+	{
+		std::string currentState = "AquanactProject\n";
+		AppendProjectStateSnapshot(currentState, m_currentProjectPath, SceneManager);
+		m_lastObservedEditorState = std::move(currentState);
+		return;
+	}
+	const ImGuiIO& io = ImGui::GetIO();
+	const bool editorInteraction = ImGui::IsAnyItemActive()
+		|| io.MouseDown[0] || io.MouseClicked[0] || io.MouseReleased[0];
+	if (!editorInteraction)
+	{
+		m_lastEditorActionTime = {};
+		return;
+	}
+	if (io.MouseClicked[0] || io.MouseClicked[1])
+		m_lastEditorActionTime = {};
+	std::string currentState = "AquanactProject\n";
+	AppendProjectStateSnapshot(currentState, m_currentProjectPath, SceneManager);
+	if (EditableState(currentState) != EditableState(m_lastObservedEditorState))
+	{
+		const auto now = std::chrono::steady_clock::now();
+		if (m_lastEditorActionTime == std::chrono::steady_clock::time_point{}
+			|| now - m_lastEditorActionTime > std::chrono::milliseconds(350))
+		{
+			PushUndoEntry({m_lastObservedEditorState, std::nullopt});
+		}
+		m_lastEditorActionTime = now;
+	}
+	m_lastObservedEditorState = std::move(currentState);
+}
+
+void ProjectManager::ProcessEditorUndo(SceneManager& scenes)
+{
+	if (!std::exchange(m_editorUndoRequested, false))
+		return;
+	if (m_editorUndoHistory.empty() || m_undoHistoryProjectPath != m_currentProjectPath)
+	{
+		Root::Current().Debugger().LogMessage("There is no project edit to undo.");
+		return;
+	}
+	const UndoEntry& entry = m_editorUndoHistory.back();
+	const bool restored = entry.transform ? RestoreEntityTransform(scenes, *entry.transform)
+		: RestoreEditorSnapshot(scenes, entry.snapshot);
+	if (restored)
+	{
+		m_editorUndoHistory.pop_back();
+		m_lastObservedEditorState = "AquanactProject\n";
+		AppendProjectStateSnapshot(m_lastObservedEditorState, m_currentProjectPath, scenes);
+		m_lastEditorActionTime = {};
+		m_transformGestureEntityId = 0;
+		m_rebaseAfterTransform = false;
+	}
+	Root::Current().Debugger().LogMessage(restored
+		? "Undid the last project edit." : "Could not restore the previous project state.");
+}
+
+bool ProjectManager::RestoreEntityTransform(SceneManager& scenes, const TransformUndo& edit)
+{
+	for (const auto& scene : scenes.Levels())
+	{
+		for (const auto& object : scene->Objects())
+		{
+			if (!object || object->Id() != edit.entityId)
+				continue;
+
+			object->Translate(edit.before.position - object->Position());
+			object->SetRotation(edit.before.rotation);
+			object->SetScale(edit.before.scale);
+			if (scene.get() == scenes.ActiveLevel())
+			{
+				PhysicsWorld::Instance().Update(*object);
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ProjectManager::RestoreEditorSnapshot(SceneManager& SceneManager, const std::string& snapshot)
+{
+	std::string current = "AquanactProject\n";
+	AppendProjectStateSnapshot(current, m_currentProjectPath, SceneManager);
+	if (!RestoreEntityTransformsAndOrder(SceneManager, current, snapshot))
+	{
+		Root& root = Root::Current();
+		root.FrontEnd().EditorGUI().PrepareForSceneRestore();
+		const auto displayProgress = [&root]()
+		{
+			root.WindowRef().PollEvents();
+			root.Render().BeginFrame();
+			root.FrontEnd().BeginFrame();
+			root.FrontEnd().EditorGUI().DrawBootImage();
+			root.FrontEnd().EndFrame();
+			root.Render().PresentFrame(root.WindowRef());
+		};
+		BootLog::StartProjectTimer();
+		BootLog::SetDisplayCallback(displayProgress);
+		struct ClearProgressCallback
+		{
+			~ClearProgressCallback() { BootLog::SetDisplayCallback({}); }
+		} clearProgressCallback;
+		root.Debugger().BeginProjectLoadLog(m_currentProjectPath);
+		displayProgress();
+		if (!ApplyProjectContents(m_currentProjectPath, snapshot, SceneManager, true))
+			return false;
+		if (Scene* scene = SceneManager.ActiveLevel())
+		{
+			scene->startUp();
+			PhysicsWorld::Instance().RegisterScene(*scene);
+		}
+	}
+
+	return true;
 }
 
 bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager& SceneManager)
@@ -605,6 +1004,15 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 	// parsing so header and final field comparisons behave identically on macOS.
 	fileContents.erase(std::remove(fileContents.begin(), fileContents.end(), '\r'), fileContents.end());
 
+	const bool loaded = ApplyProjectContents(path, std::move(fileContents), SceneManager, false);
+	if (loaded)
+		ResetUndoHistory();
+	return loaded;
+}
+
+bool ProjectManager::ApplyProjectContents(const std::filesystem::path& path, std::string fileContents,
+	SceneManager& SceneManager, bool undo)
+{
 	std::istringstream file(fileContents);
 	std::string header;
 	std::getline(file, header);
@@ -653,16 +1061,20 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 
 		// Establish the project context before materializing assets and applying
 		// GUI/render state so every resolver points at this project's assets.
-		m_currentProjectPath = path;
-		SaveBuildProjectRootPreference(m_currentProjectPath);
-		if (!EnsureProjectAudioDirectories(ProjectDirectory()))
-			Root::Current().Debugger().LogMessage("Could not create the project's audio asset folders.");
-		Root::Current().Files().SetRootDirectory(ProjectAssetsDirectory() / "models");
+		if (!undo)
+		{
+			m_currentProjectPath = path;
+			SaveBuildProjectRootPreference(m_currentProjectPath);
+			if (!EnsureProjectAudioDirectories(ProjectDirectory()))
+				Root::Current().Debugger().LogMessage("Could not create the project's audio asset folders.");
+			Root::Current().Files().SetRootDirectory(ProjectAssetsDirectory() / "models");
+		}
 		Root::Current().Spawns().ResetForProject();
 		Root::Current().Debugger().LogProjectLoadStatus("Loading spawn data");
 		BootLog::WriteProfiler("Project boot profiler: loading spawn data");
 		const auto spawnLoadStart = std::chrono::steady_clock::now();
-		Root::Current().Spawns().LoadProjectState(path);
+		std::istringstream spawnState(fileContents);
+		Root::Current().Spawns().LoadProjectState(path, spawnState);
 		const double spawnLoadMs = std::chrono::duration<double, std::milli>(
 			std::chrono::steady_clock::now() - spawnLoadStart).count();
 		BootLog::WriteProfiler("Project boot profiler: spawn data loaded durationMs="
@@ -681,7 +1093,7 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 			+ std::to_string(componentRestoreMs));
 		EnsureMainMenuLevel(SceneManager);
 		ApplyStartupLevel(SceneManager, startupLevelName, pendingLevels);
-		if (Root::Current().State().IsEditorMode())
+		if (!undo && Root::Current().State().IsEditorMode())
 		{
 			// Open the primary gameplay level directly in the editor so level and
 			// gameplay previews are immediately available. Keep MainMenu as a
@@ -706,7 +1118,7 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 		// pose and radius afterward so loading cannot replace that saved radius.
 		BootLog::WriteProfiler("Project boot profiler: applying render and camera state");
 		const auto renderStateStart = std::chrono::steady_clock::now();
-		Root::Current().Render().ApplyProjectState(renderState);
+		Root::Current().Render().ApplyProjectState(renderState, !undo);
 		const double renderStateMs = std::chrono::duration<double, std::milli>(
 			std::chrono::steady_clock::now() - renderStateStart).count();
 		BootLog::WriteProfiler("Project boot profiler: render and camera state applied durationMs="
@@ -715,7 +1127,7 @@ bool ProjectManager::LoadProject(const std::filesystem::path& path, SceneManager
 		BootLog::SetStage("project UI state");
 		BootLog::WriteProfiler("Project boot profiler: applying editor and GUI state");
 		const auto guiStateStart = std::chrono::steady_clock::now();
-		Root::Current().FrontEnd().ApplyProjectState(renderState.editorShowAxis, renderState.editorShowGrid, pendingGameGUIAssets, pendingGameGUIActions, pendingActiveGameGUIAsset, pendingGameGUINavigationMode, renderState.imguiLayout);
+		Root::Current().FrontEnd().ApplyProjectState(renderState.editorShowAxis, renderState.editorShowGrid, pendingGameGUIAssets, pendingGameGUIActions, pendingActiveGameGUIAsset, pendingGameGUINavigationMode, undo ? std::string{} : renderState.imguiLayout, !undo);
 		// New project files store camera points per scene. The legacy render-state
 		// application above still restores old files, so replace the editor view
 		// with the active scene's authored path when the per-scene data exists.

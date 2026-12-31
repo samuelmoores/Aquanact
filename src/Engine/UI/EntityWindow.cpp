@@ -22,6 +22,7 @@
 #include "Engine/UI/EngineGuiWidgets.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <cfloat>
 #include <cstdint>
@@ -265,16 +266,8 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 				}
 			}
 
-			const unsigned int deletedEntityId = object.Id();
 			if (!isGameManager && DrawDeletePopup(object) && activeScene->RemoveObject(&object))
 			{
-				for (std::size_t childIndex = activeScene->Objects().size(); childIndex > 0; --childIndex)
-				{
-					Entity* child = activeScene->Objects()[childIndex - 1].get();
-					if (child && child->IsSubmeshComponentOwner()
-						&& child->SubmeshComponentParentId() == deletedEntityId)
-						activeScene->RemoveObject(child);
-				}
 				selectedEntityId = 0;
 				context.selection->submeshIndex = -1;
 				context.selection->submeshComponentEntityId = 0;
@@ -286,7 +279,7 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 			{
 				ImGui::Spacing();
 				if (!isGameManager)
-					DrawTransform(*componentOwner);
+					DrawTransform(*componentOwner, context.projectManager);
 				if (!cutscene)
 				{
 					ImGui::Spacing();
@@ -603,13 +596,14 @@ void EntityWindow::DrawSkeletalSockets(Entity& entity, Mesh& mesh, const EngineG
 	ImGui::PopID();
 }
 
-void EntityWindow::DrawTransform(Entity& entity) const
+void EntityWindow::DrawTransform(Entity& entity, ProjectManager* projects) const
 {
 	ImGui::SetNextItemOpen(false, ImGuiCond_FirstUseEver);
 	if (!ImGui::CollapsingHeader("Transform"))
 		return;
 	ImGui::Indent(28.0f);
 
+	const ProjectManager::EntityTransform before{entity.Position(), entity.Rotation(), entity.Scale()};
 	bool transformChanged = false;
 	ImGui::TextUnformatted("Position");
 	const glm::vec3 position = entity.Position();
@@ -688,8 +682,12 @@ void EntityWindow::DrawTransform(Entity& entity) const
 	}
 	if (transformChanged)
 	{
-		Entity* parent = entity.IsSubmeshComponentOwner() ? entity.Parent() : nullptr;
-		PhysicsWorld::Instance().Update(parent ? *parent : entity);
+		if (projects)
+		{
+			const ImGuiID controlId = ImGui::GetActiveID();
+			projects->RecordEntityTransform(entity, before, controlId, controlId != 0);
+		}
+		PhysicsWorld::Instance().Update(entity);
 	}
 	ImGui::Unindent(28.0f);
 }

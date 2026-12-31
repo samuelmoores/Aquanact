@@ -2089,8 +2089,11 @@ void PhysicsWorld::Update(Entity& entity)
 		for (PhysicsCollider& collider : m_colliders)
 		{
 			Entity* attachedOwner = collider.owner;
-			if (!attachedOwner || attachedOwner == &entity || collider.isHitbox
-				|| !attachedOwner->IsTransformDescendantOf(entity))
+			if (!attachedOwner || attachedOwner == &entity || collider.isHitbox)
+				continue;
+			const Entity* part = attachedOwner->FindSubmeshChild(collider.submeshIndex);
+			if (!attachedOwner->IsTransformDescendantOf(entity)
+				&& !(part && (part == &entity || part->IsTransformDescendantOf(entity))))
 				continue;
 			const glm::mat4 attachedModel = attachedOwner->BuildColliderModelMatrix(
 				collider.submeshIndex, attachedOwner->BuildModelMatrix());

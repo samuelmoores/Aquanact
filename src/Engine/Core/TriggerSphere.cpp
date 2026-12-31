@@ -64,8 +64,8 @@ void TriggerSphere::Update(Entity& owner, float deltaTime)
 	// The owner is excluded so a trigger never enters itself.
 	std::vector<Entity*> current = PhysicsWorld::Instance().QuerySphere(
 		WorldPosition(owner), m_radius, &owner);
-	if (owner.IsSubmeshComponentOwner() && owner.Parent())
-		current.erase(std::remove(current.begin(), current.end(), owner.Parent()), current.end());
+	if (Entity* meshOwner = owner.SubmeshMeshOwner())
+		std::erase(current, meshOwner);
 	if (!m_actorComponentFilter.empty())
 		current.erase(std::remove_if(current.begin(), current.end(), [this](const Entity* actor)
 		{

@@ -336,8 +336,12 @@ if (WIN32 AND NOT EMSCRIPTEN)
 elseif (APPLE)
     enable_language(OBJCXX)
     find_library(AQUANACT_APPKIT AppKit REQUIRED)
-    target_sources(AquanactEngine PRIVATE src/Engine/Core/WindowIconMac.mm)
-    target_sources(AquanactGame PRIVATE src/Engine/Core/WindowIconMac.mm)
+    target_sources(AquanactEngine PRIVATE
+        src/Engine/Core/WindowIconMac.mm
+        src/Engine/Core/FolderPickerMac.mm)
+    target_sources(AquanactGame PRIVATE
+        src/Engine/Core/WindowIconMac.mm
+        src/Engine/Core/FolderPickerMac.mm)
     target_link_libraries(AquanactEngine PRIVATE "${AQUANACT_APPKIT}")
     target_link_libraries(AquanactGame PRIVATE "${AQUANACT_APPKIT}")
 endif()
@@ -358,7 +362,7 @@ if (EMSCRIPTEN)
     configure_file("${CMAKE_SOURCE_DIR}/scripts/web_shell.html" "${AQUANACT_WEB_SHELL}" @ONLY)
     set_property(TARGET AquanactGame APPEND PROPERTY LINK_DEPENDS "${AQUANACT_WEB_SHELL}")
     configure_file("${AQUANACT_WEB_ICON}" "${CMAKE_BINARY_DIR}/aquanact-icon.png" COPYONLY)
-    configure_file("${CMAKE_SOURCE_DIR}/resources/bootImage/aquanact_transparent.png"
+    configure_file("${CMAKE_SOURCE_DIR}/resources/bootImage/aquanact_boot_hologram_experimental.png"
         "${CMAKE_BINARY_DIR}/aquanact-boot.png" COPYONLY)
     target_link_options(AquanactGame PRIVATE
         "-fexceptions"

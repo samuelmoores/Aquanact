@@ -1106,7 +1106,7 @@ void GameGUIManager::RecordButtonClick(const std::string& assetName, const std::
 		assetName + " / " + widgetName + " -> " + m_lastButtonActionName);
 }
 
-void GameGUIManager::AppendProjectState(std::string& contents) const
+void GameGUIManager::AppendProjectState(std::string& contents, bool includePreview) const
 {
 	for (const auto& assetName : m_sceneAssets)
 	{
@@ -1118,7 +1118,7 @@ void GameGUIManager::AppendProjectState(std::string& contents) const
 	bool previewAssetWritten = false;
 	for (const GameGUIAsset& asset : m_assets)
 	{
-		const bool usePreview = m_previewActive && EqualsIgnoreCase(asset.name, m_previewAsset.name);
+		const bool usePreview = includePreview && m_previewActive && EqualsIgnoreCase(asset.name, m_previewAsset.name);
 		const GameGUIAsset& savedAsset = usePreview ? m_previewAsset : asset;
 		previewAssetWritten = previewAssetWritten || usePreview;
 		for (const GameGUIWidgetDef& widget : savedAsset.widgets)
@@ -1132,7 +1132,7 @@ void GameGUIManager::AppendProjectState(std::string& contents) const
 				ProjectStateFormat::EscapeField(widget.launchLevel) + "\n";
 		}
 	}
-	if (m_previewActive && !previewAssetWritten)
+	if (includePreview && m_previewActive && !previewAssetWritten)
 	{
 		for (const GameGUIWidgetDef& widget : m_previewAsset.widgets)
 		{

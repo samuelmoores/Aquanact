@@ -99,26 +99,62 @@ void GameGUICreator::ApplyProjectState(const std::vector<ProjectStateData::Pendi
 			break;
 		}
 	}
+	m_savedAssets = m_assets;
+}
+
+bool GameGUICreator::AssetHasUnsavedChanges(std::size_t index) const
+{
+	GameGUIAsset current = m_assets[index];
+	const GameGUIAsset& saved = m_savedAssets[index];
+	// Opening the creator captures window positions automatically.
+	current.creatorWindowLayouts = saved.creatorWindowLayouts;
+	current.savedOnDisk = saved.savedOnDisk;
+	return current != saved;
+}
+
+bool GameGUICreator::HasUnsavedChanges() const
+{
+	for (std::size_t index = 0; index < m_assets.size(); ++index)
+		if (AssetHasUnsavedChanges(index))
+			return true;
+	return false;
+}
+
+bool GameGUICreator::SaveUnsavedChanges()
+{
+	bool saved = true;
+	for (std::size_t index = 0; index < m_assets.size(); ++index)
+		if (AssetHasUnsavedChanges(index) && !SaveGUIAsset(index))
+			saved = false;
+	return saved;
+}
+
+void GameGUICreator::DiscardUnsavedChanges()
+{
+	for (std::size_t index = 0; index < m_assets.size(); ++index)
+	{
+		if (!AssetHasUnsavedChanges(index))
+			continue;
+		m_undoHistory.erase(m_assets[index].name);
+		m_lastUndoActionTime.erase(m_assets[index].name);
+		m_assets[index] = m_savedAssets[index];
+	}
+	m_skipUndoCapture = true;
+	m_selectedWidgetIndex = -1;
+	LoadNavigationSettingsFromAsset();
+	RefreshActiveEditingPanel();
 }
 
 void GameGUICreator::SaveSelectedRoleGUI()
 {
-	GameGUIAsset& asset = CurrentGameGUI();
+	SaveGUIAsset(GUIIndex(m_selectedGUI));
+}
+
+bool GameGUICreator::SaveGUIAsset(std::size_t index)
+{
+	GameGUIAsset& asset = m_assets[index];
 	GameGUIAssetUtils::NormalizeParentHierarchy(asset);
 	LogAssetReferenceWarnings(asset);
-	asset.boxSkin = m_boxSkinIndex == 0 ? "WindowFrameSkin" : m_boxSkinIndex == 1 ? "PanelSkin" : m_boxSkinIndex == 2 ? "ButtonSkin" : m_boxSkinIndex == 3 ? "ButtonEmptySkin" : m_boxSkinIndex == 4 ? "TabPanelSkin" : "ClientDefaultSkin";
-	asset.navigationMode = m_menuNavigationMode;
-	asset.boxPadding = m_boxPadding;
-	asset.boxOffsetX = m_boxOffsetX;
-	asset.boxOffsetY = m_boxOffsetY;
-	asset.pointerWidth = m_pointerWidth;
-	asset.pointerHeight = m_pointerHeight;
-	asset.pointerGap = m_pointerGap;
-	asset.highlightR = m_highlightR;
-	asset.highlightG = m_highlightG;
-	asset.highlightB = m_highlightB;
-	asset.selectedR = m_selectedR; asset.selectedG = m_selectedG; asset.selectedB = m_selectedB;
-	asset.selectedR = m_selectedR; asset.selectedG = m_selectedG; asset.selectedB = m_selectedB;
 	const std::filesystem::path projectAssetPath = GUIPathFor(asset);
 	const std::filesystem::path executableAssetPath =
 		Root::Current().FileSystemRef().ExecutableDirectory() / "assets" / "gameGUI" / (asset.name + ".json");
@@ -131,11 +167,9 @@ void GameGUICreator::SaveSelectedRoleGUI()
 	json << "  \"designHeight\": " << asset.designHeight << ",\n";
 	json << "  \"creatorWindowLayouts\": \""
 		<< GameGUIAssetUtils::EncodeCreatorWindowLayouts(asset.creatorWindowLayouts) << "\",\n";
-	json << "  \"navigationMode\": \"" << (m_menuNavigationMode == MenuNavigationMode::Button ? "Button" : m_menuNavigationMode == MenuNavigationMode::TextHighlight ? "TextHighlight" : m_menuNavigationMode == MenuNavigationMode::Boxed ? "Boxed" : "Pointer") << "\",\n";
-	json << "  \"boxSkin\": \"" << (m_boxSkinIndex == 0 ? "WindowFrameSkin" : m_boxSkinIndex == 1 ? "PanelSkin" : m_boxSkinIndex == 2 ? "ButtonSkin" : m_boxSkinIndex == 3 ? "ButtonEmptySkin" : m_boxSkinIndex == 4 ? "TabPanelSkin" : "ClientDefaultSkin") << "\",\n";
-	const char* pointerSkins[] = { "ButtonRightSkin", "ButtonLeftSkin", "ButtonUpSkin", "ButtonDownSkin" };
-	asset.pointerSkin = pointerSkins[m_pointerSkinIndex];
-	json << "  \"pointerSkin\": \"" << pointerSkins[m_pointerSkinIndex] << "\",\n";
+	json << "  \"navigationMode\": \"" << (asset.navigationMode == MenuNavigationMode::Button ? "Button" : asset.navigationMode == MenuNavigationMode::TextHighlight ? "TextHighlight" : asset.navigationMode == MenuNavigationMode::Boxed ? "Boxed" : "Pointer") << "\",\n";
+	json << "  \"boxSkin\": \"" << asset.boxSkin << "\",\n";
+	json << "  \"pointerSkin\": \"" << asset.pointerSkin << "\",\n";
 	json << "  \"boxPadding\": " << asset.boxPadding << ",\n";
 	json << "  \"boxOffsetX\": " << asset.boxOffsetX << ",\n";
 	json << "  \"boxOffsetY\": " << asset.boxOffsetY << ",\n";
@@ -246,6 +280,8 @@ void GameGUICreator::SaveSelectedRoleGUI()
 		? projectSaved
 		: writeAsset(executableAssetPath);
 	asset.savedOnDisk = projectSaved && executableSaved;
+	if (asset.savedOnDisk)
+		m_savedAssets[index] = asset;
 
 	if (!projectSaved)
 	{
@@ -264,25 +300,51 @@ void GameGUICreator::SaveSelectedRoleGUI()
 	{
 		Root::Current().Debugger().LogMessage("Saved executable GUI asset: " + executableAssetPath.string());
 	}
+	return asset.savedOnDisk;
+}
 
+void GameGUICreator::PrepareLoadedAsset(GameGUIAsset& asset)
+{
+	for (auto& widget : asset.widgets)
+	{
+		if (widget.type != "Image" || !widget.worldAnchored)
+			continue;
+		const auto offset = std::find_if(widget.worldAnchorOffsets.begin(), widget.worldAnchorOffsets.end(),
+			[&widget](const auto& entry) { return entry.entityName == widget.worldAnchorEntity; });
+		if (offset != widget.worldAnchorOffsets.end())
+			continue;
+		if (!widget.worldAnchorEntity.empty())
+			widget.SetWorldOffsetFor(widget.worldAnchorEntity, {widget.worldX, widget.worldY, widget.worldZ});
+		else if (!widget.worldAnchorOffsets.empty())
+		{
+			const auto& first = widget.worldAnchorOffsets.front();
+			widget.worldAnchorEntity = first.entityName;
+			widget.worldX = first.offset.x;
+			widget.worldY = first.offset.y;
+			widget.worldZ = first.offset.z;
+		}
+	}
 }
 
 void GameGUICreator::LoadSelectedRoleGUI()
 {
 	m_appliedCreatorWindowLayouts.clear();
 	GameGUIAsset& asset = CurrentGameGUI();
-	asset.widgets.clear();
+	m_undoHistory.erase(asset.name);
+	m_lastUndoActionTime.erase(asset.name);
 	const std::filesystem::path assetPath = GUIPathFor(asset);
 	std::ifstream file(assetPath);
 	if (!file.is_open())
 	{
-		asset.savedOnDisk = false;
 		return;
 	}
 
 	GameGUIAsset loadedAsset = GameGUICreatorHelpers::LoadAssetFile(assetPath);
 	Root::Current().FrontEnd().RuntimeGUI().ApplySceneDestinations(loadedAsset);
+	PrepareLoadedAsset(loadedAsset);
 	asset = std::move(loadedAsset);
+	m_savedAssets[GUIIndex(m_selectedGUI)] = asset;
+	m_skipUndoCapture = true;
 	m_widgetDevicePreviews.clear();
 	const std::string skins[] = { "WindowFrameSkin", "PanelSkin", "ButtonSkin", "ButtonEmptySkin", "TabPanelSkin", "ClientDefaultSkin" };
 	m_boxSkinIndex = 0;

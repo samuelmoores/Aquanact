@@ -44,6 +44,7 @@ public:
 	PathedCamera& GetPathedCamera();
 	const PathedCamera& GetPathedCamera() const;
 	void SetEditorMode();
+	void FocusEditorCamera(const glm::vec3& position, const glm::vec3& facing);
 	void SetGameMode();
 	void SetCutscenePreviewCamera(bool enabled);
 	bool CutscenePreviewCamera() const { return m_cutscenePreviewCamera; }
@@ -54,7 +55,7 @@ public:
 	const Camera& ActiveCamera() const;
 	LightingManager& Lights();
 	const LightingManager& Lights() const;
-	void ApplyProjectState(const ProjectStateData::RenderStateData& renderState);
+	void ApplyProjectState(const ProjectStateData::RenderStateData& renderState, bool restoreEditorCamera = true);
 	void ResetForNewProject();
 	void Submit(const RenderCommand& command);
 	void Flush(const Camera& camera, unsigned int selectedEntityId = 0, int selectedSubmeshIndex = -1);

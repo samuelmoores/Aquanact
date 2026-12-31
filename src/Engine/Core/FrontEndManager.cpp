@@ -123,10 +123,119 @@ void FrontEndManager::DrawRuntimePreviewGUI()
 
 void FrontEndManager::DrawCreatorGUI(const Camera& camera)
 {
-	if (IsEditorMode() && m_mode == FrontEndMode::GameGUICreator && m_uiCreator)
+	if (!IsEditorMode() || m_mode != FrontEndMode::GameGUICreator || !m_uiCreator)
+		return;
+	m_creatorView.Draw(*m_uiCreator, camera);
+	if (!m_leaveCreatorPrompt || (Root::Current().WindowRef().CloseRequested() && !m_leaveCreatorPopupOpen))
+		return;
+
+	if (!m_leaveCreatorPopupOpen)
 	{
-		m_creatorView.Draw(*m_uiCreator, camera);
+		if (!m_uiCreator->HasUnsavedChanges())
+		{
+			FinishLeavingCreator();
+			return;
+		}
+		ImGui::OpenPopup("Save GameGUI before leaving?");
+		m_leaveCreatorPopupOpen = true;
 	}
+	if (!ImGui::BeginPopupModal("Save GameGUI before leaving?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+
+	ImGui::TextUnformatted("Save GameGUI changes before returning to the engine editor?");
+	if (m_creatorSaveFailed)
+		ImGui::TextUnformatted("Some GameGUI assets could not be saved.");
+	bool leave = false;
+	if (ImGui::Button("Save", ImVec2(110.0f, 0.0f)))
+	{
+		leave = m_uiCreator->SaveUnsavedChanges();
+		m_creatorSaveFailed = !leave;
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Discard", ImVec2(110.0f, 0.0f)))
+	{
+		m_uiCreator->DiscardUnsavedChanges();
+		leave = true;
+	}
+	ImGui::SameLine();
+	const bool cancel = ImGui::Button("Cancel", ImVec2(110.0f, 0.0f));
+	if (leave || cancel)
+	{
+		ImGui::CloseCurrentPopup();
+		m_leaveCreatorPrompt = false;
+		m_leaveCreatorPopupOpen = false;
+		m_creatorSaveFailed = false;
+	}
+	ImGui::EndPopup();
+	if (leave)
+		FinishLeavingCreator();
+}
+
+void FrontEndManager::FinishLeavingCreator()
+{
+	m_leaveCreatorPrompt = false;
+	m_lastCreatorAssetName = m_uiCreator->SelectedGUIAssetName();
+	m_uiCreator->RestoreEditorViewState();
+	m_gameGUI->RefreshUIMode();
+	m_mode = FrontEndMode::EngineEditor;
+	Root::Current().Render().SetActiveCamera(Root::Current().Render().GetEngineCamera());
+}
+
+void FrontEndManager::DrawExitPrompt()
+{
+	Root& root = Root::Current();
+	Window& window = root.WindowRef();
+	if (!window.CloseRequested() || m_leaveCreatorPopupOpen)
+		return;
+
+	ProjectManager& projects = root.Projects();
+	SceneManager& scenes = root.Scenes();
+	if (!m_closePopupOpen)
+	{
+		// Play sessions save the editor scene before starting. Their simulated
+		// transforms should never be offered for saving on quit.
+		const bool projectDirty = IsEditorMode() && projects.HasUnsavedChanges(scenes);
+		const bool guiDirty = m_uiCreator && m_uiCreator->HasUnsavedChanges();
+		if (!projectDirty && !guiDirty)
+		{
+			window.ConfirmClose();
+			return;
+		}
+		ImGui::OpenPopup("Save changes before quitting?");
+		m_closePopupOpen = true;
+	}
+
+	if (!ImGui::BeginPopupModal("Save changes before quitting?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::TextUnformatted("Save your changes before quitting Aquanact?");
+	if (!m_closeSaveError.empty())
+		ImGui::TextWrapped("%s", m_closeSaveError.c_str());
+
+	bool quit = false;
+	if (ImGui::Button("Save", ImVec2(110.0f, 0.0f)))
+	{
+		const bool guiSaved = !m_uiCreator || m_uiCreator->SaveUnsavedChanges();
+		const bool projectDirty = IsEditorMode() && projects.HasUnsavedChanges(scenes);
+		quit = guiSaved && (!projectDirty || projects.SaveProject(projects.CurrentProjectPath(), scenes, false));
+		if (!quit)
+			m_closeSaveError = "Save failed. Check the project and GUI asset paths, then try again.";
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Discard", ImVec2(110.0f, 0.0f)))
+		quit = true;
+	ImGui::SameLine();
+	const bool cancel = ImGui::Button("Cancel", ImVec2(110.0f, 0.0f));
+	if (quit || cancel)
+	{
+		if (quit)
+			window.ConfirmClose();
+		else
+			window.CancelClose();
+		m_closePopupOpen = false;
+		m_closeSaveError.clear();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
 }
 
 void FrontEndManager::EndFrame()
@@ -203,7 +312,7 @@ void FrontEndManager::ApplyProjectState(
 	const std::vector<ProjectStateData::PendingGameGUIAction>& gameGUIActions,
 	const std::string& activeAssetName,
 	const std::string& gameGUINavigationMode,
-	const std::string& imguiLayout)
+	const std::string& imguiLayout, bool reloadCreator)
 {
 	if (m_engineGUI)
 	{
@@ -214,7 +323,7 @@ void FrontEndManager::ApplyProjectState(
 	{
 		m_gameGUI->ApplyProjectState(sceneAssets, activeAssetName, gameGUINavigationMode, gameGUIActions);
 	}
-	if (m_uiCreator)
+	if (m_uiCreator && reloadCreator)
 	{
 		m_uiCreator->ApplyProjectState(gameGUIActions);
 	}
@@ -226,12 +335,8 @@ void FrontEndManager::ApplyProjectState(
 
 void FrontEndManager::ReturnToEngineGUIEditor()
 {
-	if (m_uiCreator)
-	{
-		m_lastCreatorAssetName = m_uiCreator->SelectedGUIAssetName();
-		m_uiCreator->RestoreEditorViewState();
-	}
-	m_mode = FrontEndMode::EngineEditor;
+	if (m_mode == FrontEndMode::GameGUICreator)
+		m_leaveCreatorPrompt = true;
 }
 
 EngineMode FrontEndManager::AppMode() const

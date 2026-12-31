@@ -19,6 +19,8 @@ public:
 private:
 	char m_buildPath[512] = {};
 	char m_gameName[512] = {};
+	std::string m_lastDefaultBuildPath;
+	std::string m_defaultBuildProjectPath;
 	std::string m_gameIcon;
 	std::string m_settingsError;
 	bool m_initializedPath = false;

@@ -15,6 +15,7 @@ class EditorSceneInteraction
 {
 public:
 	void Draw(const EngineGuiFrameContext& context) const;
+	static bool FocusSelectedEntity(const EngineGuiFrameContext& context);
 	void CancelBoxFaceDrag() { m_boxFaceDrag = {}; }
 
 private:

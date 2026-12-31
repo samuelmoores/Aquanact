@@ -83,25 +83,29 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 	GameGUIAsset& asset = creator.CurrentGameGUI();
 	SceneManager& scenes = Root::Current().Scenes();
 	const bool testsMainMenu = asset.name == "MainMenu";
+	std::string testLevel = asset.testLevel;
 	if (!testsMainMenu)
 	{
 		std::vector<std::string> testLevels = scenes.SceneNames(SceneManager::SceneKind::Level);
 		std::erase_if(testLevels, [&scenes](const std::string& name) { return scenes.IsMainMenuScene(name); });
-		if (asset.testLevel.empty())
+		if (testLevel.empty())
 		{
 			if (const Scene* activeLevel = scenes.ActiveLevel(); activeLevel && !scenes.IsMainMenuScene(activeLevel->Name()) &&
 				scenes.SceneKindFor(activeLevel->Name()) == SceneManager::SceneKind::Level)
-				asset.testLevel = activeLevel->Name();
+				testLevel = activeLevel->Name();
 		}
 
-		const char* testLevelLabel = asset.testLevel.empty() ? "<Select level>" : asset.testLevel.c_str();
+		const char* testLevelLabel = testLevel.empty() ? "<Select level>" : testLevel.c_str();
 		if (ImGui::BeginCombo("##TestLevelSelector", testLevelLabel))
 		{
 			for (const std::string& levelName : testLevels)
 			{
-				const bool selected = asset.testLevel == levelName;
+				const bool selected = testLevel == levelName;
 				if (ImGui::Selectable(levelName.c_str(), selected))
+				{
+					testLevel = levelName;
 					asset.testLevel = levelName;
+				}
 				if (selected)
 					ImGui::SetItemDefaultFocus();
 			}
@@ -110,8 +114,8 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 	}
 
 	const bool testLevelAvailable = testsMainMenu ||
-		(!asset.testLevel.empty() && scenes.FindLevel(asset.testLevel) &&
-			scenes.SceneKindFor(asset.testLevel) == SceneManager::SceneKind::Level);
+		(!testLevel.empty() && scenes.FindLevel(testLevel) &&
+			scenes.SceneKindFor(testLevel) == SceneManager::SceneKind::Level);
 	ImGui::BeginDisabled(!testLevelAvailable || Root::Current().State().IsGameMode());
 	if (ImGui::Button("Play"))
 	{
@@ -121,7 +125,7 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 		if (!projects.CurrentProjectPath().empty() &&
 			projects.SaveProject(projects.CurrentProjectPath(), scenes))
 		{
-			if (!testsMainMenu && !scenes.SetActiveLevel(asset.testLevel))
+			if (!testsMainMenu && !scenes.SetActiveLevel(testLevel))
 			{
 				Root::Current().Debugger().LogMessage("GameGUI test aborted: selected test level could not be opened.");
 			}
@@ -647,6 +651,15 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 	{
 		return;
 	}
+	ImGuiIO& creatorIO = ImGui::GetIO();
+	const bool commandOrControl = creatorIO.KeyCtrl || creatorIO.KeySuper;
+	if (commandOrControl && !creatorIO.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_S, false))
+		creator.SaveSelectedRoleGUI();
+	if (commandOrControl && !creatorIO.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Z, false))
+	{
+		if (creator.UndoLastAction())
+			Root::Current().Debugger().LogMessage("Undid the last GameGUI edit.");
+	}
 	bool saveCurrentGUIRequested = false;
 
 	if (ImGui::BeginMainMenuBar())
@@ -703,17 +716,20 @@ void GameGUICreatorView::Draw(GameGUICreator& creator, const Camera&)
 			if (ImGui::MenuItem("Leave Creator"))
 			{
 				Root::Current().FrontEnd().ReturnToEngineGUIEditor();
-				Root::Current().Render().SetActiveCamera(Root::Current().Render().GetEngineCamera());
 				Root::Current().Debugger().LogMessage("Leave Creator requested");
 			}
 			ImGui::EndMenu();
 		}
 		if (ImGui::BeginMenu("File"))
 		{
-			if (ImGui::MenuItem("Save Current GUI"))
+			if (ImGui::MenuItem("Save Current GUI", "Cmd/Ctrl+S"))
 			{
 				saveCurrentGUIRequested = true;
 				Root::Current().Debugger().LogMessage("Save Current GUI requested");
+			}
+			if (ImGui::MenuItem("Undo", "Cmd/Ctrl+Z"))
+			{
+				creator.UndoLastAction();
 			}
 			if (ImGui::MenuItem("Load Current GUI"))
 			{

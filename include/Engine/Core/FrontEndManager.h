@@ -44,12 +44,13 @@ public:
 		const std::vector<ProjectStateData::PendingGameGUIAction>& gameGUIActions,
 		const std::string& activeAssetName,
 		const std::string& gameGUINavigationMode,
-		const std::string& imguiLayout);
+		const std::string& imguiLayout, bool reloadCreator = true);
 
 	void SetMode(FrontEndMode mode);
 	FrontEndMode FrontEndModeValue() const;
 	void OpenGameGUICreator(const std::string& assetName = {});
 	void ReturnToEngineGUIEditor();
+	void DrawExitPrompt();
 	EngineMode AppMode() const;
 
 	bool IsEditorMode() const;
@@ -64,12 +65,18 @@ public:
 	const GameGUICreator& Creator() const;
 
 private:
+	void FinishLeavingCreator();
 	std::unique_ptr<EngineGUI> m_engineGUI;
 	std::unique_ptr<GameGUIManager> m_gameGUI;
 	std::unique_ptr<GameGUICreator> m_uiCreator;
 	GameGUICreatorView m_creatorView;
 	std::string m_lastCreatorAssetName = "MainMenu";
 	std::string m_runtimeImguiLayout;
+	bool m_leaveCreatorPrompt = false;
+	bool m_leaveCreatorPopupOpen = false;
+	bool m_closePopupOpen = false;
+	std::string m_closeSaveError;
+	bool m_creatorSaveFailed = false;
 	FrontEndMode m_mode = FrontEndMode::EngineEditor;
 };
 

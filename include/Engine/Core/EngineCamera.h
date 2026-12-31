@@ -2,6 +2,7 @@
 
 #include "Engine/Core/Camera.h"
 #include "GLFW/glfw3.h"
+#include <optional>
 
 class EngineCamera final : public Camera {
 public:
@@ -15,6 +16,8 @@ public:
 	void FlyControl(glm::vec2 mouseDiff, glm::vec3 moveInput, float dt);
 	void UpdateFly(const class Input& input);
 	void SetPose(const glm::vec3& position, const glm::vec3& facing);
+	std::optional<glm::vec3> FramingPosition(const glm::vec3& minimum, const glm::vec3& maximum,
+		const glm::vec3& facing) const;
 	void PrintPosition();
 	glm::vec3 Forward() const;
 	glm::vec3 Right() const;

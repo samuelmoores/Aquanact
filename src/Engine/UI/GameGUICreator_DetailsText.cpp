@@ -115,10 +115,10 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 			}
 			if (widget.worldAnchorUseSubmesh)
 			{
-				widget.worldAnchorSubmeshIndex = std::clamp(widget.worldAnchorSubmeshIndex, 0, anchorMesh->NumBuffers() - 1);
-				const std::string& submeshName = anchorMesh->SubMeshName(widget.worldAnchorSubmeshIndex);
-				const std::string label = submeshName.empty() ? "Submesh " + std::to_string(widget.worldAnchorSubmeshIndex)
-					: submeshName + " (Submesh " + std::to_string(widget.worldAnchorSubmeshIndex) + ")";
+				const int selectedSubmesh = std::clamp(widget.worldAnchorSubmeshIndex, 0, anchorMesh->NumBuffers() - 1);
+				const std::string& submeshName = anchorMesh->SubMeshName(selectedSubmesh);
+				const std::string label = submeshName.empty() ? "Submesh " + std::to_string(selectedSubmesh)
+					: submeshName + " (Submesh " + std::to_string(selectedSubmesh) + ")";
 				if (ImGui::BeginCombo("Submesh", label.c_str()))
 				{
 					for (int index = 0; index < anchorMesh->NumBuffers(); ++index)
@@ -126,7 +126,7 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 						const std::string& name = anchorMesh->SubMeshName(index);
 						const std::string item = name.empty() ? "Submesh " + std::to_string(index)
 							: name + " (Submesh " + std::to_string(index) + ")";
-						if (ImGui::Selectable((item + "##" + std::to_string(index)).c_str(), widget.worldAnchorSubmeshIndex == index))
+						if (ImGui::Selectable((item + "##" + std::to_string(index)).c_str(), selectedSubmesh == index))
 						{
 							widget.worldAnchorSubmeshIndex = index;
 							SyncRuntimePreview();

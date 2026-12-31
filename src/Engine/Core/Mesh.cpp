@@ -458,6 +458,22 @@ bool Mesh::IntersectsTriangles(
 	const glm::vec3& rayDirection,
 	float& tHit, int submeshIndex) const
 {
+	float closest = std::numeric_limits<float>::max();
+	if (!FindTriangleIntersection(rayOrigin, rayDirection, closest, submeshIndex, false))
+		return false;
+	tHit = closest;
+	return true;
+}
+
+bool Mesh::HasTriangleBefore(const glm::vec3& rayOrigin, const glm::vec3& rayDirection,
+	float limit, int submeshIndex) const
+{
+	return FindTriangleIntersection(rayOrigin, rayDirection, limit, submeshIndex, true);
+}
+
+bool Mesh::FindTriangleIntersection(const glm::vec3& rayOrigin, const glm::vec3& rayDirection,
+	float& closest, int submeshIndex, bool stopAtFirst) const
+{
 	// Moller-Trumbore intersection in mesh-local space. The caller deliberately
 	// leaves rayDirection unnormalized after applying inverse(model), so the hit
 	// parameter remains comparable across entities with different scales.
@@ -468,7 +484,6 @@ bool Mesh::IntersectsTriangles(
 		return false;
 
 	bool hit = false;
-	float closest = std::numeric_limits<float>::max();
 	const std::size_t first = submeshIndex < 0 ? 0 : FacesOffset(submeshIndex);
 	const std::size_t end = submeshIndex < 0 ? m_faces.size() :
 		std::min(first + FacesSize(submeshIndex), m_faces.size());
@@ -509,12 +524,11 @@ bool Mesh::IntersectsTriangles(
 		if (distance >= 0.0f && distance < closest)
 		{
 			closest = distance;
+			if (stopAtFirst)
+				return true;
 			hit = true;
 		}
 	}
-
-	if (hit)
-		tHit = closest;
 	return hit;
 }
 

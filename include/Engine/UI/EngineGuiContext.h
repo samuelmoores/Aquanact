@@ -47,6 +47,7 @@ struct EngineGuiWindowState
 // One-frame requests emitted by the menu and consumed by popup owners.
 struct EngineGuiPopupRequests
 {
+	bool keybinds = false;
 	bool buildGame = false;
 	bool gameSettings = false;
 	bool addCodeFile = false;

@@ -13,6 +13,9 @@ public:
 	void GetFramebufferSize(int& width, int& height) const;
 	void GetWindowSize(int& width, int& height) const;
 	bool ShouldClose() const;
+	bool CloseRequested() const { return m_closeRequested; }
+	void ConfirmClose();
+	void CancelClose();
 	void SwapBuffers();
 	void PollEvents();
 	void Focus();
@@ -23,6 +26,8 @@ public:
 private:
 	GLFWwindow* m_glfwWindow = nullptr;
 	bool m_fullscreen = false;
+	mutable bool m_closeRequested = false;
+	mutable bool m_closeConfirmed = false;
 	int m_windowedX = 100;
 	int m_windowedY = 100;
 	int m_windowedWidth = 1280;

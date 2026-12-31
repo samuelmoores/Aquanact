@@ -3,6 +3,7 @@
 #include "Engine/Core/ProjectStateData.h"
 #include "Engine/UI/GameGUIAsset.h"
 #include <filesystem>
+#include <chrono>
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
@@ -37,6 +38,7 @@ public:
 	void SetMenuNavigationMode(MenuNavigationMode mode);
 
 	friend class GameGUICreatorView;
+	friend class FrontEndManager;
 
 private:
 	enum class GUIRole { MainMenu=0, HUD=1, PauseMenu=2, PlayerUI=3, Count=4 };
@@ -55,7 +57,14 @@ private:
 
 	// Persistence and runtime synchronization.
 	void SaveSelectedRoleGUI();
+	bool SaveGUIAsset(std::size_t index);
+	static void PrepareLoadedAsset(GameGUIAsset& asset);
+	bool HasUnsavedChanges() const;
+	bool AssetHasUnsavedChanges(std::size_t index) const;
+	bool SaveUnsavedChanges();
+	void DiscardUnsavedChanges();
 	void LoadSelectedRoleGUI();
+	bool UndoLastAction();
 	void SyncRuntimePreview();
 	bool IsWidgetInPreview(const GameGUIAsset& asset, const GameGUIWidgetDef& widget) const;
 	void ShowWidgetDeviceVersion(const std::string& rootName, GameGUIInputDevice device, bool changeMode);
@@ -108,10 +117,16 @@ private:
 	Window* m_window = nullptr;
 	bool m_initialized = false;
 	std::vector<GameGUIAsset> m_assets;
+	std::vector<GameGUIAsset> m_savedAssets;
 	std::unordered_set<std::string> m_appliedCreatorWindowLayouts;
 	GUIRole m_selectedGUI = GUIRole::MainMenu;
 	int m_selectedWidgetIndex = -1;
 	std::unordered_map<std::string, GameGUIInputDevice> m_widgetDevicePreviews;
+	std::unordered_map<std::string, std::vector<GameGUIAsset>> m_undoHistory;
+	std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_lastUndoActionTime;
+	GameGUIAsset m_frameStartAsset;
+	std::string m_frameStartAssetName;
+	bool m_skipUndoCapture = false;
 
 	// Editor capture and restoration state.
 	bool m_previousShowAxis = true;

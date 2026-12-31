@@ -13,7 +13,7 @@
 
 #include <algorithm>
 #include <cctype>
-#include <fstream>
+#include <istream>
 #include <memory>
 #include <stdexcept>
 #include <unordered_set>
@@ -320,10 +320,8 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 	}
 }
 
-void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath)
+void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath, std::istream& file)
 {
-	std::ifstream file(projectPath);
-	if (!file) return;
 	std::string line;
 	while (std::getline(file, line))
 	{

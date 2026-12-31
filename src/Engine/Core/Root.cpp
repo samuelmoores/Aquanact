@@ -371,6 +371,9 @@ void Root::RunFrame()
 			}
 		}
 
+		if (m_engineState.IsEditorMode())
+			m_projectManager->ProcessEditorUndo(*m_sceneManager);
+
 		// render
 		if (reportBootProgress)
 			BootLog::SetStage(m_firstFrame ? "first frame render" : "startup frame render");

@@ -198,6 +198,14 @@ void RenderManager::SetEditorMode()
 	m_cameraManager.SetEditorMode(*m_engineCamera);
 }
 
+void RenderManager::FocusEditorCamera(const glm::vec3& position, const glm::vec3& facing)
+{
+	m_engineCamera->SetPose(position, facing);
+	m_engineCameraPathInitialized = true;
+	m_cutscenePreviewCamera = false;
+	SetEditorMode();
+}
+
 void RenderManager::SetGameMode()
 {
 	m_cameraManager.SetGameMode(GetPathedCamera());
@@ -272,11 +280,14 @@ void RenderManager::shutDown()
 	m_particleCommands.clear();
 }
 
-void RenderManager::ApplyProjectState(const ProjectStateData::RenderStateData& renderState)
+void RenderManager::ApplyProjectState(const ProjectStateData::RenderStateData& renderState, bool restoreEditorCamera)
 {
 	PathedCamera& gameCamera = GetPathedCamera();
-	m_engineCamera->SetMoveSpeed(renderState.engineCameraMoveSpeed);
-	m_engineCamera->SetLookSensitivity(renderState.engineCameraLookSensitivity);
+	if (restoreEditorCamera)
+	{
+		m_engineCamera->SetMoveSpeed(renderState.engineCameraMoveSpeed);
+		m_engineCamera->SetLookSensitivity(renderState.engineCameraLookSensitivity);
+	}
 	gameCamera.SetPose(renderState.gameCameraPosition, renderState.gameCameraFacing);
 	gameCamera.SetPath(renderState.cameraPath);
 	gameCamera.ClearOverridePosition();
@@ -284,7 +295,7 @@ void RenderManager::ApplyProjectState(const ProjectStateData::RenderStateData& r
 	m_cameraToggleAtIsland = false;
 	m_cameraIslandPoint = static_cast<std::size_t>(-1);
 	m_cameraIslandTriggerInside.assign(renderState.cameraPath.points.size(), false);
-	m_engineCameraPathInitialized = false;
+	m_engineCameraPathInitialized = !restoreEditorCamera;
 	gameCamera.SetFollowSharpness(renderState.pathedCameraFollowSharpness);
 	// Curve sampling is intentionally fixed for predictable camera behavior.
 	gameCamera.SetPathSamplesPerSegment(16);
@@ -309,7 +320,7 @@ void RenderManager::ApplyProjectState(const ProjectStateData::RenderStateData& r
 	}
 	Root::Current().FrontEnd().EditorGUI().CameraPath().Data() = renderState.cameraPath;
 	Root::Current().FrontEnd().EditorGUI().SetShowCameraPath(renderState.showCameraPath);
-	if (!renderState.cameraPath.points.empty())
+	if (restoreEditorCamera && !renderState.cameraPath.points.empty())
 	{
 		glm::vec3 facing = m_engineCamera->GetFacing();
 		if (const Scene* scene = Root::Current().Scenes().ActiveLevel())
@@ -748,7 +759,7 @@ void RenderManager::BuildRenderCommands(FrontEndManager& frontEndManager, SceneM
 		{
 			const Skeleton* previewPose = object->EditorPreviewSkeleton();
 			const bool skinned = object->skinned();
-			const auto& children = object->Children();
+			const auto& children = object->SubmeshComponentEntities();
 			const bool hasMovedSubmeshes = std::any_of(children.begin(), children.end(),
 				[](const Entity* child) { return child->HasSubmeshTransform(); });
 			if (hasMovedSubmeshes)
@@ -868,6 +879,9 @@ void RenderManager::DrawEditorFrame(FrontEndManager& frontEndManager, FileManage
 			frontEndManager.DrawRuntimePreviewGUI();
 		}
 	}
+	frontEndManager.DrawExitPrompt();
+	if (frontEndManager.FrontEndModeValue() == FrontEndMode::EngineEditor)
+		projectManager.ObserveEditorState(SceneManager);
 	const auto editorGuiEnd = std::chrono::high_resolution_clock::now();
 	m_lastFrameEditorGuiTime = editorGuiEnd - editorGuiStart;
 
@@ -897,6 +911,7 @@ void RenderManager::DrawRuntimeFrame(FrontEndManager& frontEndManager, Debug& de
 		debug.drawGameModeInput(input);
 	}
 	frontEndManager.DrawRuntimeGUI();
+	frontEndManager.DrawExitPrompt();
 	const auto debugEnd = std::chrono::high_resolution_clock::now();
 	m_lastFrameDebugOverlayTime = debugEnd - debugStart;
 	m_lastFrameEditorGuiTime = std::chrono::duration<double, std::milli>{ 0.0 };
