@@ -17,6 +17,15 @@ struct EntityStateBindingSource
 	std::string componentName;
 	std::string label;
 	std::vector<BindableMember> members;
+	EntityStateMachine::OperandType type;
+	unsigned int parentDepth = 0;
+	const Entity* parent = nullptr;
+
+	bool MatchesScope(const EntityStateMachine::Operand& operand) const
+	{
+		return type == operand.type
+			&& (type != EntityStateMachine::OperandType::ParentBinding || parentDepth == operand.parentDepth);
+	}
 };
 
 struct EntityStateMachineMediaUiState
@@ -36,10 +45,11 @@ struct EntityStateMachineMediaUiState
 	std::string positionAnimationName;
 	char newPositionAnimationName[96] = "New Animation";
 	float newPositionAnimationLength = 1.0f;
+	bool newPositionAnimationHasRotation = false;
 	float positionAnimationTime = 0.0f;
+	bool positionAnimationPlaying = false;
 	bool draggingPositionTimeline = false;
 	int selectedPositionKeyframe = -1;
-	bool addPositionAnimationPopup = false;
 	bool showSoundControls = true;
 	bool previewSoundTimelineInitialized = false;
 	float previewSoundPreviousTicks = 0.0f;
@@ -83,24 +93,17 @@ struct EntityStateMachineUiState
 	bool editStatePopupRequested = false;
 	int editingStateIndex = -1;
 	char stateEditName[64] = "";
-	char stateEditAnimationName[64] = "";
+	std::string stateEditAnimationName;
 	bool stateEditBlocksMovement = false;
 	bool stateEditBlocksInput = false;
 	bool stateEditWaitForCompletion = false;
 	bool stateEditLoop = true;
+	bool stateEditAnimationSelectionChanged = false;
 	bool stateEditUseAnimationSequence = false;
 	bool stateEditUseAnimationPartition = false;
 	std::string stateEditPartitionBoneName;
 	bool stateEditPartitionBelow = true;
 	std::string stateEditTransformAnimationName;
-	bool stateEditUseTransformAnimation = false;
-	glm::vec3 stateEditTransformStartPosition{0.0f};
-	glm::vec3 stateEditTransformEndPosition{0.0f};
-	glm::vec3 stateEditTransformStartRotation{0.0f};
-	glm::vec3 stateEditTransformEndRotation{0.0f};
-	glm::vec3 stateEditTransformStartScale{1.0f};
-	glm::vec3 stateEditTransformEndScale{1.0f};
-	float stateEditTransformDuration = 1.0f;
 	std::vector<std::string> stateEditAnimationSequence;
 	std::string stateEditError;
 	bool addTransitionPopupInitialized = false;
@@ -125,7 +128,7 @@ public:
 	void DrawTransitionOverview(
 		const std::vector<EntityStateMachine::Transition>& transitions,
 		const std::vector<EntityStateBindingSource>& bindingSources,
-		EntityStateMachineUiState& ui);
+		EntityStateMachineUiState& ui, const Entity* owner);
 	static void DrawSoundEventOverview(const Sounds& sounds,
 		const std::vector<EntityStateMachine::State>& states,
 		EntityStateMachineMediaUiState& ui);
@@ -155,13 +158,13 @@ public:
 		const std::vector<EntityStateBindingSource>& bindingSources,
 		bool booleanCondition,
 		EntityStateMachineUiState& ui,
-		std::size_t conditionIndex);
+		std::size_t conditionIndex, const Entity* owner);
 	static void DrawOperandEditor(const char* label, EntityStateMachine::Operand& operand,
 		const std::vector<EntityStateBindingSource>& sources, bool booleanConstant = false,
 		bool horizontal = false, bool drawType = true, bool drawValue = true);
 	static std::string ConditionToText(
 		const EntityStateMachine::Condition& condition,
-		const std::vector<EntityStateBindingSource>& bindingSources);
+		const std::vector<EntityStateBindingSource>& bindingSources, const Entity* owner);
 	static void DrawComparator(EntityStateMachine::Condition& condition, bool booleanCondition);
 	static bool IsBooleanCondition(const EntityStateMachine::Condition& condition,
 		const std::vector<EntityStateBindingSource>& sources);
@@ -170,7 +173,7 @@ public:
 	bool BeginPopup(EntityStateMachine& machine);
 	void EndPopup(EntityStateMachine& machine);
 	void Draw(EntityStateMachine& machine);
-	static bool DrawMedia(Entity& owner, Entity& transformTarget, EntityStateMachineMediaUiState& ui, bool allowRemoval);
+	static bool DrawMedia(Entity& owner, EntityStateMachineMediaUiState& ui, bool allowRemoval);
 
 	static void CopyStateName(char* destination, std::size_t destinationSize, const std::string& value)
 	{
@@ -194,64 +197,9 @@ public:
 		return separator == std::string::npos ? animationPath : animationPath.substr(separator + 1);
 	}
 
-	static bool DrawAnimationSelector(
-		const std::vector<std::string>& animationNames,
-		char* selectedAnimation,
-		std::size_t selectedAnimationSize)
-	{
-		const std::string previewName = selectedAnimation[0] != '\0'
-			? AnimationFileName(selectedAnimation) : "<none>";
-		const char* preview = previewName.c_str();
-		bool changed = false;
-		if (ImGui::BeginCombo("Animation", preview))
-		{
-			for (const std::string& animationName : animationNames)
-			{
-				const bool selected = std::strcmp(selectedAnimation, animationName.c_str()) == 0;
-				const std::string displayName = AnimationFileName(animationName);
-				const std::string selectableLabel = displayName + "##" + animationName;
-				if (ImGui::Selectable(selectableLabel.c_str(), selected))
-				{
-					CopyStateName(selectedAnimation, selectedAnimationSize, animationName);
-					changed = true;
-				}
-				if (selected)
-					ImGui::SetItemDefaultFocus();
-			}
-			ImGui::EndCombo();
-		}
-		return changed;
-	}
-
-	static bool DrawTransformAnimationSelector(
-		const std::vector<std::string>& animationNames, std::string& selectedAnimation)
-	{
-		const std::string previewName = selectedAnimation.empty()
-			? "<none>" : AnimationFileName(selectedAnimation);
-		bool changed = false;
-		if (ImGui::BeginCombo("Transform Animation", previewName.c_str()))
-		{
-			if (ImGui::Selectable("<none>", selectedAnimation.empty()))
-			{
-				selectedAnimation.clear();
-				changed = true;
-			}
-			for (const std::string& animationName : animationNames)
-			{
-				const bool selected = selectedAnimation == animationName;
-				const std::string displayName = AnimationFileName(animationName);
-				const std::string selectableLabel = displayName + "##Transform_" + animationName;
-				if (ImGui::Selectable(selectableLabel.c_str(), selected))
-				{
-					selectedAnimation = animationName;
-					changed = true;
-				}
-				if (selected) ImGui::SetItemDefaultFocus();
-			}
-			ImGui::EndCombo();
-		}
-		return changed;
-	}
+	static bool DrawAnimationSelector(const std::vector<std::string>& animationNames,
+		std::string& selectedAnimation, const Animations* animations = nullptr,
+		std::string* selectedTransform = nullptr);
 
 	void InitializeState(EntityStateMachineUiState& ui, const std::vector<EntityStateMachine::State>& states) const
 	{

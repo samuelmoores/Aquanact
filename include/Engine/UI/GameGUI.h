@@ -137,7 +137,6 @@ private:
 	{
 		unsigned int entityId = 0;
 		std::string entityName;
-		glm::vec3 offset{ 0.0f };
 		std::uint64_t activationOrder = 0;
 	};
 	std::unordered_map<std::string, std::unordered_map<std::string, RuntimeWorldAnchor>> m_runtimeWorldAnchorSources;

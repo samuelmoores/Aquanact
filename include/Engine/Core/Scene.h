@@ -34,6 +34,7 @@ public:
 	bool RemoveObject(Entity* entity);
 	bool ReorderObject(Entity& entity, Entity& relativeEntity, bool insertAfter);
 	Entity* FindObjectByName(const std::string& name) const;
+	Entity* PlayerEntity() const;
 	std::string GameManagerEntityName() const;
 	Entity* GameManagerEntity() const;
 	bool IsGameManagerEntity(const Entity& entity) const;

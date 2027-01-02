@@ -76,8 +76,8 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 					{
 						widget.SetWorldOffsetFor(widget.worldAnchorEntity,
 							glm::vec3(widget.worldX, widget.worldY, widget.worldZ));
+						const glm::vec3 objectOffset = widget.WorldOffsetFor(object->Name());
 						widget.worldAnchorEntity = object->Name();
-						const glm::vec3 objectOffset = widget.WorldOffsetFor(widget.worldAnchorEntity);
 						widget.worldX = objectOffset.x;
 						widget.worldY = objectOffset.y;
 						widget.worldZ = objectOffset.z;
@@ -88,6 +88,9 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 			}
 			ImGui::EndCombo();
 		}
+
+		if (DrawAddEntityOffset(widget, Root::Current().Scenes().ActiveLevel()))
+			SyncRuntimePreview();
 
 		Entity* anchorObject = nullptr;
 		if (!widget.worldAnchorEntity.empty())
@@ -145,6 +148,8 @@ void GameGUICreator::DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef
 			widget.SetWorldOffsetFor(widget.worldAnchorEntity, glm::vec3(worldPosition[0], worldPosition[1], worldPosition[2]));
 			SyncRuntimePreview();
 		}
+		if (DrawRemoveEntityOffset(asset, widget))
+			SyncRuntimePreview();
 		if (drawAtActiveEntity)
 			ImGui::Unindent();
 	}

@@ -8,8 +8,20 @@
 class Animations final : public Component
 {
 public:
-	struct PositionKeyframe { float seconds = 0.0f; glm::vec3 position{0.0f}; };
-	struct PositionClip { std::string name; float lengthSeconds = 1.0f; std::vector<PositionKeyframe> keyframes; };
+	struct PositionKeyframe {
+		float seconds = 0.0f;
+		glm::vec3 position{0.0f};
+		glm::vec3 rotation{0.0f};
+		glm::vec3 scale{1.0f};
+	};
+	// Legacy position clips keep rotation and scale untouched until a new transform key is authored.
+	struct PositionClip {
+		std::string name;
+		float lengthSeconds = 1.0f;
+		std::vector<PositionKeyframe> keyframes;
+		bool hasRotation = false;
+		bool hasScale = false;
+	};
 	explicit Animations(Mesh* mesh) { Reload(mesh); }
 	const char* Name() const override { return "Animations"; }
 	void Update(Entity& owner, float dt) override;
@@ -19,10 +31,20 @@ public:
 	const std::vector<std::string>& Names() const { return m_names; }
 	int FindClip(const std::string& name) const;
 	const std::vector<PositionClip>& PositionClips() const { return m_positionClips; }
-	bool AddPositionClip(std::string name, float lengthSeconds);
+	bool AddPositionClip(std::string name, float lengthSeconds,
+		bool hasRotation = true, bool hasScale = true);
+	bool RemovePositionClip(const std::string& name);
 	bool AddPositionKeyframe(const std::string& name, float seconds, glm::vec3 position);
+	bool AddTransformKeyframe(const std::string& name, float seconds, glm::vec3 position,
+		glm::vec3 rotation, glm::vec3 scale);
+	bool MoveTransformKeyframe(const std::string& name, std::size_t index, float seconds);
+	bool RemoveTransformKeyframe(const std::string& name, std::size_t index);
+	void SetTransformClipChannels(const std::string& name, bool hasRotation, bool hasScale);
 	bool SetPositionClipLength(const std::string& name, float lengthSeconds);
 	glm::vec3 EvaluatePositionClip(const std::string& name, float seconds, glm::vec3 fallback) const;
+	const PositionClip* FindTransformClip(const std::string& name) const;
+	bool EvaluateTransformClip(const std::string& name, float seconds, bool loop,
+		glm::vec3& position, glm::vec3& rotation, glm::vec3& scale) const;
 
 	Animator* PreviewAnimator(int initialClip = -1, bool loop = true);
 	void ResetPreview() { m_preview.reset(); }

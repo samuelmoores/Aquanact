@@ -32,7 +32,7 @@ namespace
 
 	void AppendOperand(std::string& contents, const EntityStateMachine::Operand& operand)
 	{
-		contents += ";" + std::to_string(static_cast<int>(operand.type)) + ";" + std::to_string(operand.constantValue);
+		contents += ";" + std::to_string(static_cast<int>(operand.type)) + ";" + std::to_string(operand.SerializedValue());
 		contents += ";" + ProjectStateSerializer::EscapeField(operand.componentName);
 		contents += ";" + ProjectStateSerializer::EscapeField(operand.memberName);
 	}
@@ -48,7 +48,7 @@ namespace
 	{
 		if (index + 3 >= fields.size()) return false;
 		operand.type = static_cast<EntityStateMachine::OperandType>(std::stoi(fields[index++]));
-		operand.constantValue = std::stof(fields[index++]);
+		operand.SetSerializedValue(std::stof(fields[index++]));
 		operand.componentName = ProjectStateSerializer::UnescapeField(fields[index++]);
 		operand.memberName = ProjectStateSerializer::UnescapeField(fields[index++]);
 		return true;
@@ -230,6 +230,8 @@ void SpawnManager::AppendProjectState(std::string& contents, const std::filesyst
 				+ ";" + ProjectStateSerializer::EscapeField(state.partitionBoneName)
 				+ ";" + std::to_string(state.partitionBelow ? 1 : 0);
 			contents += ";statevolume;" + std::to_string(state.soundVolume);
+			if (state.startTransformAtEnd)
+				contents += ";starttransformatend";
 			contents += ";0"; // Legacy per-state sound count.
 			contents += ";category1;" + ProjectStateSerializer::EscapeField(state.category)
 				+ ";" + std::to_string(state.categoryOrder);
@@ -400,6 +402,11 @@ void SpawnManager::LoadProjectState(const std::filesystem::path& projectPath, st
 				{
 					++index;
 					state.soundVolume = std::clamp(std::stof(fields.at(index++)), 0.0f, 100.0f);
+				}
+				if (index < fields.size() && fields[index] == "starttransformatend")
+				{
+					++index;
+					state.startTransformAtEnd = true;
 				}
 				const int soundCount = std::stoi(fields.at(index++));
 				for (int soundIndex = 0; soundIndex < soundCount; ++soundIndex)
@@ -709,6 +716,7 @@ Entity* SpawnManager::SpawnInstance(Scene& scene, const std::string& definitionN
 					continue;
 				stateMachine->SetStateCategory(stateMachine->States().size() - 1,
 					state.category, state.categoryOrder);
+				stateMachine->SetStateStartTransformAtEnd(stateMachine->States().size() - 1, state.startTransformAtEnd);
 				stateMachine->SetStateAnimationPartition(stateMachine->States().size() - 1,
 					state.useAnimationPartition, state.partitionBoneName, state.partitionBelow);
 				if (!state.transformAnimationName.empty())

@@ -13,6 +13,7 @@
 #include "Engine/Core/GameplayManager.h"
 #include "Engine/Core/FileSystem.h"
 #include "Engine/UI/EngineGuiWidgets.h"
+#include "Engine/UI/GameGUICreator.h"
 
 #include <imgui.h>
 #include <algorithm>
@@ -715,9 +716,10 @@ void EngineMenuBar::DrawGameMenu(
 		const Scene* editorScene = sceneManager.ActiveLevel();
 		const std::string editorSceneName = editorScene ? editorScene->Name() : std::string{};
 		const std::string editorStartupScene = sceneManager.StartupLevelName();
-		Root::Current().FrontEnd().RuntimeGUI().ReloadAssetsFromDisk();
-		if (projectManager.SaveProject(projectManager.CurrentProjectPath(), sceneManager))
+		if (Root::Current().FrontEnd().Creator().SaveUnsavedChanges()
+			&& projectManager.SaveProject(projectManager.CurrentProjectPath(), sceneManager))
 		{
+			Root::Current().FrontEnd().RuntimeGUI().ReloadAssetsFromDisk();
 			Root::Current().FrontEnd().RestoreRuntimeLayout();
 			Root::Current().State().SetMode(EngineMode::Game);
 			Root::Current().EditorLaunchedGameSession() = true;
@@ -729,7 +731,7 @@ void EngineMenuBar::DrawGameMenu(
 		}
 		else
 		{
-			Root::Current().Debugger().LogMessage("Play Game aborted because project autosave failed.");
+			Root::Current().Debugger().LogMessage("Play Game aborted because the project or GameGUI edits could not be saved.");
 		}
 	}
 
@@ -738,9 +740,10 @@ void EngineMenuBar::DrawGameMenu(
 		const Scene* editorScene = sceneManager.ActiveLevel();
 		const std::string editorSceneName = editorScene ? editorScene->Name() : std::string{};
 		const std::string editorStartupScene = sceneManager.StartupLevelName();
-		Root::Current().FrontEnd().RuntimeGUI().ReloadAssetsFromDisk();
-		if (projectManager.SaveProject(projectManager.CurrentProjectPath(), sceneManager))
+		if (Root::Current().FrontEnd().Creator().SaveUnsavedChanges()
+			&& projectManager.SaveProject(projectManager.CurrentProjectPath(), sceneManager))
 		{
+			Root::Current().FrontEnd().RuntimeGUI().ReloadAssetsFromDisk();
 			Root::Current().FrontEnd().RestoreRuntimeLayout();
 			Root::Current().State().SetMode(EngineMode::Game);
 			Root::Current().EditorLaunchedGameSession() = true;
@@ -752,7 +755,7 @@ void EngineMenuBar::DrawGameMenu(
 		}
 		else
 		{
-			Root::Current().Debugger().LogMessage("Play Scene aborted because project autosave failed.");
+			Root::Current().Debugger().LogMessage("Play Scene aborted because the project or GameGUI edits could not be saved.");
 		}
 	}
 

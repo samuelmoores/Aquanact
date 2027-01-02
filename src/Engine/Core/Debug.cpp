@@ -1388,13 +1388,13 @@ void Debug::drawGameModeInput(const Input& input)
 					ImGui::TextUnformatted("Outgoing Transitions");
 					const std::vector<EntityStateMachine::Transition>& transitions = stateMachine->Transitions();
 					const std::string currentState = stateMachine->CurrentState();
-					const auto conditionToText = [](const EntityStateMachine::Condition& condition)
+					const auto conditionToText = [stateMachine](const EntityStateMachine::Condition& condition)
 					{
-						std::string text = EntityStateMachine::OperandToString(condition.left);
+						std::string text = EntityStateMachine::OperandToString(condition.left, stateMachine->Owner());
 						text += " ";
 						text += EntityStateMachine::ComparatorToString(condition.comparator);
 						text += " ";
-						text += EntityStateMachine::OperandToString(condition.right);
+						text += EntityStateMachine::OperandToString(condition.right, stateMachine->Owner());
 						return text;
 					};
 					bool anyOutgoing = false;

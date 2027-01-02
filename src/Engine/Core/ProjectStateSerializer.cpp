@@ -237,6 +237,11 @@ namespace ProjectStateSerializer {
 						++index;
 						state.soundVolume = std::clamp(std::stof(fields.at(index++)), 0.0f, 100.0f);
 					}
+					if (index < fields.size() && fields[index] == "starttransformatend")
+					{
+						++index;
+						state.startTransformAtEnd = true;
+					}
 					result.states.push_back(std::move(state));
 				}
 
@@ -418,6 +423,8 @@ namespace ProjectStateSerializer {
 							+ ";" + ProjectStateFormat::EscapeField(state.partitionBoneName)
 							+ ";" + std::to_string(state.partitionBelow ? 1 : 0);
 						contents += ";statevolume;" + std::to_string(state.soundVolume);
+						if (state.startTransformAtEnd)
+							contents += ";starttransformatend";
 					}
 					contents += ";" + std::to_string(animator->Transitions().size());
 					for (const auto& transition : animator->Transitions())
@@ -425,7 +432,7 @@ namespace ProjectStateSerializer {
 						const auto appendOperand = [&contents](const EntityStateMachine::Operand& operand)
 						{
 							contents += ";" + std::to_string(static_cast<int>(operand.type));
-							contents += ";" + std::to_string(operand.constantValue);
+							contents += ";" + std::to_string(operand.SerializedValue());
 							contents += ";" + ProjectStateFormat::EscapeField(operand.componentName);
 							contents += ";" + ProjectStateFormat::EscapeField(operand.memberName);
 						};
@@ -452,14 +459,19 @@ namespace ProjectStateSerializer {
 				else if (const auto* animations = dynamic_cast<const Animations*>(component))
 				{
 					AppendComponentLine(contents, projectPath, object, "gamecomponent");
-					contents += ";Animations;positionclips1;" + std::to_string(animations->PositionClips().size());
+					contents += ";Animations;transformclips2;" + std::to_string(animations->PositionClips().size());
 					for (const auto& clip : animations->PositionClips())
 					{
 						contents += ";" + ProjectStateFormat::EscapeField(clip.name) + ";" + std::to_string(clip.lengthSeconds);
-						contents += ";" + std::to_string(clip.keyframes.size());
+						contents += ";" + std::to_string(clip.hasRotation ? 1 : 0)
+							+ ";" + std::to_string(clip.hasScale ? 1 : 0)
+							+ ";" + std::to_string(clip.keyframes.size());
 						for (const auto& key : clip.keyframes)
 							contents += ";" + std::to_string(key.seconds) + ";" + std::to_string(key.position.x)
-								+ ";" + std::to_string(key.position.y) + ";" + std::to_string(key.position.z);
+								+ ";" + std::to_string(key.position.y) + ";" + std::to_string(key.position.z)
+								+ ";" + std::to_string(key.rotation.x) + ";" + std::to_string(key.rotation.y)
+								+ ";" + std::to_string(key.rotation.z) + ";" + std::to_string(key.scale.x)
+								+ ";" + std::to_string(key.scale.y) + ";" + std::to_string(key.scale.z);
 					}
 					contents += "\n";
 				}

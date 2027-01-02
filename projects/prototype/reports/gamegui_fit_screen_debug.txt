@@ -255,3 +255,33 @@ runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resol
 runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
 runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
 runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=MainMenu fitToScreen=false savedSize=408x408 created=816x816 resolved=816x816 container=2560x1440 window=1280x720 framebuffer=2560x1440
+runtime panel=Settings Panel fitToScreen=false savedSize=300x300 created=600x600 resolved=600x600 container=2560x1440 window=1280x720 framebuffer=2560x1440

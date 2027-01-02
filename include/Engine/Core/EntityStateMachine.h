@@ -32,7 +32,9 @@ public:
 	// Operand values can be constants or bound to a component member.
 	enum class OperandType {
 		Constant,
-		Binding
+		Binding,
+		PlayerBinding,
+		ParentBinding
 	};
 
 	// A single resolved value in a transition condition.
@@ -41,6 +43,11 @@ public:
 		float constantValue = 0.0f;
 		std::string componentName;
 		std::string memberName;
+		unsigned int parentDepth = 1;
+
+		// Parent bindings store the number of hierarchy steps in the saved operand's numeric field.
+		float SerializedValue() const;
+		void SetSerializedValue(float value);
 	};
 
 	// A comparison between two operands.
@@ -65,6 +72,7 @@ public:
 		bool blocksInput = false;
 		bool waitForCompletion = false;
 		bool loop = true;
+		bool startTransformAtEnd = false;
 		bool useAnimationPartition = false;
 		std::string partitionBoneName;
 		bool partitionBelow = true;
@@ -120,6 +128,7 @@ public:
 		glm::vec3 endPosition, glm::vec3 startRotation, glm::vec3 endRotation,
 		glm::vec3 startScale, glm::vec3 endScale, float duration);
 	bool SetStateTransform(std::size_t index, std::string animationName);
+	void SetStateStartTransformAtEnd(std::size_t index, bool enabled);
 	bool SetStateAnimationPartition(std::size_t index, bool enabled,
 		std::string boneName, bool below);
 	bool SetStateSoundVolume(const std::string& stateName, float volume);
@@ -170,7 +179,7 @@ public:
 
 	// String helpers for UI and diagnostics.
 	static const char* ComparatorToString(Comparator comparator);
-	static std::string OperandToString(const Operand& operand);
+	static std::string OperandToString(const Operand& operand, const Entity* owner = nullptr);
 
 private:
 	// Internal state management.
@@ -182,7 +191,7 @@ private:
 	bool EvaluateTransitionsFrom(Entity& owner, const std::string& sourceState, bool partitionLane);
 	bool EvaluateTransitionConditions(const Transition& transition, const Entity& owner, float& leftValue, float& rightValue, bool& operandsResolved);
 	bool FireTransition(const Transition& transition, bool partitionLane);
-	void StartInitialState(bool playSoundEvents = true, bool advanceAnimationSequence = true);
+	bool StartInitialState(bool playSoundEvents = true, bool advanceAnimationSequence = true);
 	void ActivateState(const std::string& stateName, bool partitionLane);
 	void PlayBaseAnimation(int clipIndex, float blendSeconds);
 	void PlayPartitionAnimation(const State& state, int clipIndex, float blendSeconds);

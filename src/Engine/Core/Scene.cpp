@@ -6,6 +6,7 @@
 #include "Engine/Core/PathedCamera.h"
 #include "Engine/Core/PhysicsWorld.h"
 #include "Engine/Core/ComponentFactory.h"
+#include "Engine/Core/InteractionCapabilities.h"
 #include "Engine/Core/TriggerSphere.h"
 
 #include <iostream>
@@ -147,6 +148,14 @@ Entity* Scene::FindObjectByName(const std::string& name) const
 		if (entity && entity->Name() == name)
 			return entity.get();
 	}
+	return nullptr;
+}
+
+Entity* Scene::PlayerEntity() const
+{
+	for (const auto& entity : m_entities)
+		if (entity && entity->GetCapability<IPlayerControlled>())
+			return entity.get();
 	return nullptr;
 }
 

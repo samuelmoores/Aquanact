@@ -133,6 +133,7 @@ struct GameGUIWidgetDef
 	int textureHeight = 0;
 	bool worldAnchored = false;
 	bool worldAnchorFollowTrigger = false;
+	bool worldAnchorOffsetsConfigured = false;
 	std::string worldAnchorEntity;
 	std::vector<WorldAnchorOffset> worldAnchorOffsets;
 	bool worldAnchorUseSubmesh = false;
@@ -189,22 +190,62 @@ struct GameGUIWidgetDef
 	std::string bindEvent;
 	bool bindingEnabled = false;
 
+	bool CanFollowWorldAnchor(const std::string& entityName) const
+	{
+		if (!worldAnchorOffsetsConfigured && worldAnchorOffsets.empty())
+			return true;
+		return !entityName.empty() && (entityName == worldAnchorEntity
+			|| std::any_of(worldAnchorOffsets.begin(), worldAnchorOffsets.end(),
+				[&entityName](const auto& entry) { return entry.entityName == entityName; }));
+	}
+
 	glm::vec3 WorldOffsetFor(const std::string& entityName) const
 	{
 		const auto entry = std::find_if(worldAnchorOffsets.begin(), worldAnchorOffsets.end(),
 			[&entityName](const WorldAnchorOffset& item) { return item.entityName == entityName; });
-		return entry == worldAnchorOffsets.end() ? glm::vec3(0.0f) : entry->offset;
+		if (entry != worldAnchorOffsets.end())
+			return entry->offset;
+		return entityName == worldAnchorEntity ? glm::vec3(worldX, worldY, worldZ) : glm::vec3(0.0f);
 	}
 	void SetWorldOffsetFor(const std::string& entityName, const glm::vec3& offset)
 	{
 		if (entityName.empty())
 			return;
+		worldAnchorOffsetsConfigured = true;
 		auto entry = std::find_if(worldAnchorOffsets.begin(), worldAnchorOffsets.end(),
 			[&entityName](const WorldAnchorOffset& item) { return item.entityName == entityName; });
 		if (entry == worldAnchorOffsets.end())
 			worldAnchorOffsets.push_back({ entityName, offset });
 		else
 			entry->offset = offset;
+	}
+	bool RemoveWorldOffsetFor(const std::string& entityName)
+	{
+		if (entityName.empty())
+			return false;
+		const bool removed = std::erase_if(worldAnchorOffsets,
+			[&entityName](const auto& entry) { return entry.entityName == entityName; }) != 0;
+		if (!removed && worldAnchorEntity != entityName)
+			return false;
+		worldAnchorOffsetsConfigured = true;
+		if (worldAnchorEntity != entityName)
+			return true;
+
+		worldAnchorUseSubmesh = false;
+		worldAnchorSubmeshIndex = 0;
+		glm::vec3 offset(0.0f);
+		if (worldAnchorOffsets.empty())
+			worldAnchorEntity.clear();
+		else
+		{
+			const auto& first = worldAnchorOffsets.front();
+			worldAnchorEntity = first.entityName;
+			offset = first.offset;
+		}
+		worldX = offset.x;
+		worldY = offset.y;
+		worldZ = offset.z;
+		return true;
 	}
 	bool operator==(const GameGUIWidgetDef&) const = default;
 };

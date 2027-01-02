@@ -7,8 +7,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <random>
+#include <glm/gtc/quaternion.hpp>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/euler_angles.hpp>
+#undef GLM_ENABLE_EXPERIMENTAL
 
 namespace
 {
@@ -161,11 +166,23 @@ int Animations::FindClip(const std::string& animationName) const
 	return -1;
 }
 
-bool Animations::AddPositionClip(std::string name, float lengthSeconds)
+bool Animations::AddPositionClip(std::string name, float lengthSeconds,
+	bool hasRotation, bool hasScale)
 {
-	if (name.empty() || std::any_of(m_positionClips.begin(), m_positionClips.end(),
+	if (name.empty() || std::find(m_names.begin(), m_names.end(), name) != m_names.end()
+		|| std::any_of(m_positionClips.begin(), m_positionClips.end(),
 		[&name](const PositionClip& clip) { return clip.name == name; })) return false;
-	m_positionClips.push_back({ std::move(name), std::max(0.01f, lengthSeconds), {} });
+	m_positionClips.push_back({ std::move(name), std::max(0.01f, lengthSeconds), {}, hasRotation, hasScale });
+	return true;
+}
+
+bool Animations::RemovePositionClip(const std::string& name)
+{
+	auto clip = std::find_if(m_positionClips.begin(), m_positionClips.end(),
+		[&name](const PositionClip& value) { return value.name == name; });
+	if (clip == m_positionClips.end())
+		return false;
+	m_positionClips.erase(clip);
 	return true;
 }
 
@@ -182,6 +199,64 @@ bool Animations::AddPositionKeyframe(const std::string& name, float seconds, glm
 	std::sort(clip->keyframes.begin(), clip->keyframes.end(),
 		[](const PositionKeyframe& left, const PositionKeyframe& right) { return left.seconds < right.seconds; });
 	return true;
+}
+
+bool Animations::AddTransformKeyframe(const std::string& name, float seconds,
+	glm::vec3 position, glm::vec3 rotation, glm::vec3 scale)
+{
+	auto clip = std::find_if(m_positionClips.begin(), m_positionClips.end(),
+		[&name](const PositionClip& value) { return value.name == name; });
+	if (clip == m_positionClips.end())
+		return false;
+	seconds = std::clamp(seconds, 0.0f, clip->lengthSeconds);
+	auto key = std::find_if(clip->keyframes.begin(), clip->keyframes.end(),
+		[seconds](const PositionKeyframe& value) { return std::abs(value.seconds - seconds) < 0.0001f; });
+	if (key != clip->keyframes.end())
+		*key = { key->seconds, position, rotation, scale };
+	else
+	{
+		const auto next = std::lower_bound(clip->keyframes.begin(), clip->keyframes.end(), seconds,
+			[](const PositionKeyframe& value, float time) { return value.seconds < time; });
+		clip->keyframes.insert(next, { seconds, position, rotation, scale });
+	}
+	return true;
+}
+
+bool Animations::MoveTransformKeyframe(const std::string& name, std::size_t index, float seconds)
+{
+	auto clip = std::find_if(m_positionClips.begin(), m_positionClips.end(),
+		[&name](const PositionClip& value) { return value.name == name; });
+	if (clip == m_positionClips.end() || index >= clip->keyframes.size())
+		return false;
+	seconds = std::clamp(seconds, 0.0f, clip->lengthSeconds);
+	for (std::size_t other = 0; other < clip->keyframes.size(); ++other)
+		if (other != index && std::abs(clip->keyframes[other].seconds - seconds) < 0.0001f)
+			return false;
+	clip->keyframes[index].seconds = seconds;
+	std::sort(clip->keyframes.begin(), clip->keyframes.end(),
+		[](const PositionKeyframe& left, const PositionKeyframe& right) { return left.seconds < right.seconds; });
+	return true;
+}
+
+bool Animations::RemoveTransformKeyframe(const std::string& name, std::size_t index)
+{
+	auto clip = std::find_if(m_positionClips.begin(), m_positionClips.end(),
+		[&name](const PositionClip& value) { return value.name == name; });
+	if (clip == m_positionClips.end() || index >= clip->keyframes.size())
+		return false;
+	clip->keyframes.erase(clip->keyframes.begin() + static_cast<std::ptrdiff_t>(index));
+	return true;
+}
+
+void Animations::SetTransformClipChannels(const std::string& name, bool hasRotation, bool hasScale)
+{
+	auto clip = std::find_if(m_positionClips.begin(), m_positionClips.end(),
+		[&name](const PositionClip& value) { return value.name == name; });
+	if (clip != m_positionClips.end())
+	{
+		clip->hasRotation = hasRotation;
+		clip->hasScale = hasScale;
+	}
 }
 
 bool Animations::SetPositionClipLength(const std::string& name, float lengthSeconds)
@@ -211,6 +286,54 @@ glm::vec3 Animations::EvaluatePositionClip(const std::string& name, float second
 			return glm::mix(a.position, b.position, t);
 		}
 	return fallback;
+}
+
+const Animations::PositionClip* Animations::FindTransformClip(const std::string& name) const
+{
+	auto clip = std::find_if(m_positionClips.begin(), m_positionClips.end(),
+		[&name](const PositionClip& value) { return value.name == name; });
+	return clip == m_positionClips.end() ? nullptr : &*clip;
+}
+
+bool Animations::EvaluateTransformClip(const std::string& name, float seconds, bool loop,
+	glm::vec3& position, glm::vec3& rotation, glm::vec3& scale) const
+{
+	const PositionClip* clip = FindTransformClip(name);
+	if (!clip || clip->keyframes.empty())
+		return false;
+	if (loop && clip->lengthSeconds > 0.0f)
+		seconds = std::fmod(std::max(0.0f, seconds), clip->lengthSeconds);
+	seconds = std::clamp(seconds, 0.0f, clip->lengthSeconds);
+	const PositionKeyframe* first = &clip->keyframes.front();
+	const PositionKeyframe* second = first;
+	float blend = 0.0f;
+	if (seconds >= clip->keyframes.back().seconds)
+		first = second = &clip->keyframes.back();
+	else if (seconds > first->seconds)
+		for (std::size_t index = 1; index < clip->keyframes.size(); ++index)
+			if (seconds <= clip->keyframes[index].seconds)
+			{
+				first = &clip->keyframes[index - 1];
+				second = &clip->keyframes[index];
+				blend = (seconds - first->seconds) / std::max(0.0001f, second->seconds - first->seconds);
+				break;
+			}
+	position = glm::mix(first->position, second->position, blend);
+	if (clip->hasRotation)
+	{
+		const auto orientation = [](glm::vec3 euler)
+		{
+			return glm::angleAxis(euler.y, glm::vec3(0.0f, 1.0f, 0.0f))
+				* glm::angleAxis(euler.x, glm::vec3(1.0f, 0.0f, 0.0f))
+				* glm::angleAxis(euler.z, glm::vec3(0.0f, 0.0f, 1.0f));
+		};
+		const glm::quat blended = glm::normalize(glm::slerp(orientation(first->rotation),
+			orientation(second->rotation), blend));
+		glm::extractEulerAngleYXZ(glm::mat4_cast(blended), rotation.y, rotation.x, rotation.z);
+	}
+	if (clip->hasScale)
+		scale = glm::mix(first->scale, second->scale, blend);
+	return true;
 }
 
 const std::vector<Sounds::Event>& Sounds::EventsFor(const std::string& state) const

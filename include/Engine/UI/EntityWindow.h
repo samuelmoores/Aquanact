@@ -32,9 +32,9 @@ public:
 	void DrawSkeletalSockets(Entity& entity, Mesh& mesh, const EngineGuiFrameContext& context) const;
 	void DrawPhysics(Entity& entity, Entity& selectedComponentOwner) const;
 	bool DrawStateMachineButton() const;
-	bool DrawEntityMedia(Entity& owner, Entity& transformTarget, bool allowRemoval = false) const;
+	bool DrawEntityMedia(Entity& owner, bool allowRemoval = false) const;
 	void DrawComponentControls(Component& component) const;
-	void DrawAddComponent(Entity& entity, Entity& animationOwner, bool cutscene) const;
+	void DrawAddComponent(Entity& entity, bool cutscene) const;
 	bool DrawDeletePopup(const Entity& entity) const;
 	static bool DrawRemoveComponentPopup(const Entity& entity, const Component& component, const char* popupId);
 	EntityComponentHeaderResult DrawComponentHeader(Component& component) const;

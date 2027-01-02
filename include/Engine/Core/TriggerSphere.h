@@ -13,6 +13,8 @@ class Entity;
 class TriggerSphere : public Component {
 public:
 	const char* Name() const override { return "TriggerSphere"; }
+	// Refresh overlap bindings before the owner's state machine evaluates them.
+	int ExecutionOrder() const override { return -10; }
 	void startUp(Entity& owner) override;
 	void Update(Entity& owner, float deltaTime) override;
 	void ClearOverlaps(Entity& owner, bool reportEnd);

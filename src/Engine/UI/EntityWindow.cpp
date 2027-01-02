@@ -254,11 +254,9 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 				ImGui::TextUnformatted("Game Mode");
 
 			const bool cutscene = sceneManager.SceneKindFor(activeScene->Name()) == SceneManager::SceneKind::Cutscene;
-			// Animations belong to the model, even while a submesh is selected.
-			Entity& animationOwner = object.GetMesh() ? object : *componentOwner;
 			if (!cutscene)
 			{
-				result.stateMachineToDraw = animationOwner.GetEntityState();
+				result.stateMachineToDraw = componentOwner->GetEntityState();
 				if (result.stateMachineToDraw)
 				{
 					if (DrawStateMachineButton())
@@ -290,11 +288,11 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 				if (context.selection->submeshIndex >= 0 || hasSingleMesh)
 					ImGui::Spacing();
 				DrawSelectedSubmesh(object, context.selection->submeshIndex, context);
-				const bool addedDefaultSounds = !cutscene && !isGameManager
-					&& animationOwner.GetComponent<Sounds>() == nullptr;
+				const bool addedDefaultSounds = !cutscene && !isGameManager && componentOwner == &object
+					&& !componentOwner->IsSubmeshComponentOwner() && !componentOwner->GetComponent<Sounds>();
 				if (addedDefaultSounds)
-					animationOwner.AddComponent<Sounds>();
-				const bool mediaChanged = !cutscene && DrawEntityMedia(animationOwner, *componentOwner, true);
+					componentOwner->AddComponent<Sounds>();
+				const bool mediaChanged = !cutscene && DrawEntityMedia(*componentOwner, true);
 				if (addedDefaultSounds || mediaChanged)
 				{
 					ProjectManager& projects = Root::Current().Projects();
@@ -330,7 +328,7 @@ EntityWindowResult EntityWindow::Draw(const EngineGuiFrameContext& context, bool
 					}
 					ImGui::PopID();
 				}
-				DrawAddComponent(*componentOwner, animationOwner, cutscene);
+				DrawAddComponent(*componentOwner, cutscene);
 				ImGui::Spacing();
 				if (!isGameManager && ImGui::Button("Delete"))
 					ImGui::OpenPopup("Delete Entity##Confirm");
@@ -818,9 +816,9 @@ void EntityWindow::DrawPhysics(Entity& entity, Entity& selectedComponentOwner) c
 	ImGui::Unindent(28.0f);
 }
 
-bool EntityWindow::DrawEntityMedia(Entity& owner, Entity& transformTarget, bool allowRemoval) const
+bool EntityWindow::DrawEntityMedia(Entity& owner, bool allowRemoval) const
 {
-	return EntityStateMachineWindow::DrawMedia(owner, transformTarget, m_stateMachineMedia, allowRemoval);
+	return EntityStateMachineWindow::DrawMedia(owner, m_stateMachineMedia, allowRemoval);
 }
 
 bool EntityWindow::DrawStateMachineButton() const
@@ -1183,8 +1181,7 @@ EntityComponentHeaderResult EntityWindow::DrawComponentHeader(Component& compone
 	return result;
 }
 
-void EntityWindow::DrawAddComponent(
-	Entity& entity, Entity& animationOwner, bool cutscene) const
+void EntityWindow::DrawAddComponent(Entity& entity, bool cutscene) const
 {
 	ImGui::SetNextItemWidth(120.0f);
 	if (!ImGui::BeginCombo("##AddComponent", "Add Component"))
@@ -1209,16 +1206,12 @@ void EntityWindow::DrawAddComponent(
 
 	for (const std::string& name : names)
 	{
-		const bool isMedia = name == "Animations" || name == "Sounds";
-		Entity& owner = isMedia ? animationOwner : entity;
-		const bool alreadyAttached = isMedia ? owner.GetComponentByName(name) != nullptr
-			: std::find(attached.begin(), attached.end(), name) != attached.end();
-		const bool validAnimator = name != "Animations" || owner.GetMesh();
-		ImGui::BeginDisabled(cutscene || alreadyAttached || !validAnimator);
+		const bool alreadyAttached = std::find(attached.begin(), attached.end(), name) != attached.end();
+		ImGui::BeginDisabled(cutscene || alreadyAttached);
 		if (ImGui::Selectable(name.c_str()))
 		{
-			std::unique_ptr<Component> component = ComponentFactory::Instance().Create(name, owner);
-			if (component) owner.AddComponent(std::move(component));
+			std::unique_ptr<Component> component = factory.Create(name, entity);
+			if (component) entity.AddComponent(std::move(component));
 		}
 		ImGui::EndDisabled();
 	}

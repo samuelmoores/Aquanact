@@ -119,10 +119,9 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 	ImGui::BeginDisabled(!testLevelAvailable || Root::Current().State().IsGameMode());
 	if (ImGui::Button("Play"))
 	{
-		GameGUICreator& currentCreator = creator;
-		currentCreator.SaveSelectedRoleGUI();
 		ProjectManager& projects = Root::Current().Projects();
 		if (!projects.CurrentProjectPath().empty() &&
+			creator.SaveSelectedRoleGUI() &&
 			projects.SaveProject(projects.CurrentProjectPath(), scenes))
 		{
 			if (!testsMainMenu && !scenes.SetActiveLevel(testLevel))
@@ -160,7 +159,7 @@ void GameGUICreatorView::DrawWidgetList(GameGUICreator& creator)
 		}
 		else
 		{
-			Root::Current().Debugger().LogMessage("GameGUI test aborted because the project could not be saved.");
+			Root::Current().Debugger().LogMessage("GameGUI test aborted because the project or GUI asset could not be saved.");
 		}
 	}
 	ImGui::EndDisabled();

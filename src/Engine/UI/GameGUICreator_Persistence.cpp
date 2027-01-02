@@ -145,9 +145,9 @@ void GameGUICreator::DiscardUnsavedChanges()
 	RefreshActiveEditingPanel();
 }
 
-void GameGUICreator::SaveSelectedRoleGUI()
+bool GameGUICreator::SaveSelectedRoleGUI()
 {
-	SaveGUIAsset(GUIIndex(m_selectedGUI));
+	return SaveGUIAsset(GUIIndex(m_selectedGUI));
 }
 
 bool GameGUICreator::SaveGUIAsset(std::size_t index)
@@ -240,6 +240,8 @@ bool GameGUICreator::SaveGUIAsset(std::size_t index)
 		json << "      \"worldY\": " << widget.worldY << ",\n";
 		json << "      \"worldZ\": " << widget.worldZ << ",\n";
 		json << "      \"worldAnchorOffsets\": \"" << EncodeWorldAnchorOffsets(widget.worldAnchorOffsets) << "\",\n";
+		if (widget.worldAnchorOffsetsConfigured)
+			json << "      \"worldAnchorOffsetsConfigured\": true,\n";
 		json << "      \"fontSize\": " << widget.fontSize << ",\n";
 		json << "      \"fontName\": \"" << widget.fontName << "\",\n";
 		json << "      \"visible\": " << (widget.visible ? "true" : "false") << ",\n";

@@ -231,6 +231,7 @@ namespace
 				state.useAnimationSequence, std::move(animationSequence), waitForCompletion, state.loop))
 				continue;
 			machine.SetStateCategory(machine.States().size() - 1, state.category, state.categoryOrder);
+			machine.SetStateStartTransformAtEnd(machine.States().size() - 1, state.startTransformAtEnd);
 			if (!state.transformAnimationName.empty())
 				machine.SetStateTransform(machine.States().size() - 1, state.transformAnimationName);
 			else
@@ -679,7 +680,7 @@ InstanceManagerResult InstanceManager::Draw(SceneManager& scenes, bool& open)
 						animator->Update(ImGui::GetIO().DeltaTime);
 				}
 				ImGui::Indent();
-				const bool changed = m_entityWindow.DrawEntityMedia(*m_stateMachinePreview, *m_stateMachinePreview);
+				const bool changed = m_entityWindow.DrawEntityMedia(*m_stateMachinePreview);
 				ImGui::Unindent();
 				if (changed)
 				{

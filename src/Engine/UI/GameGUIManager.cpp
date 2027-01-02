@@ -264,6 +264,8 @@ namespace {
 			widget.worldZ = ReadFloatField(readField("\"worldZ\":", widgetPos), 0.0f);
 			widget.worldAnchorOffsets = GameGUIAssetUtils::DecodeWorldAnchorOffsets(
 				readField("\"worldAnchorOffsets\":", widgetPos));
+			widget.worldAnchorOffsetsConfigured =
+				readField("\"worldAnchorOffsetsConfigured\":", widgetPos).find("true") != std::string::npos;
 			if (widget.defaultWidth <= 0) widget.defaultWidth = widget.textureWidth;
 			if (widget.defaultHeight <= 0) widget.defaultHeight = widget.textureHeight;
 			widget.layer = readField("\"layer\":", widgetPos);

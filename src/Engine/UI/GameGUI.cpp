@@ -1202,8 +1202,7 @@ void GameGUI::UpdateDataBindings()
 		for (const auto& binding : def.bindings)
 		{
 			const bool visibility = binding.target == "Visibility";
-			const bool findTriggerAnchor = visibility && def.worldAnchored
-				&& def.worldAnchorFollowTrigger && !anchorEntity;
+			const bool followsTrigger = visibility && def.worldAnchored && def.worldAnchorFollowTrigger;
 			Entity* matchedEntity = nullptr;
 			if (scene)
 			{
@@ -1211,12 +1210,14 @@ void GameGUI::UpdateDataBindings()
 				{
 					if (!candidate || !matches(binding, *candidate))
 						continue;
+					const auto* trigger = followsTrigger ? candidate->GetComponent<TriggerSphere>() : nullptr;
+					if (trigger && !def.CanFollowWorldAnchor(candidate->Name()))
+						continue;
 					if (!matchedEntity)
 						matchedEntity = candidate.get();
-					if (!findTriggerAnchor)
+					if (!followsTrigger || anchorEntity)
 						break;
 
-					const auto* trigger = candidate->GetComponent<TriggerSphere>();
 					if (trigger && trigger->Triggered())
 					{
 						anchorEntity = candidate.get();
@@ -1798,23 +1799,11 @@ void GameGUI::UpdateWorldAnchoredWidgets()
 		if (!definition.worldAnchored && !useRuntimeAnchor)
 			continue;
 
-		glm::vec3 worldPosition = !useRuntimeAnchor
-			? glm::vec3(definition.worldX, definition.worldY, definition.worldZ)
-			: runtimeAnchor->second.offset;
 		const RuntimeWorldAnchor* activeRuntimeAnchor = useRuntimeAnchor
 			? &runtimeAnchor->second : nullptr;
 		const std::string& anchorEntityName = activeRuntimeAnchor
 			? activeRuntimeAnchor->entityName : definition.worldAnchorEntity;
-		if (!activeRuntimeAnchor && !anchorEntityName.empty())
-		{
-			const auto configuredOffset = std::find_if(definition.worldAnchorOffsets.begin(),
-				definition.worldAnchorOffsets.end(), [&anchorEntityName](const GameGUIWidgetDef::WorldAnchorOffset& entry)
-				{
-					return entry.entityName == anchorEntityName;
-				});
-			if (configuredOffset != definition.worldAnchorOffsets.end())
-				worldPosition = configuredOffset->offset;
-		}
+		glm::vec3 worldPosition = definition.WorldOffsetFor(anchorEntityName);
 		if (activeRuntimeAnchor || !anchorEntityName.empty())
 		{
 			bool anchorFound = false;
@@ -2749,18 +2738,14 @@ void GameGUI::SetRuntimeWidgetWorldAnchor(
 		return;
 	}
 	const std::string& entityName = entity.Name();
-	glm::vec3 offset(0.0f);
-	const auto objectOffset = std::find_if(definition->worldAnchorOffsets.begin(),
-		definition->worldAnchorOffsets.end(), [&entityName](const GameGUIWidgetDef::WorldAnchorOffset& entry)
-		{
-			return entry.entityName == entityName;
-		});
-	if (objectOffset != definition->worldAnchorOffsets.end())
-		offset = objectOffset->offset;
-	else if (definition->worldAnchorEntity == entityName)
-		offset = glm::vec3(definition->worldX, definition->worldY, definition->worldZ);
+	if (!definition->CanFollowWorldAnchor(entityName))
+	{
+		ClearRuntimeWidgetWorldAnchor(name, source);
+		return;
+	}
+	const glm::vec3 offset = definition->WorldOffsetFor(entityName);
 	const RuntimeWorldAnchor anchor{
-		entity.Id(), entityName, offset, ++m_nextRuntimeWorldAnchorOrder };
+		entity.Id(), entityName, ++m_nextRuntimeWorldAnchorOrder };
 	m_runtimeWorldAnchorSources[name][source] = anchor;
 	m_runtimeWorldAnchorOverrides[name] = anchor;
 	Root::Current().Debugger().LogTagged("GameGUI Anchor",

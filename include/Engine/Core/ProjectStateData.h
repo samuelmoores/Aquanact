@@ -120,6 +120,7 @@ namespace ProjectStateData {
 			bool blocksInput = false;
 			bool waitForCompletion = false;
 			bool loop = true;
+			bool startTransformAtEnd = false;
 			bool useAnimationPartition = false;
 			std::string partitionBoneName;
 			bool partitionBelow = true;

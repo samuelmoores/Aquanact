@@ -5,18 +5,31 @@
 #include "Engine/Core/Controller.h"
 #include "Engine/Core/Debug.h"
 #include "Engine/Core/Root.h"
+#include "Engine/Core/Scene.h"
+#include "Engine/Core/SceneManager.h"
 #include "Engine/Core/ProjectManager.h"
 #include "Engine/Core/FileSystem.h"
 
 #include <algorithm>
 #include <cassert>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
+#include <limits>
 #include <sstream>
 #include <glm/common.hpp>
 
 namespace
 {
+	const Entity* ParentAtDepth(const Entity* entity, unsigned int parentDepth)
+	{
+		if (!parentDepth)
+			return nullptr;
+		for (unsigned int depth = 0; depth < parentDepth && entity; ++depth)
+			entity = entity->Parent();
+		return entity;
+	}
+
 	std::string NormalizeAnimationPath(std::string value)
 	{
 		std::replace(value.begin(), value.end(), '\\', '/');
@@ -47,14 +60,9 @@ const char* EntityStateMachine::Name() const { return "EntityStateMachine"; }
 void EntityStateMachine::startUp(Entity&) {}
 void EntityStateMachine::FirstFrame(Entity& entity)
 {
-	if (!GetAnimator())
-	{
-		StartInitialState();
+	const bool startsAtEnd = StartInitialState();
+	if (startsAtEnd || !GetAnimator())
 		ApplyTransformAnimation(entity);
-		return;
-	}
-
-	StartInitialState();
 }
 
 void EntityStateMachine::Update(Entity& entity, float dt)
@@ -125,12 +133,26 @@ void EntityStateMachine::ApplyTransformAnimation(Entity& owner)
 	const bool loop = animator ? animator->BaseLooping() : state->loop;
 	if (!state->transformAnimationName.empty())
 	{
-		if (!animator)
-			return;
-		const int clipIndex = FindAnimationIndex(state->transformAnimationName);
 		glm::vec3 position;
 		glm::vec3 rotation;
 		glm::vec3 scale;
+		if (const Animations* animations = owner.GetComponent<Animations>(); animations
+			&& animations->FindTransformClip(state->transformAnimationName))
+		{
+			rotation = owner.Rotation();
+			scale = owner.Scale();
+			if (animations->EvaluateTransformClip(state->transformAnimationName,
+				m_currentStateElapsed, loop, position, rotation, scale))
+			{
+				owner.Translate(position + m_transformAnimationOffset - owner.Position());
+				owner.SetRotation(rotation);
+				owner.SetScale(scale);
+			}
+			return;
+		}
+		if (!animator)
+			return;
+		const int clipIndex = FindAnimationIndex(state->transformAnimationName);
 		if (animator->SampleClipRootTransform(clipIndex, m_currentStateElapsed, loop,
 			position, rotation, scale))
 		{
@@ -372,8 +394,8 @@ bool EntityStateMachine::EvaluateTransitionConditions(
 		{
 			leftValue = conditionLeftValue;
 			rightValue = conditionRightValue;
-			m_lastTransitionLeftOperandText = OperandToString(condition.left);
-			m_lastTransitionRightOperandText = OperandToString(condition.right);
+			m_lastTransitionLeftOperandText = OperandToString(condition.left, &owner);
+			m_lastTransitionRightOperandText = OperandToString(condition.right, &owner);
 			m_lastTransitionComparator = condition.comparator;
 		}
 	}
@@ -572,6 +594,7 @@ bool EntityStateMachine::UpdateState(std::size_t index, std::string name, std::s
 	updatedState.blocksInput = blocksInput;
 	updatedState.waitForCompletion = waitForCompletion;
 	updatedState.loop = loop;
+	updatedState.startTransformAtEnd = m_states[index].startTransformAtEnd;
 	updatedState.transformAnimationName = m_states[index].transformAnimationName;
 	updatedState.useTransformAnimation = m_states[index].useTransformAnimation;
 	updatedState.transformStartPosition = m_states[index].transformStartPosition;
@@ -682,12 +705,20 @@ bool EntityStateMachine::SetStateTransform(std::size_t index, std::string animat
 {
 	if (index >= m_states.size())
 		return false;
-	if (!animationName.empty() && !CanonicalizeAnimationReference(animationName))
+	const Animations* animations = Owner() ? Owner()->GetComponent<Animations>() : nullptr;
+	if (!animationName.empty() && !(animations && animations->FindTransformClip(animationName))
+		&& !CanonicalizeAnimationReference(animationName))
 		return false;
 	State& state = m_states[index];
 	state.transformAnimationName = std::move(animationName);
 	state.useTransformAnimation = !state.transformAnimationName.empty();
 	return true;
+}
+
+void EntityStateMachine::SetStateStartTransformAtEnd(std::size_t index, bool enabled)
+{
+	if (index < m_states.size())
+		m_states[index].startTransformAtEnd = enabled;
 }
 
 bool EntityStateMachine::SetStateAnimationPartition(std::size_t index, bool enabled,
@@ -867,12 +898,16 @@ float EntityStateMachine::CurrentStateElapsedSeconds() const
 
 float EntityStateMachine::CurrentStateClipDurationSeconds() const
 {
+	const State* state = FindCurrentState();
+	if (state && state->useTransformAnimation && !state->transformAnimationName.empty())
+		if (const Animations* animations = Owner() ? Owner()->GetComponent<Animations>() : nullptr)
+			if (const auto* clip = animations->FindTransformClip(state->transformAnimationName))
+				return clip->lengthSeconds;
 	if (!GetAnimator())
 	{
 		return 0.0f;
 	}
 
-	const State* state = FindCurrentState();
 	if (!state)
 	{
 		return 0.0f;
@@ -1015,7 +1050,24 @@ const char* EntityStateMachine::ComparatorToString(Comparator comparator)
 	}
 }
 
-std::string EntityStateMachine::OperandToString(const Operand& operand)
+float EntityStateMachine::Operand::SerializedValue() const
+{
+	return type == OperandType::ParentBinding ? static_cast<float>(parentDepth) : constantValue;
+}
+
+void EntityStateMachine::Operand::SetSerializedValue(float value)
+{
+	if (type != OperandType::ParentBinding)
+	{
+		constantValue = value;
+		return;
+	}
+	const bool validDepth = value >= 1.0f && static_cast<double>(value) <= std::numeric_limits<unsigned int>::max()
+		&& std::floor(value) == value;
+	parentDepth = validDepth ? static_cast<unsigned int>(value) : 0;
+}
+
+std::string EntityStateMachine::OperandToString(const Operand& operand, const Entity* owner)
 {
 	if (operand.type == OperandType::Constant)
 	{
@@ -1030,6 +1082,14 @@ std::string EntityStateMachine::OperandToString(const Operand& operand)
 	const std::string memberName = operand.memberName.empty()
 		? "<unbound>"
 		: operand.memberName;
+	if (operand.type == OperandType::PlayerBinding)
+		return operand.componentName.empty() ? "Player." + memberName : "Player." + sourceName + "." + memberName;
+	if (operand.type == OperandType::ParentBinding)
+	{
+		const Entity* parent = ParentAtDepth(owner, operand.parentDepth);
+		const std::string name = parent ? std::string(parent->DisplayName()) : "<parent unavailable>";
+		return operand.componentName.empty() ? name + "." + memberName : name + "." + sourceName + "." + memberName;
+	}
 	return sourceName + "." + memberName;
 }
 
@@ -1037,12 +1097,12 @@ std::string EntityStateMachine::OperandToString(const Operand& operand)
 // Internal state management.
 // -----------------------------------------------------------------------------
 
-void EntityStateMachine::StartInitialState(bool playSoundEvents, bool advanceAnimationSequence)
+bool EntityStateMachine::StartInitialState(bool playSoundEvents, bool advanceAnimationSequence)
 {
 	const State* initialState = FindState(m_initialState);
 	if (!initialState)
 	{
-		return;
+		return false;
 	}
 
 	const int clipIndex = advanceAnimationSequence
@@ -1050,8 +1110,10 @@ void EntityStateMachine::StartInitialState(bool playSoundEvents, bool advanceAni
 		: ResolveAnimationClipIndex(State{ initialState->name,
 			initialState->useAnimationSequence && !initialState->animationSequence.empty()
 				? initialState->animationSequence.front() : initialState->animationName });
+	const Animations* animations = Owner() ? Owner()->GetComponent<Animations>() : nullptr;
+	const auto* transformClip = animations ? animations->FindTransformClip(initialState->transformAnimationName) : nullptr;
 	const bool hasTransformClip = !initialState->transformAnimationName.empty()
-		&& FindAnimationIndex(initialState->transformAnimationName) >= 0;
+		&& (transformClip || FindAnimationIndex(initialState->transformAnimationName) >= 0);
 	if (clipIndex < 0 && GetAnimator() && !initialState->animationName.empty() && !hasTransformClip)
 	{
 		Root::Current().Debugger().LogTagged(
@@ -1059,9 +1121,12 @@ void EntityStateMachine::StartInitialState(bool playSoundEvents, bool advanceAni
 			"Animation",
 			"Initial state '" + initialState->name + "' could not resolve animation clip '"
 			+ initialState->animationName + "'.");
-		return;
+		return false;
 	}
 
+	const bool startsAtEnd = initialState->startTransformAtEnd && !initialState->loop
+		&& initialState->useTransformAnimation && !initialState->useAnimationPartition
+		&& transformClip && !transformClip->keyframes.empty();
 	m_currentState.clear();
 	m_desiredState.clear();
 	m_desiredStatePending = false;
@@ -1069,7 +1134,7 @@ void EntityStateMachine::StartInitialState(bool playSoundEvents, bool advanceAni
 	m_partitionDesiredState.clear();
 	m_transitionCooldown = 0.0f;
 	m_partitionTransitionCooldown = 0.0f;
-	m_currentStateElapsed = 0.0f;
+	m_currentStateElapsed = startsAtEnd ? transformClip->lengthSeconds : 0.0f;
 	m_partitionStateElapsed = 0.0f;
 	m_currentStateLockedUntilComplete = false;
 	if (GetAnimator())
@@ -1090,9 +1155,10 @@ void EntityStateMachine::StartInitialState(bool playSoundEvents, bool advanceAni
 		m_desiredState = initialState->name;
 		m_desiredStatePending = false;
 	}
-	if (playSoundEvents)
+	if (playSoundEvents && !startsAtEnd)
 		if (Sounds* sounds = Owner() ? Owner()->GetComponent<Sounds>() : nullptr)
 			sounds->PlayAtStateStart(initialState->name, false, initialState->soundVolume);
+	return startsAtEnd;
 }
 
 void EntityStateMachine::ActivateState(const std::string& stateName, bool partitionLane)
@@ -1260,18 +1326,29 @@ bool EntityStateMachine::ResolveOperand(const Operand& operand, const Entity& en
 		return false;
 	}
 
+	const Entity* source = &entity;
+	if (operand.type == OperandType::PlayerBinding)
+	{
+		const Scene* scene = Root::HasCurrent() ? Root::Current().Scenes().ActiveLevel() : nullptr;
+		source = scene ? scene->PlayerEntity() : nullptr;
+	}
+	else if (operand.type == OperandType::ParentBinding)
+		source = ParentAtDepth(&entity, operand.parentDepth);
+	if (!source)
+		return false;
+
 	if (operand.componentName.empty())
 	{
-		return entity.TryGetBindableValue(operand.memberName, value);
+		return source->TryGetBindableValue(operand.memberName, value);
 	}
 
 	if (operand.componentName == Entity::PhysicsBindingSource)
-		return entity.TryGetPhysicsBindableValue(operand.memberName, value);
+		return source->TryGetPhysicsBindableValue(operand.memberName, value);
 
-	const Component* component = entity.GetComponentByName(operand.componentName);
+	const Component* component = source->GetComponentByName(operand.componentName);
 	if (!component && operand.componentName == "Controller")
 	{
-		component = entity.GetComponent<Controller>();
+		component = source->GetComponent<Controller>();
 	}
 
 	return component && component->TryGetBindableValue(operand.memberName, value);
@@ -1300,7 +1377,7 @@ bool EntityStateMachine::Compare(float lhs, float rhs, Comparator comparator) co
 bool EntityStateMachine::CurrentStateCanTransitionOut() const
 {
 	const State* state = FindCurrentState();
-	if (!state || !GetAnimator())
+	if (!state)
 	{
 		return true;
 	}
@@ -1312,6 +1389,10 @@ bool EntityStateMachine::CurrentStateCanTransitionOut() const
 bool EntityStateMachine::StateCanTransitionOut(
 	const State& state, float elapsedSeconds, bool partitionLane) const
 {
+	if (state.useTransformAnimation && !state.transformAnimationName.empty())
+		if (const Animations* animations = Owner() ? Owner()->GetComponent<Animations>() : nullptr)
+			if (const auto* clip = animations->FindTransformClip(state.transformAnimationName))
+				return elapsedSeconds >= clip->lengthSeconds;
 	if (!GetAnimator())
 		return true;
 	const int activeClip = partitionLane

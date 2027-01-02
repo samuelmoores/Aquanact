@@ -34,8 +34,9 @@ namespace
 	void RestorePositionClips(Animations& animations, const std::vector<std::string>& data)
 	{
 		for (std::size_t cursor = 1; cursor + 1 < data.size(); ++cursor)
-			if (data[cursor] == "positionclips1")
+			if (data[cursor] == "positionclips1" || data[cursor] == "transformclips2")
 			{
+				const bool transformClips = data[cursor] == "transformclips2";
 				try
 				{
 					const std::size_t count = static_cast<std::size_t>(std::stoul(data[cursor + 1]));
@@ -44,14 +45,31 @@ namespace
 					{
 						const std::string name = ProjectStateFormat::UnescapeField(data[item++]);
 						const float length = std::stof(data[item++]);
+						const bool hasRotation = transformClips && data.at(item++) == "1";
+						const bool hasScale = transformClips && data.at(item++) == "1";
 						const std::size_t keyCount = static_cast<std::size_t>(std::stoul(data[item++]));
-						if (!animations.AddPositionClip(name, length)) break;
+						if (!animations.AddPositionClip(name, length, hasRotation, hasScale)) break;
 						for (std::size_t key = 0; key < keyCount && item + 3 < data.size(); ++key)
 						{
 							const float time = std::stof(data[item++]);
-							const glm::vec3 position(std::stof(data[item++]), std::stof(data[item++]), std::stof(data[item++]));
-							animations.AddPositionKeyframe(name, time, position);
+							const float x = std::stof(data.at(item++));
+							const float y = std::stof(data.at(item++));
+							const float z = std::stof(data.at(item++));
+							const glm::vec3 position(x, y, z);
+							if (transformClips)
+							{
+								const float rx = std::stof(data.at(item++));
+								const float ry = std::stof(data.at(item++));
+								const float rz = std::stof(data.at(item++));
+								const float sx = std::stof(data.at(item++));
+								const float sy = std::stof(data.at(item++));
+								const float sz = std::stof(data.at(item++));
+								animations.AddTransformKeyframe(name, time, position,
+									glm::vec3(rx, ry, rz), glm::vec3(sx, sy, sz));
+							}
+							else animations.AddPositionKeyframe(name, time, position);
 						}
+						animations.SetTransformClipChannels(name, hasRotation, hasScale);
 					}
 				}
 				catch (const std::exception&) {}
@@ -746,9 +764,14 @@ void SceneManager::ApplyProjectState(
 		if (!level || SceneKindFor(level->Name()) == SceneKind::Cutscene)
 			continue;
 		for (const auto& object : level->Objects())
-			if (object && MatchesComponentOwner(*object, pending.entityId, pending.sourcePath)
-				&& !object->GetComponent<Animations>())
-				object->AddComponent<Animations>(object->GetMesh());
+		{
+			if (!object || !MatchesComponentOwner(*object, pending.entityId, pending.sourcePath))
+				continue;
+			Animations* animations = object->GetComponent<Animations>();
+			if (!animations)
+				animations = object->AddComponent<Animations>(object->GetMesh());
+			RestorePositionClips(*animations, pending.componentRecord);
+		}
 	}
 	for (const ProjectStateData::PendingComponent& pendingComponent : pendingComponents)
 	{
@@ -777,9 +800,6 @@ void SceneManager::ApplyProjectState(
 			if (pendingComponent.type == "gamecomponent")
 			{
 				const auto& record = pendingComponent.componentRecord;
-				if (pendingComponent.componentClassName == "Animations")
-					if (auto* existingAnimations = object->GetComponent<Animations>())
-						RestorePositionClips(*existingAnimations, record);
 				if (record.size() > 1 && record[1] == ComponentState::Marker)
 				{
 					Component* existing = object->GetComponentByName(record.front());
@@ -807,8 +827,6 @@ void SceneManager::ApplyProjectState(
 							for (const auto& [state, event] : pendingComponent.soundEvents)
 								sounds->Add(state, { event.soundName, event.frame, event.volume, event.randomSample });
 						}
-						if (auto* animations = dynamic_cast<Animations*>(component.get()))
-							RestorePositionClips(*animations, pendingComponent.componentRecord);
 						if (auto* trigger = dynamic_cast<TriggerSphere*>(component.get()))
 						{
 							if (pendingComponent.triggerRadius >= 0.0f) trigger->SetRadius(pendingComponent.triggerRadius);
@@ -912,6 +930,8 @@ void SceneManager::ApplyProjectState(
 							state.loop);
 						if (added)
 						{
+							entityStateMachine->SetStateStartTransformAtEnd(
+								entityStateMachine->States().size() - 1, state.startTransformAtEnd);
 			entityStateMachine->SetStateSoundVolume(state.name, state.soundVolume);
 			entityStateMachine->SetStateAnimationPartition(
 				entityStateMachine->States().size() - 1,
@@ -944,12 +964,12 @@ void SceneManager::ApplyProjectState(
 							{
 								EntityStateMachine::Condition condition;
 								condition.left.type = static_cast<EntityStateMachine::OperandType>(conditionData.left.type);
-								condition.left.constantValue = conditionData.left.constantValue;
+								condition.left.SetSerializedValue(conditionData.left.constantValue);
 								condition.left.componentName = conditionData.left.componentName;
 								condition.left.memberName = conditionData.left.memberName;
 								condition.comparator = static_cast<EntityStateMachine::Comparator>(conditionData.comparator);
 								condition.right.type = static_cast<EntityStateMachine::OperandType>(conditionData.right.type);
-								condition.right.constantValue = conditionData.right.constantValue;
+								condition.right.SetSerializedValue(conditionData.right.constantValue);
 								condition.right.componentName = conditionData.right.componentName;
 								condition.right.memberName = conditionData.right.memberName;
 								conditions.push_back(std::move(condition));
@@ -959,12 +979,12 @@ void SceneManager::ApplyProjectState(
 						{
 							EntityStateMachine::Condition condition;
 							condition.left.type = static_cast<EntityStateMachine::OperandType>(transition.left.type);
-							condition.left.constantValue = transition.left.constantValue;
+							condition.left.SetSerializedValue(transition.left.constantValue);
 							condition.left.componentName = transition.left.componentName;
 							condition.left.memberName = transition.left.memberName;
 							condition.comparator = static_cast<EntityStateMachine::Comparator>(transition.comparator);
 							condition.right.type = static_cast<EntityStateMachine::OperandType>(transition.right.type);
-							condition.right.constantValue = transition.right.constantValue;
+							condition.right.SetSerializedValue(transition.right.constantValue);
 							condition.right.componentName = transition.right.componentName;
 							condition.right.memberName = transition.right.memberName;
 							conditions.push_back(std::move(condition));

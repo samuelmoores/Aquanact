@@ -37,12 +37,12 @@ public:
 	bool MovementLocked() const { return m_movementLocked; }
 	void SetMovementLocked(bool locked) { m_movementLocked = locked; }
 
-	// Bindable player-controller settings shown in the editor.
-	// Keep this list limited to stable gameplay tuning values that are useful to inspect or edit.
+	// Values and input signals available to editor bindings.
 	#define PLAYER_CONTROLLER_BINDABLES(VALUE, FUNCTION) \
 		FUNCTION(IsMoving) \
 		FUNCTION(WantsToMove) \
 		FUNCTION(IsHolding) \
+		FUNCTION(InteractPressed) \
 		FUNCTION(IsGrounded) \
 		FUNCTION(IsRising) \
 		VALUE(m_moveSpeed) \

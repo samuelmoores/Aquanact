@@ -1092,6 +1092,7 @@ namespace GameGUICreatorHelpers {
 			widget.worldZ = ReadFloatField(readField("\"worldZ\":", widgetPos), 0.0f);
 			widget.worldAnchorOffsets = GameGUIAssetUtils::DecodeWorldAnchorOffsets(
 				readField("\"worldAnchorOffsets\":", widgetPos));
+			widget.worldAnchorOffsetsConfigured = ParseBoolField(readField("\"worldAnchorOffsetsConfigured\":", widgetPos));
 			widget.fontSize = ReadIntField(readField("\"fontSize\":", widgetPos), 0);
 			widget.fontName = readField("\"fontName\":", widgetPos);
 			widget.visible = ParseBoolField(readField("\"visible\":", widgetPos));

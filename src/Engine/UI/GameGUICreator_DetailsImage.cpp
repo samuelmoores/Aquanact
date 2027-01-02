@@ -5,11 +5,73 @@
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/Scene.h"
 #include "Engine/Core/SceneManager.h"
-#include "Engine/Core/TriggerSphere.h"
 
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
+
+bool GameGUICreator::DrawAddEntityOffset(GameGUIWidgetDef& widget, const Scene* scene)
+{
+	if (ImGui::SmallButton("Add Entity Offset"))
+		ImGui::OpenPopup("Add Entity Offset");
+	if (!ImGui::BeginPopup("Add Entity Offset"))
+		return false;
+
+	std::unordered_set<std::string> names;
+	for (const auto& entry : widget.worldAnchorOffsets)
+		names.insert(entry.entityName);
+	const bool saveCurrentOffset = !widget.worldAnchorEntity.empty() && !names.contains(widget.worldAnchorEntity);
+	bool hasCandidates = false;
+	bool added = false;
+	if (scene)
+	{
+		for (const auto& entity : scene->Objects())
+		{
+			if (!entity || entity->Name().empty() || !names.insert(entity->Name()).second)
+				continue;
+
+			hasCandidates = true;
+			if (!ImGui::Selectable(entity->Name().c_str(), false))
+				continue;
+
+			const glm::vec3 currentOffset(widget.worldX, widget.worldY, widget.worldZ);
+			const bool sameAnchor = widget.worldAnchorEntity == entity->Name();
+			if (saveCurrentOffset)
+				widget.SetWorldOffsetFor(widget.worldAnchorEntity, currentOffset);
+			widget.SetWorldOffsetFor(entity->Name(), sameAnchor ? currentOffset : glm::vec3(0.0f));
+			if (!sameAnchor)
+			{
+				widget.worldAnchorEntity = entity->Name();
+				widget.worldAnchorUseSubmesh = false;
+				widget.worldX = widget.worldY = widget.worldZ = 0.0f;
+			}
+			added = true;
+			break;
+		}
+	}
+	if (!hasCandidates)
+		ImGui::TextDisabled("No other named entities in the active scene.");
+	ImGui::EndPopup();
+	return added;
+}
+
+bool GameGUICreator::DrawRemoveEntityOffset(GameGUIAsset& asset, const GameGUIWidgetDef& widget)
+{
+	if (widget.worldAnchorEntity.empty() || !ImGui::SmallButton("Remove Entity Offset"))
+		return false;
+
+	const std::string entityName = widget.worldAnchorEntity;
+	const std::string& group = GameGUIAssetUtils::DeviceGroupName(widget);
+	bool removed = false;
+	for (auto& version : asset.widgets)
+		if (GameGUIAssetUtils::DeviceGroupName(version) == group)
+		{
+			removed |= version.RemoveWorldOffsetFor(entityName);
+			version.worldAnchorOffsetsConfigured = true;
+		}
+	return removed;
+}
 
 void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef& widget)
 {
@@ -87,35 +149,29 @@ void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 		}
 		ImGui::Checkbox("Lock aspect", &lockXY);
 
-		if (widget.worldAnchored)
+		if (widget.worldAnchored && ImGui::CollapsingHeader("Offsets###ImageOffsetsV1"))
 		{
-			Scene* scene = Root::Current().Scenes().ActiveLevel();
-			auto selectedEntry = std::find_if(widget.worldAnchorOffsets.begin(),
-				widget.worldAnchorOffsets.end(), [&widget](const GameGUIWidgetDef::WorldAnchorOffset& entry)
-				{
-					return entry.entityName == widget.worldAnchorEntity;
-				});
-
-			const char* selectedName = selectedEntry == widget.worldAnchorOffsets.end()
-				? "<World Position>" : selectedEntry->entityName.c_str();
-			if (ImGui::CollapsingHeader("Offsets###ImageOffsetsV1"))
+			ImGui::Indent();
+			const Scene* scene = Root::Current().Scenes().ActiveLevel();
+			const char* selectedName = widget.worldAnchorEntity.empty()
+				? "<World Position>" : widget.worldAnchorEntity.c_str();
+			ImGui::SetNextItemWidth(-1.0f);
+			if (ImGui::BeginCombo("Entities", selectedName))
 			{
-				ImGui::Indent();
-				ImGui::SetNextItemWidth(-1.0f);
-				if (ImGui::BeginCombo("Entities", selectedName))
-				{
 				if (ImGui::Selectable("<World Position>", widget.worldAnchorEntity.empty()))
 				{
 					widget.worldAnchorEntity.clear();
 					widget.worldAnchorUseSubmesh = false;
 					SyncRuntimePreview();
 				}
-				for (const GameGUIWidgetDef::WorldAnchorOffset& entry : widget.worldAnchorOffsets)
+				for (const auto& entry : widget.worldAnchorOffsets)
 				{
 					const bool selected = widget.worldAnchorEntity == entry.entityName;
 					if (ImGui::Selectable(entry.entityName.c_str(), selected))
 					{
 						widget.worldAnchorEntity = entry.entityName;
+						if (!selected)
+							widget.worldAnchorUseSubmesh = false;
 						widget.worldX = entry.offset.x;
 						widget.worldY = entry.offset.y;
 						widget.worldZ = entry.offset.z;
@@ -124,112 +180,26 @@ void GameGUICreator::DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDe
 					if (selected)
 						ImGui::SetItemDefaultFocus();
 				}
-
-				const bool hasAddableInteractTrigger = scene && std::any_of(
-					scene->Objects().begin(), scene->Objects().end(), [&widget](const std::unique_ptr<Entity>& candidate)
-					{
-						if (!candidate)
-							return false;
-						const TriggerSphere* trigger = candidate->GetComponent<TriggerSphere>();
-						if (!trigger || !trigger->Enabled() || !trigger->HasMode("Interact"))
-							return false;
-						return std::none_of(widget.worldAnchorOffsets.begin(), widget.worldAnchorOffsets.end(),
-							[&candidate](const GameGUIWidgetDef::WorldAnchorOffset& entry)
-							{
-								return entry.entityName == candidate->Name();
-							});
-					});
-				if (hasAddableInteractTrigger)
-				{
-					ImGui::Separator();
-					if (ImGui::BeginMenu("+ Add Entity"))
-					{
-						for (const std::unique_ptr<Entity>& candidate : scene->Objects())
-						{
-							if (!candidate)
-								continue;
-							const TriggerSphere* trigger = candidate->GetComponent<TriggerSphere>();
-							if (!trigger || !trigger->Enabled() || !trigger->HasMode("Interact"))
-								continue;
-							const bool alreadyAdded = std::any_of(widget.worldAnchorOffsets.begin(),
-								widget.worldAnchorOffsets.end(), [&candidate](const GameGUIWidgetDef::WorldAnchorOffset& entry)
-								{
-									return entry.entityName == candidate->Name();
-								});
-							if (alreadyAdded)
-								continue;
-							const std::string itemLabel = candidate->Name() + "##" + std::to_string(candidate->Id());
-							if (ImGui::MenuItem(itemLabel.c_str()))
-							{
-								widget.SetWorldOffsetFor(candidate->Name(), glm::vec3(0.0f));
-								widget.worldAnchorEntity = candidate->Name();
-								widget.worldAnchorUseSubmesh = false;
-								widget.worldX = widget.worldY = widget.worldZ = 0.0f;
-								SyncRuntimePreview();
-							}
-						}
-						ImGui::EndMenu();
-					}
-				}
-					ImGui::EndCombo();
-				}
-
-				selectedEntry = std::find_if(widget.worldAnchorOffsets.begin(),
-				widget.worldAnchorOffsets.end(), [&widget](const GameGUIWidgetDef::WorldAnchorOffset& entry)
-				{
-					return entry.entityName == widget.worldAnchorEntity;
-				});
-			float position[3] = { widget.worldX, widget.worldY, widget.worldZ };
-			if (selectedEntry != widget.worldAnchorOffsets.end())
-			{
-				Entity* selectedEntity = nullptr;
-				if (scene)
-					for (const std::unique_ptr<Entity>& candidate : scene->Objects())
-						if (candidate && candidate->Name() == selectedEntry->entityName)
-						{
-							selectedEntity = candidate.get();
-							break;
-						}
-				const TriggerSphere* selectedTrigger = selectedEntity
-					? selectedEntity->GetComponent<TriggerSphere>() : nullptr;
-				if (!selectedTrigger || !selectedTrigger->Enabled() || !selectedTrigger->HasMode("Interact"))
-					ImGui::TextWrapped("Selected entity has no enabled Interact TriggerSphere.");
-				position[0] = selectedEntry->offset.x;
-				position[1] = selectedEntry->offset.y;
-				position[2] = selectedEntry->offset.z;
+				ImGui::EndCombo();
 			}
+
+			if (DrawAddEntityOffset(widget, scene))
+				SyncRuntimePreview();
+
+			glm::vec3 position = widget.WorldOffsetFor(widget.worldAnchorEntity);
 			ImGui::SetNextItemWidth(-1.0f);
-			if (ImGui::DragFloat3("Position", position, 1.0f, -100000.0f, 100000.0f, "%.2f"))
+			if (ImGui::DragFloat3(widget.worldAnchorEntity.empty() ? "World Position" : "World Offset",
+				&position.x, 1.0f, -100000.0f, 100000.0f, "%.2f"))
 			{
-				if (selectedEntry != widget.worldAnchorOffsets.end())
-					selectedEntry->offset = glm::vec3(position[0], position[1], position[2]);
-				widget.worldX = position[0];
-				widget.worldY = position[1];
-				widget.worldZ = position[2];
+				widget.SetWorldOffsetFor(widget.worldAnchorEntity, position);
+				widget.worldX = position.x;
+				widget.worldY = position.y;
+				widget.worldZ = position.z;
 				SyncRuntimePreview();
 			}
-			if (selectedEntry != widget.worldAnchorOffsets.end())
-			{
-				if (ImGui::SmallButton("Remove Entity"))
-				{
-					widget.worldAnchorOffsets.erase(selectedEntry);
-					if (widget.worldAnchorOffsets.empty())
-					{
-						widget.worldAnchorEntity.clear();
-						widget.worldX = widget.worldY = widget.worldZ = 0.0f;
-					}
-					else
-					{
-						widget.worldAnchorEntity = widget.worldAnchorOffsets.front().entityName;
-						widget.worldX = widget.worldAnchorOffsets.front().offset.x;
-						widget.worldY = widget.worldAnchorOffsets.front().offset.y;
-						widget.worldZ = widget.worldAnchorOffsets.front().offset.z;
-					}
-					SyncRuntimePreview();
-				}
-			}
-				ImGui::Unindent();
-			}
+			if (DrawRemoveEntityOffset(asset, widget))
+				SyncRuntimePreview();
+			ImGui::Unindent();
 		}
 		ImGui::Unindent();
 	}

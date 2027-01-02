@@ -4,6 +4,8 @@
 #include "Engine/Core/Entity.h"
 #include "Engine/Core/Root.h"
 #include "Engine/Core/ProjectManager.h"
+#include "Engine/Core/Scene.h"
+#include "Engine/Core/SceneManager.h"
 #include "Engine/Core/Audio.h"
 
 #include <algorithm>
@@ -32,6 +34,120 @@ namespace
 				result.push_back(member);
 		}
 		return result;
+	}
+
+	bool DrawTransformTimeline(Entity& owner, Animations& animations,
+		const Animations::PositionClip& clip, EntityStateMachineMediaUiState& ui)
+	{
+		if (ImGui::Button(ui.positionAnimationPlaying ? "Pause Animation" : "Play Animation"))
+			ui.positionAnimationPlaying = !ui.positionAnimationPlaying;
+		if (ui.positionAnimationPlaying)
+			ui.positionAnimationTime = std::fmod(ui.positionAnimationTime + ImGui::GetIO().DeltaTime,
+				clip.lengthSeconds);
+		ImGui::SameLine();
+		ImGui::Text("%.2f / %.2f s", ui.positionAnimationTime, clip.lengthSeconds);
+
+		const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+		ImGui::InvisibleButton("##PositionAnimationTimeline", ImVec2(width, 24.0f));
+		const ImVec2 timelineMin = ImGui::GetItemRectMin();
+		const ImVec2 timelineMax = ImGui::GetItemRectMax();
+		const float left = timelineMin.x + 5.0f;
+		const float span = std::max(1.0f, timelineMax.x - 5.0f - left);
+		const auto timeToX = [&](float seconds)
+		{
+			return left + std::clamp(seconds / clip.lengthSeconds, 0.0f, 1.0f) * span;
+		};
+		bool scrubbed = false;
+		if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		{
+			ui.positionAnimationPlaying = false;
+			ui.selectedPositionKeyframe = -1;
+			float nearestDistance = 9.0f;
+			const float mouseX = ImGui::GetIO().MousePos.x;
+			for (std::size_t index = 0; index < clip.keyframes.size(); ++index)
+			{
+				const float distance = std::abs(timeToX(clip.keyframes[index].seconds) - mouseX);
+				if (distance < nearestDistance)
+				{
+					nearestDistance = distance;
+					ui.selectedPositionKeyframe = static_cast<int>(index);
+				}
+			}
+			ui.draggingPositionTimeline = ui.selectedPositionKeyframe < 0;
+			if (!ui.draggingPositionTimeline)
+			{
+				ui.positionAnimationTime = clip.keyframes[ui.selectedPositionKeyframe].seconds;
+				scrubbed = true;
+			}
+		}
+		if (ui.draggingPositionTimeline)
+		{
+			const bool mouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+			if (mouseDown || ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+			{
+				ui.positionAnimationTime = std::clamp((ImGui::GetIO().MousePos.x - left) / span, 0.0f, 1.0f)
+					* clip.lengthSeconds;
+				scrubbed = true;
+			}
+			ui.draggingPositionTimeline = mouseDown;
+		}
+
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		drawList->AddRectFilled(timelineMin, timelineMax, IM_COL32(35, 39, 46, 255), 4.0f);
+		drawList->AddRect(timelineMin, timelineMax, IM_COL32(90, 96, 106, 255), 4.0f);
+		const float playheadX = timeToX(ui.positionAnimationTime);
+		drawList->AddLine(ImVec2(playheadX, timelineMin.y + 1.0f), ImVec2(playheadX, timelineMax.y - 1.0f),
+			IM_COL32(255, 170, 55, 255), 9.0f);
+		for (std::size_t index = 0; index < clip.keyframes.size(); ++index)
+		{
+			const float x = timeToX(clip.keyframes[index].seconds);
+			const ImU32 color = static_cast<int>(index) == ui.selectedPositionKeyframe
+				? IM_COL32(255, 235, 90, 255) : IM_COL32(70, 210, 255, 255);
+			drawList->AddLine(ImVec2(x, timelineMin.y + 2.0f), ImVec2(x, timelineMax.y - 2.0f), color, 6.0f);
+		}
+
+		const bool addKeyframe = ImGui::Button("Add Keyframe");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Save the entity's current transform at the playhead.");
+		ImGui::SameLine();
+		ImGui::BeginDisabled(ui.selectedPositionKeyframe < 0
+			|| static_cast<std::size_t>(ui.selectedPositionKeyframe) >= clip.keyframes.size());
+		const bool deleteKeyframe = ImGui::Button("Delete Keyframe");
+		ImGui::EndDisabled();
+
+		if (addKeyframe)
+		{
+			ui.positionAnimationPlaying = false;
+			ui.draggingPositionTimeline = false;
+			const bool changed = animations.AddTransformKeyframe(clip.name, ui.positionAnimationTime,
+				owner.Position(), owner.Rotation(), owner.Scale());
+			const auto key = std::find_if(clip.keyframes.begin(), clip.keyframes.end(),
+				[&ui](const auto& value) { return std::abs(value.seconds - ui.positionAnimationTime) < 0.0001f; });
+			ui.selectedPositionKeyframe = key == clip.keyframes.end()
+				? -1 : static_cast<int>(key - clip.keyframes.begin());
+			return changed;
+		}
+		if (deleteKeyframe)
+		{
+			ui.positionAnimationPlaying = false;
+			const bool changed = animations.RemoveTransformKeyframe(clip.name,
+				static_cast<std::size_t>(ui.selectedPositionKeyframe));
+			ui.selectedPositionKeyframe = -1;
+			return changed;
+		}
+		if (scrubbed || ui.positionAnimationPlaying)
+		{
+			glm::vec3 position = owner.Position();
+			glm::vec3 rotation = owner.Rotation();
+			glm::vec3 scale = owner.Scale();
+			if (animations.EvaluateTransformClip(clip.name, ui.positionAnimationTime, false, position, rotation, scale))
+			{
+				owner.Translate(position - owner.Position());
+				owner.SetRotation(rotation);
+				owner.SetScale(scale);
+			}
+		}
+		return false;
 	}
 }
 
@@ -112,7 +228,9 @@ void EntityStateMachineWindow::Draw(EntityStateMachine& machine)
 				ui.stateCategories[state.category] = state.categoryOrder;
 				ui.expandedStateCategories.try_emplace(state.category, true);
 			}
+		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted("Initial State");
+		ImGui::SameLine();
 		const char* initialState = machine.InitialState().empty()
 			? "<none>"
 			: machine.InitialState().c_str();
@@ -128,6 +246,23 @@ void EntityStateMachineWindow::Draw(EntityStateMachine& machine)
 					ImGui::SetItemDefaultFocus();
 			}
 			ImGui::EndCombo();
+		}
+		const auto initial = std::find_if(states.begin(), states.end(), [&machine](const auto& state)
+			{ return state.name == machine.InitialState(); });
+		if (initial != states.end())
+		{
+			const Animations* animations = machine.Owner() ? machine.Owner()->GetComponent<Animations>() : nullptr;
+			const bool canStartAtEnd = !initial->loop && !initial->useAnimationPartition
+				&& initial->useTransformAnimation
+				&& animations && animations->FindTransformClip(initial->transformAnimationName);
+			bool startAtEnd = initial->startTransformAtEnd;
+			ImGui::SameLine();
+			ImGui::BeginDisabled(!canStartAtEnd);
+			if (ImGui::Checkbox("Start at final pose", &startAtEnd))
+				machine.SetStateStartTransformAtEnd(static_cast<std::size_t>(initial - states.begin()), startAtEnd);
+			ImGui::EndDisabled();
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("Start at the last key of the initial state's non-looping transform clip.");
 		}
 		ImGui::Separator();
 		if (ImGui::Button("Add State"))
@@ -170,7 +305,7 @@ void EntityStateMachineWindow::Draw(EntityStateMachine& machine)
 	if (ImGui::CollapsingHeader("Transitions"))
 	{
 		ImGui::Indent();
-		DrawTransitionOverview(transitions, bindingSources, ui);
+		DrawTransitionOverview(transitions, bindingSources, ui, machine.Owner());
 		ImGui::Separator();
 		if (ImGui::Button("Create Transition"))
 		{
@@ -186,7 +321,7 @@ void EntityStateMachineWindow::Draw(EntityStateMachine& machine)
 	EndPopup(machine);
 }
 
-bool EntityStateMachineWindow::DrawMedia(Entity& owner, Entity& transformTarget, EntityStateMachineMediaUiState& ui, bool allowRemoval)
+bool EntityStateMachineWindow::DrawMedia(Entity& owner, EntityStateMachineMediaUiState& ui, bool allowRemoval)
 {
 	auto* animations = owner.GetComponent<Animations>();
 	auto* sounds = owner.GetComponent<Sounds>();
@@ -222,192 +357,123 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, Entity& transformTarget,
 		}
 		const auto& clips = animations->Names();
 		const auto& positionClips = animations->PositionClips();
+		const auto selectTransformClip = [&ui](const std::string& name)
+		{
+			ui.positionAnimationName = name;
+			ui.positionAnimationTime = 0.0f;
+			ui.positionAnimationPlaying = false;
+			ui.draggingPositionTimeline = false;
+			ui.selectedPositionKeyframe = -1;
+		};
+
+		const Animations::PositionClip* transformClip = animations->FindTransformClip(ui.positionAnimationName);
+		if (!transformClip && clips.empty() && !positionClips.empty())
+		{
+			transformClip = &positionClips.front();
+			selectTransformClip(transformClip->name);
+		}
+		if (!transformClip)
+			ui.positionAnimationName.clear();
 		if (std::find(clips.begin(), clips.end(), ui.previewAnimationName) == clips.end())
 			ui.previewAnimationName = states.empty() && !clips.empty() ? clips.front() : std::string{};
-		if (!ui.positionAnimationName.empty()
-			&& std::none_of(positionClips.begin(), positionClips.end(), [&ui](const auto& clip)
-				{ return clip.name == ui.positionAnimationName; }))
-			ui.positionAnimationName.clear();
-		if (ui.positionAnimationName.empty())
-			changed |= DrawAnimationOverview(*animations, machine, sounds, states, ui);
-		else
-		{
-			auto clip = std::find_if(positionClips.begin(), positionClips.end(), [&ui](const auto& value)
-				{ return value.name == ui.positionAnimationName; });
-			if (clip != positionClips.end())
-			{
-				const bool legacyOwnerSpace = !clip->keyframes.empty()
-					&& glm::length(clip->keyframes.front().position - owner.Position()) < 0.001f;
-				float length = clip->lengthSeconds;
-				if (ImGui::DragFloat("Length (seconds)", &length, 0.05f, 0.01f, 3600.0f, "%.2f s"))
-				{
-					changed |= animations->SetPositionClipLength(clip->name, length);
-					ui.positionAnimationTime = std::min(ui.positionAnimationTime, length);
-					if (ui.selectedPositionKeyframe >= static_cast<int>(clip->keyframes.size()))
-						ui.selectedPositionKeyframe = -1;
-				}
-				const float timelineWidth = std::min(300.0f, ImGui::GetContentRegionAvail().x);
-				ImGui::InvisibleButton("##PositionAnimationTimeline", ImVec2(timelineWidth, 26.0f));
-				const ImVec2 timelineMin = ImGui::GetItemRectMin();
-				const ImVec2 timelineMax = ImGui::GetItemRectMax();
-				const float timelineLeft = timelineMin.x + 7.0f;
-				const float timelineRight = std::max(timelineLeft + 1.0f, timelineMax.x - 7.0f);
-				const float timelineSpan = timelineRight - timelineLeft;
-				const auto timeAtX = [&](float x)
-				{
-					return std::clamp((x - timelineLeft) / timelineSpan, 0.0f, 1.0f) * clip->lengthSeconds;
-				};
-				bool scrubbed = false;
-				if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-				{
-					const float mouseX = ImGui::GetIO().MousePos.x;
-					float nearestDistance = 9.0f;
-					int nearestKey = -1;
-					for (std::size_t keyIndex = 0; keyIndex < clip->keyframes.size(); ++keyIndex)
-					{
-						const float keyX = timelineLeft
-							+ std::clamp(clip->keyframes[keyIndex].seconds / clip->lengthSeconds, 0.0f, 1.0f) * timelineSpan;
-						const float distance = std::abs(keyX - mouseX);
-						if (distance < nearestDistance)
-						{
-							nearestDistance = distance;
-							nearestKey = static_cast<int>(keyIndex);
-						}
-					}
-					if (nearestKey >= 0)
-					{
-						ui.selectedPositionKeyframe = nearestKey;
-						ui.positionAnimationTime = clip->keyframes[static_cast<std::size_t>(nearestKey)].seconds;
-						scrubbed = true;
-						ui.draggingPositionTimeline = false;
-					}
-					else
-					{
-						ui.selectedPositionKeyframe = -1;
-						ui.draggingPositionTimeline = true;
-					}
-				}
-				if (ui.draggingPositionTimeline && ImGui::IsMouseDown(ImGuiMouseButton_Left))
-				{
-					ui.positionAnimationTime = timeAtX(ImGui::GetIO().MousePos.x);
-					scrubbed = true;
-				}
-				if (ui.draggingPositionTimeline && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
-				{
-					ui.positionAnimationTime = timeAtX(ImGui::GetIO().MousePos.x);
-					scrubbed = true;
-					ui.draggingPositionTimeline = false;
-				}
-				ImDrawList* drawList = ImGui::GetWindowDrawList();
-				drawList->AddRectFilled(timelineMin, timelineMax, IM_COL32(35, 39, 46, 255), 4.0f);
-				drawList->AddRect(timelineMin, timelineMax, IM_COL32(90, 96, 106, 255), 4.0f);
-				const float trackY = (timelineMin.y + timelineMax.y) * 0.5f;
-				drawList->AddLine(ImVec2(timelineLeft, trackY), ImVec2(timelineRight, trackY), IM_COL32(145, 151, 161, 255), 2.0f);
-				for (const auto& key : clip->keyframes)
-				{
-					const std::size_t keyIndex = static_cast<std::size_t>(&key - clip->keyframes.data());
-					const float keyX = timelineLeft + std::clamp(key.seconds / clip->lengthSeconds, 0.0f, 1.0f) * timelineSpan;
-					const ImU32 keyColor = static_cast<int>(keyIndex) == ui.selectedPositionKeyframe
-						? IM_COL32(255, 235, 90, 255) : IM_COL32(80, 220, 255, 255);
-					drawList->AddLine(ImVec2(keyX, timelineMin.y + 2.0f), ImVec2(keyX, timelineMax.y - 2.0f), keyColor, 4.0f);
-				}
-				const float playheadX = timelineLeft + std::clamp(ui.positionAnimationTime / clip->lengthSeconds, 0.0f, 1.0f) * timelineSpan;
-				drawList->AddLine(ImVec2(playheadX, timelineMin.y + 1.0f), ImVec2(playheadX, timelineMax.y - 1.0f),
-					IM_COL32(255, 170, 55, 255), 2.0f);
-				ImGui::SameLine();
-				ImGui::Text("%.2f s", ui.positionAnimationTime);
-				if (scrubbed)
-				{
-					glm::vec3 position = animations->EvaluatePositionClip(clip->name, ui.positionAnimationTime, transformTarget.Position());
-					if (legacyOwnerSpace)
-						position = transformTarget.DefaultPosition() + (position - owner.Position());
-					transformTarget.Translate(position - transformTarget.Position());
-				}
-				if (ImGui::Button("Keyframe Position"))
-				{
-					const glm::vec3 keyPosition = legacyOwnerSpace
-						? owner.Position() + (transformTarget.Position() - transformTarget.DefaultPosition())
-						: transformTarget.Position();
-					changed |= animations->AddPositionKeyframe(clip->name, ui.positionAnimationTime, keyPosition);
-					ui.selectedPositionKeyframe = -1;
-					for (std::size_t keyIndex = 0; keyIndex < clip->keyframes.size(); ++keyIndex)
-						if (std::abs(clip->keyframes[keyIndex].seconds - ui.positionAnimationTime) < 0.0001f)
-						{
-							ui.selectedPositionKeyframe = static_cast<int>(keyIndex);
-							break;
-						}
-				}
-				ImGui::SameLine();
-				ImGui::Text("%zu position keys", clip->keyframes.size());
-				if (ui.selectedPositionKeyframe >= 0
-					&& ui.selectedPositionKeyframe < static_cast<int>(clip->keyframes.size()))
-				{
-					const auto& key = clip->keyframes[static_cast<std::size_t>(ui.selectedPositionKeyframe)];
-					ImGui::Text("Keyframe position: X %.2f  Y %.2f  Z %.2f", key.position.x, key.position.y, key.position.z);
-				}
-			}
-		}
 
-		ImGui::Separator();
-		ImGui::TextUnformatted("Animations");
-		const std::string selectedClip = !ui.positionAnimationName.empty()
-			? ui.positionAnimationName
-			: ui.previewAnimationName.empty()
-			? (states.empty() ? "No clips" : "<Preview State>")
-			: AnimationFileName(ui.previewAnimationName);
+		const auto selectSkeletalClip = [&ui, &selectTransformClip](const std::string& name)
+		{
+			selectTransformClip({});
+			ui.previewAnimationName = name;
+			ui.previewFrame = 0;
+			ui.previewPlaybackBaseClip = -1;
+			ui.previewPlaybackOverlayClip = -1;
+			ui.previewPartitionEnabled = false;
+		};
+
+		bool addTransformClip = false;
+		bool deleteTransformClip = false;
+		const std::string selectedClip = transformClip ? transformClip->name
+			: !ui.previewAnimationName.empty() ? AnimationFileName(ui.previewAnimationName)
+			: states.empty() || clips.empty() ? "No clips" : "<Preview State>";
 		if (ImGui::BeginCombo("##PreviewClip", selectedClip.c_str()))
 		{
-			const auto selectClip = [&ui](const std::string& clip)
-			{
-				ui.positionAnimationName.clear();
-				ui.previewAnimationName = clip;
-				ui.previewFrame = 0;
-				ui.previewPlaybackBaseClip = -1;
-				ui.previewPlaybackOverlayClip = -1;
-				ui.previewPartitionEnabled = false;
-			};
-			if (ImGui::Selectable("+ Add Animation..."))
-			{
-				std::snprintf(ui.newPositionAnimationName, sizeof(ui.newPositionAnimationName), "New Animation");
-				ui.newPositionAnimationLength = 1.0f;
-				ui.addPositionAnimationPopup = true;
-				ImGui::OpenPopup("Add Position Animation");
-			}
-			if (!states.empty() && ImGui::Selectable("<Preview State>", ui.previewAnimationName.empty()))
-				selectClip({});
+			if (!states.empty() && !clips.empty()
+				&& ImGui::Selectable("<Preview State>", !transformClip && ui.previewAnimationName.empty()))
+				selectSkeletalClip({});
 			for (const auto& clip : positionClips)
-				if (ImGui::Selectable((clip.name + " [Position]").c_str(), ui.positionAnimationName == clip.name))
-				{
-					ui.positionAnimationName = clip.name;
-					ui.previewAnimationName.clear();
-					ui.positionAnimationTime = 0.0f;
-				}
+			{
+				const bool selected = ui.positionAnimationName == clip.name;
+				if (ImGui::Selectable((clip.name + " [Transform]").c_str(), selected))
+					selectTransformClip(clip.name);
+				if (selected)
+					ImGui::SetItemDefaultFocus();
+			}
 			for (std::size_t index = 0; index < clips.size(); ++index)
 			{
 				ImGui::PushID(static_cast<int>(index));
-				const bool selected = clips[index] == ui.previewAnimationName;
+				const bool selected = ui.positionAnimationName.empty() && clips[index] == ui.previewAnimationName;
 				if (ImGui::Selectable(AnimationFileName(clips[index]).c_str(), selected))
-					selectClip(clips[index]);
+					selectSkeletalClip(clips[index]);
 				if (selected)
 					ImGui::SetItemDefaultFocus();
 				ImGui::PopID();
 			}
+			if (!positionClips.empty() || !clips.empty())
+				ImGui::Separator();
+			addTransformClip = ImGui::Selectable("+ Add Transform Animation...");
+			if (transformClip)
+				deleteTransformClip = ImGui::Selectable("Delete Transform Animation...");
 			ImGui::EndCombo();
 		}
-		if (ui.addPositionAnimationPopup)
+
+		if (addTransformClip)
 		{
-			ui.addPositionAnimationPopup = false;
-			ImGui::OpenPopup("Add Position Animation");
+			std::snprintf(ui.newPositionAnimationName, sizeof(ui.newPositionAnimationName), "New Animation");
+			ui.newPositionAnimationLength = 1.0f;
+			ui.newPositionAnimationHasRotation = false;
+			ImGui::OpenPopup("Add Transform Animation");
 		}
-		if (ImGui::BeginPopupModal("Add Position Animation", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		if (deleteTransformClip)
+			ImGui::OpenPopup("Delete Transform Animation?##EntityMedia");
+
+		if (transformClip && ImGui::BeginPopupModal("Delete Transform Animation?##EntityMedia", nullptr,
+			ImGuiWindowFlags_AlwaysAutoResize))
+		{
+			ImGui::Text("Delete '%s' and its keyframes?", transformClip->name.c_str());
+			if (ImGui::Button("Delete"))
+			{
+				const std::string deletedName = transformClip->name;
+				if (animations->RemovePositionClip(deletedName))
+				{
+					if (machine)
+						for (std::size_t index = 0; index < machine->States().size(); ++index)
+							if (machine->States()[index].transformAnimationName == deletedName)
+								machine->SetStateTransform(index, std::string{});
+					selectTransformClip({});
+					changed = true;
+				}
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::SameLine();
+			if (ImGui::Button("Cancel"))
+				ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+		}
+		if (ImGui::BeginPopupModal("Add Transform Animation", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		{
 			ImGui::InputText("Name", ui.newPositionAnimationName, sizeof(ui.newPositionAnimationName));
 			ImGui::DragFloat("Length (seconds)", &ui.newPositionAnimationLength, 0.05f, 0.01f, 3600.0f, "%.2f s");
-			if (ImGui::Button("Add") && animations->AddPositionClip(ui.newPositionAnimationName, ui.newPositionAnimationLength))
+			ImGui::Checkbox("Animate Rotation", &ui.newPositionAnimationHasRotation);
+			if (ImGui::Button("Create") && animations->AddPositionClip(ui.newPositionAnimationName,
+				ui.newPositionAnimationLength, ui.newPositionAnimationHasRotation, false))
 			{
-				ui.positionAnimationName = ui.newPositionAnimationName;
-				ui.previewAnimationName.clear();
-				ui.positionAnimationTime = 0.0f;
+				selectTransformClip(ui.newPositionAnimationName);
+				ui.selectedPositionKeyframe = 0;
+				animations->AddTransformKeyframe(ui.positionAnimationName, 0.0f,
+					owner.Position(), owner.Rotation(), owner.Scale());
+				EntityStateMachine* timelineMachine = owner.GetEntityState();
+				if (!timelineMachine)
+					timelineMachine = owner.AddComponent<EntityStateMachine>();
+				if (timelineMachine && timelineMachine->AddState(ui.positionAnimationName))
+					timelineMachine->SetStateTransform(timelineMachine->States().size() - 1,
+						ui.positionAnimationName);
 				changed = true;
 				ImGui::CloseCurrentPopup();
 			}
@@ -415,6 +481,10 @@ bool EntityStateMachineWindow::DrawMedia(Entity& owner, Entity& transformTarget,
 			if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
 			ImGui::EndPopup();
 		}
+		if (const auto* clip = animations->FindTransformClip(ui.positionAnimationName))
+			changed |= DrawTransformTimeline(owner, *animations, *clip, ui);
+		else if (!clips.empty())
+			changed |= DrawAnimationOverview(*animations, machine, sounds, states, ui);
 		ImGui::Unindent();
 	}
 	if (sounds && ui.showSoundControls && ImGui::CollapsingHeader("Sounds"))
@@ -660,19 +730,30 @@ std::vector<EntityStateBindingSource> EntityStateMachineWindow::BuildBindingSour
 	if (!owner)
 		return sources;
 
-	std::vector<BindableMember> entityMembers = EntityStateConditionMembers(owner->GetBindableMembers());
-	if (!entityMembers.empty())
-		sources.push_back({ {}, "Entity", std::move(entityMembers) });
-	sources.push_back({ Entity::PhysicsBindingSource, "Physics", Entity::PhysicsBindableMembers() });
-
-	for (Component* component : owner->Components())
+	const auto addSources = [&sources](const Entity& entity, EntityStateMachine::OperandType type,
+		unsigned int parentDepth = 0)
 	{
-		if (!component)
-			continue;
-		std::vector<BindableMember> members = EntityStateConditionMembers(component->GetBindableMembers());
-		if (!members.empty())
-			sources.push_back({ component->Name(), component->Name(), std::move(members) });
-	}
+		const Entity* parent = parentDepth ? &entity : nullptr;
+		std::vector<BindableMember> entityMembers = EntityStateConditionMembers(entity.GetBindableMembers());
+		if (!entityMembers.empty())
+			sources.push_back({ {}, "Entity", std::move(entityMembers), type, parentDepth, parent });
+		sources.push_back({ Entity::PhysicsBindingSource, "Physics", Entity::PhysicsBindableMembers(), type, parentDepth, parent });
+		for (const Component* component : entity.Components())
+		{
+			if (!component)
+				continue;
+			std::vector<BindableMember> members = EntityStateConditionMembers(component->GetBindableMembers());
+			if (!members.empty())
+				sources.push_back({ component->Name(), component->Name(), std::move(members), type, parentDepth, parent });
+		}
+	};
+	addSources(*owner, EntityStateMachine::OperandType::Binding);
+	if (const Scene* scene = Root::HasCurrent() ? Root::Current().Scenes().ActiveLevel() : nullptr)
+		if (const Entity* player = scene->PlayerEntity())
+			addSources(*player, EntityStateMachine::OperandType::PlayerBinding);
+	unsigned int parentDepth = 1;
+	for (const Entity* parent = owner->Parent(); parent; parent = parent->Parent(), ++parentDepth)
+		addSources(*parent, EntityStateMachine::OperandType::ParentBinding, parentDepth);
 	return sources;
 }
 
@@ -713,22 +794,9 @@ void EntityStateMachineWindow::DrawStateOverview(
 		ImGui::SameLine();
 		if (ImGui::SmallButton("Edit"))
 		{
-			CopyStateName(ui.stateEditName, sizeof(ui.stateEditName), state.name);
-			CopyStateName(ui.stateEditAnimationName, sizeof(ui.stateEditAnimationName), state.animationName);
-			ui.stateEditBlocksMovement = state.blocksMovement; ui.stateEditBlocksInput = state.blocksInput;
-			ui.stateEditWaitForCompletion = state.waitForCompletion; ui.stateEditLoop = state.loop;
-			ui.stateEditUseAnimationSequence = state.useAnimationSequence;
-			ui.stateEditAnimationSequence = state.animationSequence;
-			ui.stateEditUseTransformAnimation = state.useTransformAnimation;
-			ui.stateEditTransformStartPosition = state.transformStartPosition;
-			ui.stateEditTransformEndPosition = state.transformEndPosition;
-			ui.stateEditTransformStartRotation = state.transformStartRotation;
-			ui.stateEditTransformEndRotation = state.transformEndRotation;
-			ui.stateEditTransformStartScale = state.transformStartScale;
-			ui.stateEditTransformEndScale = state.transformEndScale;
-			ui.stateEditTransformDuration = state.transformDuration;
-			ui.stateEditError.clear(); ui.editingStateIndex = static_cast<int>(stateIndex);
-			ui.addStatePopupInitialized = false; ui.editStatePopupRequested = true;
+			ui.editingStateIndex = static_cast<int>(stateIndex);
+			ui.addStatePopupInitialized = false;
+			ui.editStatePopupRequested = true;
 		}
 		ImGui::SameLine();
 		if (ImGui::SmallButton("Delete"))
@@ -1296,7 +1364,7 @@ bool EntityStateMachineWindow::DrawAnimationOverview(
 void EntityStateMachineWindow::DrawTransitionOverview(
 	const std::vector<EntityStateMachine::Transition>& transitions,
 	const std::vector<EntityStateBindingSource>& bindingSources,
-	EntityStateMachineUiState& ui)
+	EntityStateMachineUiState& ui, const Entity* owner)
 {
 	if (ImGui::BeginTable("EntityStateTransitionDirectionTable", 2,
 		ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
@@ -1335,7 +1403,7 @@ void EntityStateMachineWindow::DrawTransitionOverview(
 				{
 					const auto conditions = transition.conditions.empty() ? std::vector<EntityStateMachine::Condition>{ transition.condition } : transition.conditions;
 					for (const auto& condition : conditions)
-						ImGui::TextUnformatted(ConditionToText(condition, bindingSources).c_str());
+						ImGui::TextUnformatted(ConditionToText(condition, bindingSources, owner).c_str());
 				}
 				ImGui::PopID();
 			}
@@ -1477,16 +1545,70 @@ void EntityStateMachineWindow::DrawOperandEditor(
 {
 	ImGui::PushID(label);
 	if (label && label[0]) ImGui::TextUnformatted(label);
-	const char* types[] = { "Constant", "Entity" };
-	int type = static_cast<int>(operand.type);
-	EngineGuiWidgets::SetComboWidthToContents(types[type]);
-	if (drawType && ImGui::Combo("##OperandType", &type, types, IM_ARRAYSIZE(types)))
+	const auto selectMemberInScope = [&]
 	{
-		operand.type = static_cast<EntityStateMachine::OperandType>(type);
-		if (operand.type == EntityStateMachine::OperandType::Binding && operand.memberName.empty() && !sources.empty() && !sources.front().members.empty())
+		const auto existing = std::find_if(sources.begin(), sources.end(), [&operand](const auto& source)
 		{
-			operand.componentName = sources.front().componentName;
-			operand.memberName = sources.front().members.front().name;
+			return source.MatchesScope(operand) && source.componentName == operand.componentName
+				&& std::any_of(source.members.begin(), source.members.end(),
+					[&operand](const auto& member) { return member.name == operand.memberName; });
+		});
+		if (existing != sources.end())
+			return;
+		const auto first = std::find_if(sources.begin(), sources.end(),
+			[&operand](const auto& source) { return source.MatchesScope(operand); });
+		operand.componentName = first == sources.end() ? std::string{} : first->componentName;
+		operand.memberName = first == sources.end() ? std::string{} : first->members.front().name;
+	};
+	using OperandType = EntityStateMachine::OperandType;
+	if (drawType)
+	{
+		const std::pair<const char*, OperandType> standardSources[] = {
+			{ "Constant", OperandType::Constant },
+			{ "Entity", OperandType::Binding },
+			{ "Player", OperandType::PlayerBinding }
+		};
+		std::string preview = "<source unavailable>";
+		for (const auto& [name, type] : standardSources)
+			if (type == operand.type)
+				preview = name;
+		if (operand.type == OperandType::ParentBinding)
+		{
+			const auto selected = std::find_if(sources.begin(), sources.end(),
+				[&operand](const auto& source) { return source.MatchesScope(operand); });
+			preview = selected == sources.end() ? "<parent unavailable>" : std::string(selected->parent->DisplayName());
+		}
+		EngineGuiWidgets::SetComboWidthToContents(preview.c_str());
+		if (ImGui::BeginCombo("##OperandType", preview.c_str()))
+		{
+			const auto drawOption = [&](const char* label, OperandType type, unsigned int parentDepth)
+			{
+				const bool selected = operand.type == type
+					&& (type != OperandType::ParentBinding || operand.parentDepth == parentDepth);
+				if (ImGui::Selectable(label, selected))
+				{
+					operand.type = type;
+					if (type == OperandType::ParentBinding)
+						operand.parentDepth = parentDepth;
+					if (type != OperandType::Constant)
+						selectMemberInScope();
+				}
+				if (selected)
+					ImGui::SetItemDefaultFocus();
+			};
+			for (const auto& [name, type] : standardSources)
+				drawOption(name, type, 0);
+			unsigned int previousDepth = 0;
+			for (const auto& candidate : sources)
+			{
+				if (!candidate.parent || candidate.parentDepth == previousDepth)
+					continue;
+				previousDepth = candidate.parentDepth;
+				const std::string label = std::string(candidate.parent->DisplayName())
+					+ "##Ancestor" + std::to_string(previousDepth);
+				drawOption(label.c_str(), OperandType::ParentBinding, previousDepth);
+			}
+			ImGui::EndCombo();
 		}
 	}
 	if (!drawValue) { ImGui::PopID(); return; }
@@ -1503,14 +1625,23 @@ void EntityStateMachineWindow::DrawOperandEditor(
 		ImGui::PopID(); return;
 	}
 	const EntityStateBindingSource* source = nullptr;
-	for (const auto& candidate : sources) if (candidate.componentName == operand.componentName) { source = &candidate; break; }
+	for (const auto& candidate : sources)
+		if (candidate.MatchesScope(operand) && candidate.componentName == operand.componentName)
+		{
+			source = &candidate;
+			break;
+		}
 	EngineGuiWidgets::SetComboWidthToContents(source ? source->label.c_str() : "<select variable>");
 	if (ImGui::BeginCombo("##OperandVariable", source ? source->label.c_str() : "<select variable>"))
 	{
-		for (const auto& candidate : sources) if (ImGui::Selectable(candidate.label.c_str(), source == &candidate))
+		for (const auto& candidate : sources)
 		{
-			operand.componentName = candidate.componentName;
-			operand.memberName = candidate.members.empty() ? "" : candidate.members.front().name;
+			if (candidate.MatchesScope(operand) && ImGui::Selectable(candidate.label.c_str(), source == &candidate))
+			{
+				operand.componentName = candidate.componentName;
+				operand.memberName = candidate.members.front().name;
+				source = &candidate;
+			}
 		}
 		ImGui::EndCombo();
 	}
@@ -1526,16 +1657,16 @@ void EntityStateMachineWindow::DrawOperandEditor(
 
 std::string EntityStateMachineWindow::ConditionToText(
 	const EntityStateMachine::Condition& condition,
-	const std::vector<EntityStateBindingSource>& bindingSources)
+	const std::vector<EntityStateBindingSource>& bindingSources, const Entity* owner)
 {
 	const bool booleanCondition = IsBooleanCondition(condition, bindingSources);
-	const auto operandText = [booleanCondition](const EntityStateMachine::Operand& operand)
+	const auto operandText = [booleanCondition, owner](const EntityStateMachine::Operand& operand)
 	{
 		if (booleanCondition && operand.type == EntityStateMachine::OperandType::Constant)
 		{
 			return std::string(operand.constantValue != 0.0f ? "true" : "false");
 		}
-		return EntityStateMachine::OperandToString(operand);
+		return EntityStateMachine::OperandToString(operand, owner);
 	};
 
 	return operandText(condition.left) + " " +
@@ -1566,11 +1697,11 @@ bool EntityStateMachineWindow::IsBooleanCondition(
 {
 	const auto isBooleanBinding = [&sources](const EntityStateMachine::Operand& operand)
 	{
-		if (operand.type != EntityStateMachine::OperandType::Binding)
+		if (operand.type == EntityStateMachine::OperandType::Constant)
 			return false;
 		for (const EntityStateBindingSource& source : sources)
 		{
-			if (source.componentName != operand.componentName)
+			if (!source.MatchesScope(operand) || source.componentName != operand.componentName)
 				continue;
 			for (const BindableMember& member : source.members)
 			{
@@ -1592,7 +1723,7 @@ bool EntityStateMachineWindow::DrawConditionEditor(
 	const std::vector<EntityStateBindingSource>& bindingSources,
 	bool booleanCondition,
 	EntityStateMachineUiState& ui,
-	std::size_t conditionIndex)
+	std::size_t conditionIndex, const Entity* owner)
 {
 	if (booleanCondition
 		&& condition.comparator != EntityStateMachine::Comparator::Equal
@@ -1632,7 +1763,7 @@ bool EntityStateMachineWindow::DrawConditionEditor(
 	ImGui::EndTable();
 
 	ImGui::Separator();
-	ImGui::TextUnformatted(ConditionToText(condition, bindingSources).c_str());
+	ImGui::TextUnformatted(ConditionToText(condition, bindingSources, owner).c_str());
 	ImGui::Separator();
 	const bool removeRequested = DrawRemoveCondition(ui);
 	ImGui::PopID();
@@ -1668,7 +1799,7 @@ void EntityStateMachineWindow::DrawTransitionEditor(
 	{
 		EntityStateMachine::Condition& condition = ui.conditions[conditionIndex];
 		const bool booleanCondition = IsBooleanCondition(condition, bindingSources);
-		if (DrawConditionEditor(condition, bindingSources, booleanCondition, ui, conditionIndex))
+		if (DrawConditionEditor(condition, bindingSources, booleanCondition, ui, conditionIndex, machine.Owner()))
 		{
 			ui.conditions.erase(ui.conditions.begin() + static_cast<std::ptrdiff_t>(conditionIndex));
 			break;
@@ -1699,6 +1830,63 @@ void EntityStateMachineWindow::DrawTransitionPopup(
 	}
 }
 
+bool EntityStateMachineWindow::DrawAnimationSelector(const std::vector<std::string>& animationNames,
+	std::string& selectedAnimation, const Animations* animations, std::string* selectedTransform)
+{
+	const bool hasTransform = selectedTransform && !selectedTransform->empty();
+	std::string preview = selectedAnimation.empty() ? "<none>" : AnimationFileName(selectedAnimation);
+	if (hasTransform)
+	{
+		preview = AnimationFileName(*selectedTransform) + " [Transform]";
+		if (!selectedAnimation.empty())
+			preview += " + " + AnimationFileName(selectedAnimation);
+	}
+	if (!ImGui::BeginCombo("Animation", preview.c_str()))
+		return false;
+
+	bool changed = false;
+	const bool noSelection = selectedAnimation.empty() && !hasTransform;
+	if (ImGui::Selectable("<none>", noSelection))
+	{
+		selectedAnimation.clear();
+		if (selectedTransform)
+			selectedTransform->clear();
+		changed = true;
+	}
+	if (noSelection)
+		ImGui::SetItemDefaultFocus();
+	for (const std::string& name : animationNames)
+	{
+		const bool selected = !hasTransform && name == selectedAnimation;
+		if (ImGui::Selectable((AnimationFileName(name) + "##Skeletal_" + name).c_str(), selected))
+		{
+			selectedAnimation = name;
+			if (selectedTransform)
+				selectedTransform->clear();
+			changed = true;
+		}
+		if (selected)
+			ImGui::SetItemDefaultFocus();
+	}
+	if (animations && selectedTransform)
+	{
+		for (const auto& clip : animations->PositionClips())
+		{
+			const bool selected = clip.name == *selectedTransform;
+			if (ImGui::Selectable((clip.name + " [Transform]").c_str(), selected))
+			{
+				selectedAnimation.clear();
+				*selectedTransform = clip.name;
+				changed = true;
+			}
+			if (selected)
+				ImGui::SetItemDefaultFocus();
+		}
+	}
+	ImGui::EndCombo();
+	return changed;
+}
+
 bool EntityStateMachineWindow::DrawStateEditPopup(
 	EntityStateMachine& machine,
 	EntityStateMachineUiState& ui,
@@ -1718,11 +1906,12 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 
 	if (!ui.addStatePopupInitialized)
 	{
+		ui.stateEditAnimationSelectionChanged = false;
 		if (ui.editingStateIndex >= 0 && static_cast<std::size_t>(ui.editingStateIndex) < states.size())
 		{
 			const auto& state = states[static_cast<std::size_t>(ui.editingStateIndex)];
 			CopyStateName(ui.stateEditName, sizeof(ui.stateEditName), state.name);
-			CopyStateName(ui.stateEditAnimationName, sizeof(ui.stateEditAnimationName), state.animationName);
+			ui.stateEditAnimationName = state.animationName;
 			ui.stateEditBlocksMovement = state.blocksMovement;
 			ui.stateEditBlocksInput = state.blocksInput;
 			ui.stateEditWaitForCompletion = state.waitForCompletion;
@@ -1738,7 +1927,7 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 		else
 		{
 			ui.stateEditName[0] = '\0';
-			ui.stateEditAnimationName[0] = '\0';
+			ui.stateEditAnimationName.clear();
 			ui.stateEditBlocksMovement = false;
 			ui.stateEditBlocksInput = false;
 			ui.stateEditWaitForCompletion = false;
@@ -1749,31 +1938,27 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 			ui.stateEditPartitionBoneName.clear();
 			ui.stateEditPartitionBelow = true;
 			ui.stateEditTransformAnimationName.clear();
-			ui.stateEditUseTransformAnimation = false;
-			ui.stateEditTransformStartPosition = glm::vec3(0.0f);
-			ui.stateEditTransformEndPosition = glm::vec3(0.0f);
-			ui.stateEditTransformStartRotation = glm::vec3(0.0f);
-			ui.stateEditTransformEndRotation = glm::vec3(0.0f);
-			ui.stateEditTransformStartScale = glm::vec3(1.0f);
-			ui.stateEditTransformEndScale = glm::vec3(1.0f);
-			ui.stateEditTransformDuration = 1.0f;
 			ui.stateEditError.clear();
 		}
 		ui.addStatePopupInitialized = true;
 	}
 
+	Entity* owner = machine.Owner();
+	const Animations* animations = owner ? owner->GetComponent<Animations>() : nullptr;
 	ImGui::InputText("State Name", ui.stateEditName, sizeof(ui.stateEditName));
-	if (ImGui::Checkbox("Sequence", &ui.stateEditUseAnimationSequence))
+	if ((!animationNames.empty() || ui.stateEditUseAnimationSequence)
+		&& ImGui::Checkbox("Sequence", &ui.stateEditUseAnimationSequence)
+		&& ui.stateEditUseAnimationSequence)
 	{
-		if (ui.stateEditUseAnimationSequence && ui.stateEditAnimationSequence.empty()
-			&& ui.stateEditAnimationName[0] != '\0')
-		{
+		ui.stateEditTransformAnimationName.clear();
+		ui.stateEditAnimationSelectionChanged = true;
+		if (ui.stateEditAnimationSequence.empty() && !ui.stateEditAnimationName.empty())
 			ui.stateEditAnimationSequence.emplace_back(ui.stateEditAnimationName);
-		}
 	}
 	if (!ui.stateEditUseAnimationSequence)
 	{
-		DrawAnimationSelector(animationNames, ui.stateEditAnimationName, sizeof(ui.stateEditAnimationName));
+		ui.stateEditAnimationSelectionChanged |= DrawAnimationSelector(animationNames,
+			ui.stateEditAnimationName, animations, &ui.stateEditTransformAnimationName);
 	}
 	else
 	{
@@ -1813,29 +1998,28 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 			}
 			ImGui::PopID();
 		}
-		DrawAnimationSelector(animationNames, ui.stateEditAnimationName, sizeof(ui.stateEditAnimationName));
-		if (ImGui::Button("Add Animation") && ui.stateEditAnimationName[0] != '\0'
+		DrawAnimationSelector(animationNames, ui.stateEditAnimationName);
+		if (ImGui::Button("Add Animation") && !ui.stateEditAnimationName.empty()
 			&& std::find(ui.stateEditAnimationSequence.begin(), ui.stateEditAnimationSequence.end(), ui.stateEditAnimationName)
 				== ui.stateEditAnimationSequence.end())
 		{
 			ui.stateEditAnimationSequence.emplace_back(ui.stateEditAnimationName);
 		}
 	}
-	std::vector<std::string> partitionBoneNames;
-	if (Entity* owner = machine.Owner())
-	{
-		if (Mesh* mesh = owner->GetMesh())
-			for (const auto& bone : mesh->GetSkeleton().boneMapping)
-				partitionBoneNames.push_back(bone.first);
-	}
-	ImGui::Checkbox("Partition animation to bone branch", &ui.stateEditUseAnimationPartition);
+	const Mesh* mesh = owner ? owner->GetMesh() : nullptr;
+	const bool transformOnly = !ui.stateEditUseAnimationSequence && ui.stateEditAnimationName.empty()
+		&& !ui.stateEditTransformAnimationName.empty();
+	if (mesh && mesh->HasSkeleton() && !transformOnly)
+		ImGui::Checkbox("Partition animation to bone branch", &ui.stateEditUseAnimationPartition);
+	else
+		ui.stateEditUseAnimationPartition = false;
 	if (ui.stateEditUseAnimationPartition)
 	{
 		const char* selectedBone = ui.stateEditPartitionBoneName.empty()
 			? "<select bone>" : ui.stateEditPartitionBoneName.c_str();
 		if (ImGui::BeginCombo("Partition Bone", selectedBone))
 		{
-			for (const std::string& boneName : partitionBoneNames)
+			for (const auto& [boneName, boneIndex] : mesh->GetSkeleton().boneMapping)
 			{
 				const bool selected = ui.stateEditPartitionBoneName == boneName;
 				if (ImGui::Selectable(boneName.c_str(), selected))
@@ -1849,14 +2033,11 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 		if (ImGui::Combo("Partition Direction", &partitionDirection,
 			partitionDirections, IM_ARRAYSIZE(partitionDirections)))
 			ui.stateEditPartitionBelow = partitionDirection == 0;
-		if (partitionBoneNames.empty())
-			ImGui::TextDisabled("This mesh has no skeleton bones to partition.");
 	}
 	ImGui::Checkbox("Block Movement", &ui.stateEditBlocksMovement);
 	ImGui::Checkbox("Blocks Input", &ui.stateEditBlocksInput);
 	ImGui::Checkbox("Wait for animation to finish", &ui.stateEditWaitForCompletion);
 	ImGui::Checkbox("Loop", &ui.stateEditLoop);
-	DrawTransformAnimationSelector(animationNames, ui.stateEditTransformAnimationName);
 	if (!ui.stateEditError.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "%s", ui.stateEditError.c_str());
 
@@ -1914,8 +2095,7 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 
 	const bool validName = HasStateName(states, ui.stateEditName);
 	const bool duplicateName = validName && (!editing || states[static_cast<std::size_t>(ui.editingStateIndex)].name != ui.stateEditName);
-	const bool validPartitionBone = std::find(partitionBoneNames.begin(), partitionBoneNames.end(),
-		ui.stateEditPartitionBoneName) != partitionBoneNames.end();
+	const bool validPartitionBone = mesh && mesh->GetSkeleton().boneMapping.contains(ui.stateEditPartitionBoneName);
 	ImGui::BeginDisabled(ui.stateEditName[0] == '\0' || duplicateName
 		|| (ui.stateEditUseAnimationPartition && !validPartitionBone));
 	if (ImGui::Button(editing ? "Update" : "Create"))
@@ -1937,7 +2117,8 @@ bool EntityStateMachineWindow::DrawStateEditPopup(
 				machine.SetStateAnimationPartition(static_cast<std::size_t>(ui.editingStateIndex),
 					ui.stateEditUseAnimationPartition, ui.stateEditPartitionBoneName,
 					ui.stateEditPartitionBelow);
-				machine.SetStateTransform(static_cast<std::size_t>(ui.editingStateIndex), ui.stateEditTransformAnimationName);
+				if (ui.stateEditAnimationSelectionChanged)
+					machine.SetStateTransform(static_cast<std::size_t>(ui.editingStateIndex), ui.stateEditTransformAnimationName);
 			}
 			else
 			{

@@ -10,6 +10,7 @@
 #include <vector>
 class Window;
 class Camera;
+class Scene;
 class GameGUICreator {
 public:
 	using MenuNavigationMode = GameGUIMenuNavigationMode;
@@ -34,6 +35,7 @@ public:
 	void RestoreEditorViewState();
 	void ReplaceSceneDestination(const std::string& previous, const std::string& replacement);
 	void ReloadAssetsFromDisk();
+	bool SaveUnsavedChanges();
 	void ApplyProjectState(const std::vector<ProjectStateData::PendingGameGUIAction>& actions);
 	void SetMenuNavigationMode(MenuNavigationMode mode);
 
@@ -56,12 +58,11 @@ private:
 	void LoadNavigationSettingsFromAsset();
 
 	// Persistence and runtime synchronization.
-	void SaveSelectedRoleGUI();
+	bool SaveSelectedRoleGUI();
 	bool SaveGUIAsset(std::size_t index);
 	static void PrepareLoadedAsset(GameGUIAsset& asset);
 	bool HasUnsavedChanges() const;
 	bool AssetHasUnsavedChanges(std::size_t index) const;
-	bool SaveUnsavedChanges();
 	void DiscardUnsavedChanges();
 	void LoadSelectedRoleGUI();
 	bool UndoLastAction();
@@ -107,6 +108,8 @@ private:
 	void DrawImageWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef& widget);
 	void DrawImageSpriteField(GameGUIWidgetDef& widget);
 	void DrawTextWidgetDetails(GameGUIAsset& asset, GameGUIWidgetDef& widget);
+	bool DrawAddEntityOffset(GameGUIWidgetDef& widget, const Scene* scene);
+	bool DrawRemoveEntityOffset(GameGUIAsset& asset, const GameGUIWidgetDef& widget);
 	void DrawProgressBarWidgetDetails(GameGUICreator& creator, GameGUIAsset& asset, GameGUIWidgetDef& widget);
 
 	// ************************
